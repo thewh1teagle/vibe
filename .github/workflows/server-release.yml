@@ -81,6 +81,40 @@ jobs:
             src="${src}.exe"
           fi
           cp "$src" "${{ matrix.binary }}"
+      # An API newer than the deployment target links as a weak import: the binary starts
+      # on an old macOS and jumps to NULL at the first call. That shipped once, as
+      # cblas_sgemm$NEWLAPACK$ILP64 (macOS 13.3+), and crashed every macOS 12 user.
+      - name: Check the macOS binary for old systems
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          bin="${{ matrix.binary }}"
+          fail=0
+          # Weak imports the code checks for at runtime before using them.
+          allowed=""
+          if [[ "${{ matrix.package_arch }}" == "arm64" ]]; then
+            allowed='_OBJC_CLASS_$_MTLResidencySetDescriptor'
+          fi
+          weak=$(xcrun dyld_info -imports "$bin" | awk '/weak-import/ { print $1 }')
+          for sym in $weak; do
+            if [[ " $allowed " != *" $sym "* ]]; then
+              echo "::error::$bin has a weak import outside the allowlist: $sym"
+              fail=1
+            fi
+          done
+          # The libs are built for macOS 12.0 (libs.chore); the binary must not ask for more.
+          minos=$(otool -l "$bin" | awk '/LC_BUILD_VERSION/ { b = 1 } b && $1 == "minos" { print $2; exit } /LC_VERSION_MIN_MACOSX/ { v = 1 } v && $1 == "version" { print $2; exit }')
+          echo "minos: ${minos:-unknown}"
+          if [[ -z "$minos" || "${minos%%.*}" -gt 12 ]]; then
+            echo "::error::$bin requires macOS ${minos:-unknown}; expected 12.0 or older"
+            fail=1
+          fi
+          # Intel Macs run on the CPU: no Metal backend is built for them.
+          if [[ "${{ matrix.package_arch }}" == "amd64" ]] && otool -L "$bin" | grep -E 'Metal(Kit)?\.framework'; then
+            echo "::error::$bin links Metal on x86_64"
+            fail=1
+          fi
+          exit $fail
       - name: Package release bundle with ffmpeg
         if: matrix.archive != ''
         shell: bash
