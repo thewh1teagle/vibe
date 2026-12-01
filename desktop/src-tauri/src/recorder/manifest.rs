@@ -52,6 +52,10 @@ pub struct ManifestSource {
     pub channels: u16,
     pub sample_format: SampleFormat,
     pub segments: Vec<String>,
+    /// Whether delivery gaps of this source are filled with silence (not for a sound server
+    /// that buffers: see `writer.rs`).
+    #[serde(default = "yes")]
+    pub gap_fill: bool,
     /// Wall-clock time of the first sample (RFC 3339), once one arrived.
     #[serde(default)]
     pub first_sample_at: Option<String>,
@@ -69,6 +73,10 @@ pub struct ManifestSource {
     /// Why the source stopped early, if it did.
     #[serde(default)]
     pub failed: Option<String>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl ManifestSource {
@@ -165,6 +173,7 @@ mod tests {
                 channels: 1,
                 sample_format: SampleFormat::F32,
                 segments: vec!["mic-0001.wav".into()],
+                gap_fill: true,
                 first_sample_at: None,
                 first_sample_offset_ms: None,
                 frames: None,

@@ -11,6 +11,8 @@ pub const SILENCE_PEAK_THRESHOLD: f32 = 1.0e-4;
 pub const NO_SIGNAL_AFTER_NS: u64 = 6_000_000_000;
 /// A source that has not called back for this long shows as `no_data`.
 pub const NO_DATA_AFTER_NS: u64 = 1_000_000_000;
+/// The longest delivery block a source is given credit for.
+const MAX_BLOCK_NS: u64 = 4_000_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -131,6 +133,10 @@ pub struct Meter {
     session_peak: f32,
     last_chunk_ns: Option<u64>,
     last_signal_ns: Option<u64>,
+    /// The last long pause between two buffers, and when it ended: a source that delivers in
+    /// blocks (a PulseAudio server: up to two seconds at a time) is alive between them.
+    pause_ns: u64,
+    pause_ended_ns: u64,
 }
 
 impl Meter {
@@ -138,6 +144,12 @@ impl Meter {
         let peak = if peak.is_finite() { peak.clamp(0.0, 1.0) } else { 0.0 };
         self.window_peak = self.window_peak.max(peak);
         self.session_peak = self.session_peak.max(peak);
+        if let Some(pause_ns) = self.last_chunk_ns.map(|last| at_ns.saturating_sub(last)) {
+            if pause_ns >= NO_DATA_AFTER_NS / 4 {
+                self.pause_ns = pause_ns.min(MAX_BLOCK_NS);
+                self.pause_ended_ns = at_ns;
+            }
+        }
         self.last_chunk_ns = Some(at_ns);
         if peak >= DIGITAL_SILENCE_PEAK {
             self.last_signal_ns = Some(at_ns);
@@ -153,7 +165,14 @@ impl Meter {
     }
 
     pub fn state(&self, now_ns: u64, failed: bool) -> SourceState {
-        let recent = |at: Option<u64>| at.is_some_and(|at| now_ns.saturating_sub(at) <= NO_DATA_AFTER_NS);
+        // One and a half blocks without a buffer, for a source that was just seen to deliver in blocks.
+        let block_ns = if now_ns.saturating_sub(self.pause_ended_ns) <= 2 * self.pause_ns {
+            self.pause_ns + self.pause_ns / 2
+        } else {
+            0
+        };
+        let alive_ns = NO_DATA_AFTER_NS.max(block_ns);
+        let recent = |at: Option<u64>| at.is_some_and(|at| now_ns.saturating_sub(at) <= alive_ns);
         if failed {
             SourceState::Failed
         } else if !recent(self.last_chunk_ns) {
@@ -248,12 +267,39 @@ mod tests {
         assert_eq!(meter.state(0, false), SourceState::NoData);
         meter.on_chunk(1_000_000_000, 0.2);
         assert_eq!(meter.state(1_100_000_000, false), SourceState::Live);
-        meter.on_chunk(2_500_000_000, 0.0);
+        // Buffers keep coming, all of them digital silence.
+        for buffer in 1..=15u64 {
+            meter.on_chunk(1_000_000_000 + buffer * 100_000_000, 0.0);
+        }
         assert_eq!(meter.state(2_500_000_000, false), SourceState::Quiet);
         assert_eq!(meter.state(4_000_000_000, false), SourceState::NoData);
         assert_eq!(meter.state(4_000_000_000, true), SourceState::Failed);
         assert_eq!(meter.take_level(), 0.2);
         assert_eq!(meter.take_level(), 0.0);
+    }
+
+    #[test]
+    fn a_source_that_delivers_in_blocks_is_alive_between_them() {
+        const MS: u64 = 1_000_000;
+        // PulseAudio with its default latency: two seconds of audio every two seconds.
+        let mut meter = Meter::default();
+        for block in 0..5u64 {
+            for buffer in 0..12 {
+                meter.on_chunk(block * 1956 * MS + buffer, 0.3);
+            }
+        }
+        let last = 4 * 1956 * MS;
+        assert_eq!(meter.state(last + 1900 * MS, false), SourceState::Live);
+        // It really stopped: no buffer for a block and a half.
+        assert_eq!(meter.state(last + 3100 * MS, false), SourceState::NoData);
+        // One long silence (a loopback with nothing playing) is not a block size for ever.
+        let mut loopback = Meter::default();
+        loopback.on_chunk(0, 0.3);
+        loopback.on_chunk(180_000 * MS, 0.3);
+        for buffer in 1..=1000u64 {
+            loopback.on_chunk(180_000 * MS + buffer * 10 * MS, 0.3);
+        }
+        assert_eq!(loopback.state(190_000 * MS + 1500 * MS, false), SourceState::NoData);
     }
 
     #[test]

@@ -8432,6 +8432,7 @@ dependencies = [
  "once_cell",
  "openssl",
  "os_info",
+ "pulseaudio",
  "rand 0.9.2",
  "reqwest 0.13.2",
  "serde",

@@ -22,6 +22,9 @@ pub struct SourceSpec {
     pub device_name: String,
     pub device_id: String,
     pub format: WavFormat,
+    /// False when the source's server buffers for a late client, so that an arrival gap is
+    /// never lost audio (PulseAudio, PipeWire).
+    pub fill_gaps: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -212,6 +215,7 @@ impl Engine {
                 channels: spec.format.channels,
                 sample_format: spec.format.sample_format,
                 segments: Vec::new(),
+                gap_fill: spec.fill_gaps,
                 first_sample_at: None,
                 first_sample_offset_ms: None,
                 frames: None,

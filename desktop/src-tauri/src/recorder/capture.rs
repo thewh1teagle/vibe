@@ -145,12 +145,29 @@ fn output_device_and_config(
     }
 }
 
-/// With a PulseAudio-protocol server, system audio is a sink's monitor source and every stream
-/// is opened as f32 with a fixed ~100 ms buffer. Measured: with the default buffer size a real
-/// PulseAudio server delivers all-zero chunks.
+/// The sound server's name ("pulseaudio", "PulseAudio (on PipeWire 1.0.5)"), asked over its own
+/// protocol. `None` if it does not answer within two seconds.
+#[cfg(target_os = "linux")]
+fn pulse_server_name() -> Option<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let name = std::ffi::CString::new(format!("vibe-recorder-{}", std::process::id())).ok();
+        let server = name
+            .and_then(|name| pulseaudio::Client::from_env(&name).ok())
+            .and_then(|client| futures::executor::block_on(client.server_info()).ok())
+            .and_then(|info| info.server_name)
+            .map(|name| name.to_string_lossy().into_owned());
+        tx.send(server).ok();
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(2)).ok().flatten()
+}
+
+/// With a PulseAudio-protocol server, system audio is a sink's monitor source, every stream is
+/// opened as f32 (the server converts), and the buffer request depends on which server it is:
+/// see [`super::linux::pulse_buffer`].
 #[cfg(target_os = "linux")]
 fn open_pulse(host: &cpal::Host, requested: &AudioDevice) -> Result<Opened> {
-    use super::linux::monitor_id;
+    use super::linux::{monitor_id, pulse_buffer, PulseBuffer};
     use cpal::traits::HostTrait;
     use eyre::ContextCompat;
     let (device, fallback, name) = if requested.is_input {
@@ -180,10 +197,16 @@ fn open_pulse(host: &cpal::Host, requested: &AudioDevice) -> Result<Opened> {
         }
     };
     let default = device.default_input_config().context("Failed to get default input config")?;
+    let server = pulse_server_name();
+    let buffer = pulse_buffer(server.as_deref(), default.sample_rate());
+    tracing::debug!("sound server {server:?}: capture buffer {buffer:?}");
     let config = cpal::StreamConfig {
         channels: default.channels(),
         sample_rate: default.sample_rate(),
-        buffer_size: cpal::BufferSize::Fixed((default.sample_rate() / 10).max(1)),
+        buffer_size: match buffer {
+            PulseBuffer::ServerDefault => cpal::BufferSize::Default,
+            PulseBuffer::Fixed(frames) => cpal::BufferSize::Fixed(frames),
+        },
     };
     Ok(Opened {
         spec: SourceSpec {
@@ -195,6 +218,8 @@ fn open_pulse(host: &cpal::Host, requested: &AudioDevice) -> Result<Opened> {
                 channels: config.channels,
                 sample_format: SampleFormat::F32,
             },
+            // The server keeps what a late client has not read yet: late is never lost.
+            fill_gaps: false,
         },
         device,
         config,
@@ -227,6 +252,7 @@ pub fn open(host: &cpal::Host, requested: &AudioDevice) -> Result<Opened> {
                 channels: config.channels(),
                 sample_format: wav_sample_format(config.sample_format())?,
             },
+            fill_gaps: true,
         },
         sample_format: config.sample_format(),
         config: config.into(),

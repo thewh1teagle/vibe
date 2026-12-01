@@ -528,6 +528,7 @@ pub fn spec(role: Role, name: &str, sample_rate: u32, channels: u16, sample_form
             channels,
             sample_format,
         },
+        fill_gaps: true,
     }
 }
 

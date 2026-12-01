@@ -32,6 +32,7 @@ fn source() -> SourceSpec {
             channels: 1,
             sample_format: SampleFormat::I16,
         },
+        fill_gaps: true,
     }
 }
 

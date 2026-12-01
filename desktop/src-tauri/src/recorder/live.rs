@@ -54,14 +54,12 @@ impl SessionWriter {
                 .sources
                 .iter()
                 .map(|source| {
-                    let writer = SourceWriter::create(
-                        fs.clone(),
-                        dir.to_path_buf(),
-                        &source.prefix,
-                        source.format(),
-                        cfg.clone(),
-                        now_ns,
-                    )?;
+                    let cfg = WriterConfig {
+                        fill_gaps: cfg.fill_gaps && source.gap_fill,
+                        ..cfg.clone()
+                    };
+                    let writer =
+                        SourceWriter::create(fs.clone(), dir.to_path_buf(), &source.prefix, source.format(), cfg, now_ns)?;
                     Ok(LiveSource {
                         writer,
                         meter: Meter::default(),
@@ -107,12 +105,40 @@ impl SessionWriter {
         self.sources.get(source).map_or(0, |live| live.writer.frames())
     }
 
+    #[cfg(test)]
+    pub fn filled_frames(&self, source: usize) -> u64 {
+        self.sources.get(source).map_or(0, |live| live.writer.filled_frames())
+    }
+
     pub fn push(&mut self, source: usize, at_ns: u64, data: &[u8], peak: f32) -> Vec<Warning> {
         let Some(live) = self.sources.get_mut(source) else {
             return Vec::new();
         };
         live.meter.on_chunk(at_ns, peak);
         live.writer.push(at_ns, data);
+        self.absorb(source)
+    }
+
+    /// Whether a buffering source is still owed audio that was captured before `stop_ns`. A
+    /// PulseAudio server hands audio over in blocks of up to two seconds; at Stop the last
+    /// block is still on its way. Never true for sources that deliver as they capture.
+    pub fn awaits_tail(&self, stop_ns: u64) -> bool {
+        self.sources
+            .iter()
+            .any(|live| !live.failed && !live.writer.fills_gaps() && live.writer.tail_owed(stop_ns) > 0)
+    }
+
+    /// A buffer that arrived after Stop. From a buffering source, the part captured before
+    /// `stop_ns` is kept; from any other source it is simply the last buffer of the recording.
+    pub fn push_after_stop(&mut self, source: usize, stop_ns: u64, at_ns: u64, data: &[u8], peak: f32) -> Vec<Warning> {
+        let Some(live) = self.sources.get_mut(source) else {
+            return Vec::new();
+        };
+        if live.writer.fills_gaps() {
+            return self.push(source, at_ns, data, peak);
+        }
+        live.meter.on_chunk(at_ns, peak);
+        live.writer.push_tail(at_ns, stop_ns, data);
         self.absorb(source)
     }
 

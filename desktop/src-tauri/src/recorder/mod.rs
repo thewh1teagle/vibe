@@ -48,6 +48,8 @@ const TICK: Duration = Duration::from_millis(50);
 const STATUS_INTERVAL_NS: u64 = 100_000_000;
 /// Queued buffers written per loop turn, so a stop is still noticed under a flood.
 const MAX_BATCH: usize = 4096;
+/// How long Stop waits, at most, for a sound server to hand over what it captured before it.
+const TAIL_WAIT: Duration = Duration::from_millis(2500);
 /// How long quitting waits for the writers to be finalised (or a running mix to end).
 const EXIT_WAIT: Duration = Duration::from_secs(3);
 
@@ -362,14 +364,19 @@ impl Session {
         }
     }
 
-    fn absorb(&self, writer: &mut SessionWriter, message: Msg) {
+    /// Hand one message to the writer. `stop_ns` is set once Stop was pressed: buffers that
+    /// arrive after it are the recording's tail.
+    fn absorb(&self, writer: &mut SessionWriter, stop_ns: Option<u64>, message: Msg) {
         let warnings = match message {
             Msg::Chunk {
                 source,
                 at_ns,
                 data,
                 peak,
-            } => writer.push(source, at_ns, &data, peak),
+            } => match stop_ns.filter(|stop_ns| at_ns > *stop_ns) {
+                Some(stop_ns) => writer.push_after_stop(source, stop_ns, at_ns, &data, peak),
+                None => writer.push(source, at_ns, &data, peak),
+            },
             Msg::Failure {
                 source,
                 failure,
@@ -388,14 +395,14 @@ impl Session {
         let mut last_status_ns = 0u64;
         let exiting = loop {
             match rx.recv_timeout(TICK) {
-                Ok(message) => self.absorb(&mut writer, message),
+                Ok(message) => self.absorb(&mut writer, None, message),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break false,
             }
             // Everything already queued, before the writer is asked what time it is: after a
             // slow write the queue holds a backlog, and a tick must not mistake it for silence.
             for message in rx.try_iter().take(MAX_BATCH) {
-                self.absorb(&mut writer, message);
+                self.absorb(&mut writer, None, message);
             }
             let now_ns = recorder.clock.now_ns();
             if now_ns.saturating_sub(last_tick_ns) >= TICK.as_nanos() as u64 {
@@ -421,10 +428,21 @@ impl Session {
             }
         };
 
+        // A sound server that delivers in blocks still holds the moments before Stop. Wait for
+        // them (not when quitting), and take only what was captured before the stop.
+        let stop_ns = recorder.clock.now_ns();
+        if !exiting && writer.awaits_tail(stop_ns) {
+            tracing::debug!("waiting for audio the sound server captured before the stop");
+            while writer.awaits_tail(stop_ns) && recorder.clock.now_ns() < stop_ns + TAIL_WAIT.as_nanos() as u64 {
+                if let Ok(message) = rx.recv_timeout(Duration::from_millis(20)) {
+                    self.absorb(&mut writer, Some(stop_ns), message);
+                }
+            }
+        }
         // Stop the callbacks, then write what they had already queued.
         streams.into_iter().for_each(StreamHandle::stop);
         while let Ok(message) = rx.try_recv() {
-            self.absorb(&mut writer, message);
+            self.absorb(&mut writer, Some(stop_ns), message);
         }
         crate::meeting_prompt::recording_stopped(&self.app);
         crate::recording_indicator::recording_finished(&self.app);

@@ -67,21 +67,51 @@ fn system_audio_is_recorded_through_the_default_sinks_monitor() {
     let (info, mut writer) = engine.begin(None, false, std::slice::from_ref(&opened.spec)).unwrap();
     let (tx, rx) = mpsc::channel();
     let stream = capture::start_stream(&opened, 0, tx, clock.clone()).unwrap();
+    // Opening can take a couple of seconds on PulseAudio; the three seconds count from here.
+    let opened_ns = clock.now_ns();
+    println!("stream opened after {} ms", opened_ns / 1_000_000);
     let mut chunks = 0;
-    while clock.now_ns() < 3_500_000_000 {
+    let wanted_s: u64 = std::env::var("VIBE_LIVE_SECONDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(3);
+    let stop_ns = opened_ns + wanted_s * 1_000_000_000;
+    let trace = std::env::var_os("VIBE_LIVE_TRACE").is_some();
+    // What the session's writer thread does: record until Stop, then wait for what the server
+    // still holds and keep only what was captured before the stop.
+    loop {
+        let now_ns = clock.now_ns();
+        if now_ns >= stop_ns && (!writer.awaits_tail(stop_ns) || now_ns >= stop_ns + 2_500_000_000) {
+            break;
+        }
         if let Ok(Msg::Chunk {
             source,
             at_ns,
             data,
             peak,
-        }) = rx.recv_timeout(Duration::from_millis(50))
+        }) = rx.recv_timeout(Duration::from_millis(20))
         {
             chunks += 1;
-            writer.push(source, at_ns, &data, peak);
+            if trace {
+                println!(
+                    "  +{:>5} ms: {:>5} frames",
+                    at_ns.saturating_sub(opened_ns) / 1_000_000,
+                    data.len() / 8
+                );
+            }
+            if at_ns > stop_ns {
+                writer.push_after_stop(source, stop_ns, at_ns, &data, peak);
+            } else {
+                writer.push(source, at_ns, &data, peak);
+            }
         }
         writer.tick(clock.now_ns());
     }
-    drop(stream);
+    println!(
+        "stopped {} ms after the stop was asked for",
+        (clock.now_ns() - stop_ns) / 1_000_000
+    );
+    stream.stop();
     engine.park_live(writer, clock.now_ns());
 
     let dir = root.join(&info.id);
@@ -106,8 +136,19 @@ fn system_audio_is_recorded_through_the_default_sinks_monitor() {
     let sounding = &left[first..];
     let crossings = sounding.windows(2).filter(|pair| pair[0] <= 0.0 && pair[1] > 0.0).count() as f32;
     let frequency = crossings / (sounding.len() as f32 / rate);
-    println!("{seconds:.2} s, peak {peak:.3}, about {frequency:.0} Hz");
-    assert!(seconds > 2.5 && seconds < 4.0, "{seconds} s for 3.5 s of wall clock");
+    // A pure tone never moves faster than its slope: any bigger step is a hole in the audio.
+    let steepest = 2.0 * std::f32::consts::PI * 440.0 / rate * peak * 1.5;
+    let jumps = sounding
+        .windows(2)
+        .filter(|pair| (pair[1] - pair[0]).abs() > steepest)
+        .count();
+    println!("{seconds:.2} s, peak {peak:.3}, about {frequency:.0} Hz, {jumps} discontinuities");
+    let wanted = wanted_s as f32;
+    assert!(
+        seconds > wanted - 0.3 && seconds < wanted + 1.0,
+        "{seconds} s for {wanted} s of wall clock"
+    );
+    assert!(jumps <= 1, "{jumps} holes in three seconds of a continuous tone");
     assert!(peak > 0.05, "peak {peak}");
     assert!((frequency - 440.0).abs() < 20.0, "{frequency} Hz");
     assert_eq!(source.peak.map(|peak| peak > 0.05), Some(true), "the meter saw it too");

@@ -5,14 +5,19 @@
 //! delivered nothing:
 //!
 //! - **Gap on arrival.** A chunk that arrives more than `gap_threshold` later than its own length
-//!   explains is held for `hold` (a stalled process hands over its backlog in a burst, and that
-//!   backlog must not be mistaken for a gap). Then the file is topped up with silence, by at most
-//!   the arrival gap and at most what the wall clock says is missing.
-//! - **Idle.** While a source stays silent (WASAPI loopback sends no packets when nothing plays)
-//!   the file is topped up to `now - idle_margin` on every tick, so a long silence costs nothing
-//!   at Stop and survives a crash.
+//!   explains is held back, with what follows it, until it is clear what happened. A backlog (a
+//!   stalled process or a sound server handing over what it had buffered) arrives faster than
+//!   real time and closes the shortfall by itself: nothing is added. A real gap leaves the
+//!   shortfall standing while audio is back at real-time pace: then the file is topped up with
+//!   silence, by at most the arrival gap and at most what the wall clock says is missing.
+//! - **Idle.** While a source stays silent (WASAPI loopback and the macOS tap send nothing when
+//!   nothing plays) the file is topped up to `now - idle_margin` on every tick, so a long
+//!   silence costs nothing at Stop and survives a crash.
 //! - **Never for drift.** A device clock that runs slow never creates an arrival gap, so no
 //!   silence is ever cut into continuous audio.
+//! - **Never when the server buffers.** A PulseAudio or PipeWire stream loses nothing while
+//!   the client is late; it only delivers late. Such sources are written exactly as delivered
+//!   (`fill_gaps` off).
 
 use super::io::{Fs, FsFile};
 use super::wav::{header, WavFormat};
@@ -28,10 +33,16 @@ pub struct WriterConfig {
     /// How often the header is brought up to date.
     pub header_every_ns: u64,
     pub sync_every_ns: u64,
+    /// Whether delivery gaps are filled with silence at all. Off for sources whose server
+    /// buffers for a late client: there an arrival gap is lateness, never lost audio.
+    pub fill_gaps: bool,
     /// Delivery gaps shorter than this are jitter and are left alone.
     pub gap_threshold_ns: u64,
-    /// How long a late chunk waits for a backlog to show up behind it.
-    pub hold_ns: u64,
+    /// A held shortfall that has not shrunk for this long is a real gap.
+    pub settle_ns: u64,
+    /// A shortfall still shrinking after this long is a backlog too big to wait for: released
+    /// without silence.
+    pub max_hold_ns: u64,
     /// A source silent for this long is topped up on ticks.
     pub idle_after_ns: u64,
     /// Idle top-ups stop this far short of now.
@@ -50,8 +61,10 @@ impl Default for WriterConfig {
             segment_max_ns: 30 * 60 * 1000 * MS,
             header_every_ns: 2000 * MS,
             sync_every_ns: 10_000 * MS,
+            fill_gaps: true,
             gap_threshold_ns: 400 * MS,
-            hold_ns: 200 * MS,
+            settle_ns: 300 * MS,
+            max_hold_ns: 3000 * MS,
             idle_after_ns: 1500 * MS,
             idle_margin_ns: 500 * MS,
             tick_stall_ns: 500 * MS,
@@ -88,6 +101,9 @@ struct Hold {
     missing: u64,
     frames: u64,
     chunks: Vec<Vec<u8>>,
+    /// The smallest shortfall against the wall clock seen while holding, and when it last shrank.
+    least_lag: u64,
+    least_lag_ns: u64,
 }
 
 pub struct SourceWriter {
@@ -109,6 +125,10 @@ pub struct SourceWriter {
     /// The first-sample time is refined until this instant.
     first_until_ns: u64,
     first_refined: bool,
+    block_ns: u64,
+    block_seen_ns: u64,
+    /// Frames written after Stop.
+    tail_taken: u64,
     last_arrival_ns: u64,
     last_tick_ns: Option<u64>,
     hold: Option<Hold>,
@@ -149,6 +169,9 @@ impl SourceWriter {
             first_ns: None,
             first_until_ns: 0,
             first_refined: false,
+            block_ns: 0,
+            block_seen_ns: 0,
+            tail_taken: 0,
             last_arrival_ns: now_ns,
             last_tick_ns: None,
             hold: None,
@@ -174,6 +197,36 @@ impl SourceWriter {
 
     pub fn stop_filling(&mut self) {
         self.fill_stopped = true;
+    }
+
+    pub fn fills_gaps(&self) -> bool {
+        self.cfg.fill_gaps
+    }
+
+    /// Frames captured before `stop_ns` that a buffering server has not handed over yet: what
+    /// the file is short of the wall clock, but never more than one delivery block (the server
+    /// cannot be holding more than it delivers at a time; a larger shortfall is clock drift).
+    /// Less than 50 ms is not worth holding Stop up for.
+    pub fn tail_owed(&self, stop_ns: u64) -> u64 {
+        let short = self.expected_frames(stop_ns).saturating_sub(self.frames + self.debt);
+        let block = self.format.frames_in(self.block_ns + 50_000_000);
+        let owed = short.min(block.saturating_sub(self.tail_taken));
+        if owed >= self.format.frames_in(50_000_000) {
+            owed
+        } else {
+            0
+        }
+    }
+
+    /// A buffer that arrived after Stop from a server that was still holding audio captured
+    /// before it. Only the part that is owed is written.
+    pub fn push_tail(&mut self, now_ns: u64, stop_ns: u64, data: &[u8]) {
+        let frame = self.format.bytes_per_frame();
+        let frames = (data.len() as u64 / frame).min(self.tail_owed(stop_ns));
+        if frames > 0 {
+            self.write(now_ns, &data[..(frames * frame) as usize]);
+            self.tail_taken += frames;
+        }
     }
 
     pub fn take_events(&mut self) -> Vec<WriterEvent> {
@@ -212,29 +265,90 @@ impl SourceWriter {
         } else if at_ns > self.first_until_ns {
             self.announce_first_sample();
         }
-        if let Some(hold) = &mut self.hold {
-            if at_ns.saturating_sub(hold.started_ns) < self.cfg.hold_ns {
-                hold.chunks.push(data.to_vec());
-                hold.frames += frames;
-                hold.last_arrival_ns = at_ns;
-                self.last_arrival_ns = at_ns;
-                return;
-            }
-            self.resolve_hold(at_ns);
-        }
-        let missing_ns = at_ns.saturating_sub(self.last_arrival_ns).saturating_sub(length_ns);
-        self.last_arrival_ns = at_ns;
-        if missing_ns > self.cfg.gap_threshold_ns {
-            self.hold = Some(Hold {
-                started_ns: at_ns,
-                last_arrival_ns: at_ns,
-                missing: self.format.frames_in(missing_ns),
-                frames,
-                chunks: vec![data.to_vec()],
-            });
+        if self.hold.is_some() {
+            self.last_arrival_ns = at_ns;
+            self.hold_chunk(at_ns, data, frames);
             return;
         }
+        // The longest pause between two buffers of the last ten seconds: the size of the
+        // blocks this source is delivered in.
+        let pause_ns = at_ns.saturating_sub(self.last_arrival_ns);
+        if pause_ns >= self.block_ns || at_ns.saturating_sub(self.block_seen_ns) > 10_000_000_000 {
+            self.block_ns = pause_ns;
+            self.block_seen_ns = at_ns;
+        }
+        let missing_ns = pause_ns.saturating_sub(length_ns);
+        self.last_arrival_ns = at_ns;
+        if self.cfg.fill_gaps && missing_ns > self.cfg.gap_threshold_ns {
+            let lag = self.expected_frames(at_ns).saturating_sub(self.frames + self.debt + frames);
+            // Late, but the wall clock says nothing is missing: the file is already that far.
+            if lag >= self.threshold_frames() {
+                self.hold = Some(Hold {
+                    started_ns: at_ns,
+                    last_arrival_ns: at_ns,
+                    missing: self.format.frames_in(missing_ns),
+                    frames,
+                    chunks: vec![data.to_vec()],
+                    least_lag: lag,
+                    least_lag_ns: at_ns,
+                });
+                return;
+            }
+        }
         self.write(at_ns, data);
+    }
+
+    fn threshold_frames(&self) -> u64 {
+        self.format.frames_in(self.cfg.gap_threshold_ns)
+    }
+
+    /// One more chunk behind a late one. Decides, if it can, what the lateness was.
+    fn hold_chunk(&mut self, at_ns: u64, data: &[u8], frames: u64) {
+        let written = self.frames + self.debt;
+        let expected = self.expected_frames(at_ns);
+        let threshold = self.threshold_frames();
+        // Arrival jitter moves the shortfall by a few milliseconds; a backlog moves it by much more.
+        let noise = self.format.frames_in(20_000_000);
+        let (settle_ns, max_hold_ns) = (self.cfg.settle_ns, self.cfg.max_hold_ns);
+        let Some(hold) = self.hold.as_mut() else { return };
+        hold.chunks.push(data.to_vec());
+        hold.frames += frames;
+        hold.last_arrival_ns = at_ns;
+        let lag = expected.saturating_sub(written + hold.frames);
+        if lag + noise < hold.least_lag {
+            hold.least_lag = lag;
+            hold.least_lag_ns = at_ns;
+        }
+        let fill = if lag < threshold {
+            // The backlog caught up with the wall clock: nothing was lost.
+            Some(0)
+        } else if at_ns.saturating_sub(hold.least_lag_ns) >= settle_ns {
+            // Audio is back at real-time pace and the shortfall stands: a real gap.
+            Some(lag.min(hold.missing))
+        } else if at_ns.saturating_sub(hold.started_ns) >= max_hold_ns {
+            Some(0)
+        } else {
+            None
+        };
+        if let Some(fill) = fill {
+            self.release_hold(at_ns, fill);
+        }
+    }
+
+    /// The silence a hold deserves when time, not a chunk, ends it: the shortfall as of its last
+    /// chunk if that had stopped shrinking, nothing if a backlog was still coming in.
+    fn overdue_fill(&self, now_ns: u64) -> Option<u64> {
+        let hold = self.hold.as_ref()?;
+        let lag = self
+            .expected_frames(hold.last_arrival_ns)
+            .saturating_sub(self.frames + self.debt + hold.frames);
+        if now_ns.saturating_sub(hold.least_lag_ns) >= self.cfg.settle_ns {
+            Some(lag.min(hold.missing))
+        } else if now_ns.saturating_sub(hold.started_ns) >= self.cfg.max_hold_ns {
+            Some(0)
+        } else {
+            None
+        }
     }
 
     fn announce_first_sample(&mut self) {
@@ -252,13 +366,10 @@ impl SourceWriter {
             .last_tick_ns
             .is_none_or(|last| now_ns.saturating_sub(last) > self.cfg.tick_stall_ns);
         self.last_tick_ns = Some(now_ns);
-        if self
-            .hold
-            .as_ref()
-            .is_some_and(|hold| now_ns.saturating_sub(hold.started_ns) >= self.cfg.hold_ns)
-        {
-            self.resolve_hold(now_ns);
+        if let Some(fill) = self.overdue_fill(now_ns) {
+            self.release_hold(now_ns, fill);
         } else if self.hold.is_none()
+            && self.cfg.fill_gaps
             && !stalled
             && !self.fill_stopped
             && self.first_ns.is_some()
@@ -277,10 +388,12 @@ impl SourceWriter {
     pub fn finalize(&mut self, now_ns: u64) {
         self.announce_first_sample();
         if self.hold.is_some() {
-            self.resolve_hold(now_ns);
+            // Still undecided at Stop: silence only if the shortfall had settled.
+            let fill = self.overdue_fill(now_ns).unwrap_or(0);
+            self.release_hold(now_ns, fill);
         }
         let idle_ns = now_ns.saturating_sub(self.last_arrival_ns);
-        if !self.fill_stopped && self.first_ns.is_some() && idle_ns > self.cfg.gap_threshold_ns {
+        if self.cfg.fill_gaps && !self.fill_stopped && self.first_ns.is_some() && idle_ns > self.cfg.gap_threshold_ns {
             let lag = self.expected_frames(now_ns).saturating_sub(self.frames + self.debt);
             self.write_silence(now_ns, lag.min(self.format.frames_in(idle_ns)));
         }
@@ -293,14 +406,10 @@ impl SourceWriter {
             .map_or(0, |first| self.format.frames_in(at_ns.saturating_sub(first)))
     }
 
-    fn resolve_hold(&mut self, now_ns: u64) {
+    /// Write `fill` frames of silence (if that is a gap worth filling), then the held audio.
+    fn release_hold(&mut self, now_ns: u64, fill: u64) {
         let Some(hold) = self.hold.take() else { return };
-        // What is still missing once the held audio is counted: a backlog shrinks it to nothing.
-        let lag = self
-            .expected_frames(hold.last_arrival_ns)
-            .saturating_sub(self.frames + self.debt + hold.frames);
-        let fill = lag.min(hold.missing);
-        if !self.fill_stopped && fill >= self.format.frames_in(self.cfg.gap_threshold_ns) {
+        if !self.fill_stopped && fill >= self.threshold_frames() {
             self.write_silence(now_ns, fill);
         }
         for chunk in &hold.chunks {

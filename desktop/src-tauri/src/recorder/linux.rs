@@ -10,6 +10,34 @@ pub const MONITOR_SUFFIX: &str = ".monitor";
 /// PulseAudio's stand-in sink when there is no hardware. Its monitor is always silent.
 const DUMMY_SINKS: &[&str] = &["auto_null"];
 
+/// How a capture stream's buffer is requested from the sound server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PulseBuffer {
+    /// The server's own defaults.
+    ServerDefault,
+    /// A fixed fragment of this many frames.
+    Fixed(u32),
+}
+
+/// The buffer request that loses no audio, by server. Measured with cpal 0.18.2 recording a
+/// 440 Hz tone from a null sink's monitor for ten seconds per setting:
+///
+/// - **PulseAudio 15** (Ubuntu 22.04): a fixed buffer makes cpal ask for a queue exactly one
+///   fragment long, and the monitor hands over blocks bigger than that. 480 to 9600 frames lost
+///   4 to 23 % of the audio, with audible jumps. The server default lost nothing.
+/// - **PipeWire 1.0** through pipewire-pulse (Ubuntu 24.04): nothing lost either way, but with
+///   the server default the stream takes two seconds to open; ~100 ms fixed opens at once.
+///
+/// An unknown server gets the setting that never dropped audio anywhere.
+pub fn pulse_buffer(server_name: Option<&str>, sample_rate: u32) -> PulseBuffer {
+    let is_pipewire = server_name.is_some_and(|name| name.to_ascii_lowercase().contains("pipewire"));
+    if is_pipewire {
+        PulseBuffer::Fixed((sample_rate / 10).max(1))
+    } else {
+        PulseBuffer::ServerDefault
+    }
+}
+
 /// One device as the sound server lists it. `id` is the cpal id (`pulseaudio:<name>`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listed {
@@ -181,6 +209,22 @@ mod tests {
             device("combined", "Simultaneous Output", true),
         ];
         assert!(plan_linux_sources(&listed, Some("pulseaudio:auto_null"), None).is_empty());
+    }
+
+    #[test]
+    fn the_buffer_follows_the_server() {
+        // `pactl info` "Server Name", as the two servers report it.
+        assert_eq!(pulse_buffer(Some("pulseaudio"), 48_000), PulseBuffer::ServerDefault);
+        assert_eq!(
+            pulse_buffer(Some("PulseAudio (on PipeWire 1.0.5)"), 48_000),
+            PulseBuffer::Fixed(4800)
+        );
+        assert_eq!(
+            pulse_buffer(Some("PulseAudio (on PipeWire 0.3.48)"), 44_100),
+            PulseBuffer::Fixed(4410)
+        );
+        assert_eq!(pulse_buffer(None, 48_000), PulseBuffer::ServerDefault);
+        assert_eq!(pulse_buffer(Some(""), 48_000), PulseBuffer::ServerDefault);
     }
 
     #[test]

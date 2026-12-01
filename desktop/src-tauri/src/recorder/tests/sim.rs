@@ -374,6 +374,35 @@ fn a_backlog_after_a_stall_is_not_a_gap() {
     assert_eq!(out.frames(0), 20 * 48_000);
 }
 
+/// The same freeze, but the writer thread wakes first: its tick runs before the backlog has
+/// been handed over. A tick that is itself late must not top the file up.
+#[test]
+fn a_late_tick_does_not_fill_before_the_backlog_arrives() {
+    let world = World::new();
+    world.engine.reserve().unwrap();
+    let (_, mut writer) = world.engine.begin(None, false, &[mic()]).unwrap();
+    let chunk = tone(&mic().format, 480);
+    for step in 1..=800u64 {
+        writer.push(0, step * 10 * MS, &chunk, 0.2);
+        if step % 5 == 0 {
+            writer.tick(step * 10 * MS);
+        }
+    }
+    // Three seconds frozen. The first thing to run afterwards is a tick.
+    writer.tick(11 * SEC);
+    assert_eq!(writer.frames(0), 8 * 48_000, "nothing is filled by the late tick");
+    for _ in 0..300 {
+        writer.push(0, 11 * SEC, &chunk, 0.2);
+    }
+    for step in 1..=100u64 {
+        writer.push(0, 11 * SEC + step * 10 * MS, &chunk, 0.2);
+        if step % 5 == 0 {
+            writer.tick(11 * SEC + step * 10 * MS);
+        }
+    }
+    assert_eq!(writer.frames(0), 12 * 48_000, "twelve seconds delivered, twelve on disk");
+}
+
 /// The same two seconds without a backlog (the device really delivered nothing): silence goes
 /// in, and what follows is where the wall clock says it is.
 #[test]
@@ -419,6 +448,136 @@ fn a_backlog_after_an_idle_fill_only_lengthens() {
     out.check();
     assert!(out.filled(0) > 0 && out.filled(0) < 4 * 48_000, "{}", out.filled(0));
     assert!(out.end_ms(0) >= 20_000);
+}
+
+/// What a real PulseAudio 15 server did in the container test: one frame when the stream
+/// opens, nothing for a while, then everything it had buffered in its own 8056-frame blocks, a
+/// little faster than real time, until it has caught up. Nothing was lost; nothing may be added.
+fn pulseaudio_start(first_block_ns: u64, end_ns: u64) -> Schedule {
+    const BLOCK: u64 = 8056;
+    let block_ns = BLOCK * SEC / 48_000;
+    let mut schedule = vec![(100 * MS, 1)];
+    for block in 1.. {
+        // Captured continuously from 100 ms on; handed over one block every 60 ms at the earliest.
+        let captured = 100 * MS + block * block_ns;
+        let at = captured.max(first_block_ns + (block - 1) * 60 * MS);
+        if at > end_ns {
+            break;
+        }
+        schedule.push((at, BLOCK));
+    }
+    schedule
+}
+
+/// The backlog trickles in over most of a second. The first late block is not a gap: the
+/// shortfall keeps shrinking, so the writer waits, and writes it all without a sample of silence.
+#[test]
+fn a_backlog_that_trickles_in_is_not_a_gap() {
+    let end = 12 * SEC;
+    let out = Sim::new(vec![system()], vec![pulseaudio_start(1300 * MS, end)], end).run();
+    out.check();
+    assert_eq!(out.filled(0), 0);
+    // The stream really started at 100 ms; the late blocks showed that.
+    near(out.source(0).first_sample_offset_ms.unwrap(), 100, 20, "first sample");
+    near(out.end_ms(0), 12_000, 200, "end");
+}
+
+/// A PulseAudio or PipeWire source is written exactly as delivered, however late: the server
+/// buffers for a late client, so neither a slow start nor a pause is lost audio.
+#[test]
+fn a_buffering_server_is_never_filled() {
+    let end = 20 * SEC;
+    let monitor = SourceSpec {
+        fill_gaps: false,
+        ..system()
+    };
+    // Opens, then takes 2.4 s to hand over the first block.
+    let mut schedule: Schedule = pulseaudio_start(2500 * MS, 10 * SEC);
+    // Nothing at all for five seconds, then the five seconds arrive at once.
+    let resumed = steady(48_000, 10, 10 * SEC, 15 * SEC, 0);
+    schedule.extend(resumed.iter().map(|(_, frames)| (15 * SEC, *frames)));
+    schedule.extend(steady(48_000, 10, 15 * SEC, end, 0));
+    let out = Sim::new(vec![mic(), monitor], vec![steady(48_000, 10, 0, end, 0), schedule], end).run();
+    out.check();
+    assert_eq!(out.filled(1), 0);
+    assert!(!out.source(1).gap_fill);
+    near(out.end_ms(1), 20_000, 200, "the monitor ends with the microphone");
+    near(out.end_ms(0), 20_000, 15, "microphone");
+}
+
+/// PulseAudio with its default latency, as traced in the container: two seconds of audio every
+/// two seconds. Stop falls in the middle of a block. The writer thread waits for that block and
+/// keeps exactly the part captured before the stop.
+#[test]
+fn the_block_a_server_still_holds_at_stop_is_waited_for() {
+    let world = World::new();
+    let monitor = SourceSpec {
+        fill_gaps: false,
+        ..system()
+    };
+    world.engine.reserve().unwrap();
+    let (_, mut writer) = world.engine.begin(None, false, &[mic(), monitor.clone()]).unwrap();
+    let mic_chunk = tone(&mic().format, 480);
+    let block = tone(&monitor.format, 2 * 48_000);
+    // The microphone delivers as it captures; the monitor hands over 2 s at 2 s, 4 s, 6 s.
+    for step in 1..=700u64 {
+        let now = step * 10 * MS;
+        writer.push(0, now, &mic_chunk, 0.2);
+        if now.is_multiple_of(2 * SEC) {
+            writer.push(1, now, &block, 0.2);
+        }
+        if step % 5 == 0 {
+            writer.tick(now);
+        }
+    }
+    // Stop at 7 s: the monitor's file ends at 6 s, the server holds the seventh second.
+    let stop = 7 * SEC;
+    assert_eq!(writer.frames(1), 6 * 48_000);
+    assert!(writer.awaits_tail(stop));
+    // The microphone's buffers after the stop are ordinary last buffers; they do not end the wait.
+    writer.push_after_stop(0, stop, stop + 10 * MS, &mic_chunk, 0.2);
+    assert!(writer.awaits_tail(stop));
+    // The block arrives at 8 s. Only its first second was captured before the stop.
+    writer.push_after_stop(1, stop, 8 * SEC, &block, 0.2);
+    assert!(!writer.awaits_tail(stop));
+    assert_eq!(writer.frames(1), 7 * 48_000);
+    // Anything later is not part of the recording.
+    writer.push_after_stop(1, stop, 10 * SEC, &block, 0.2);
+    assert_eq!(writer.frames(1), 7 * 48_000);
+    assert_eq!(writer.filled_frames(1), 0);
+
+    // A device clock that ran slow for an hour leaves the file seconds short. That is drift, not
+    // a tail: Stop takes at most one delivery block (here 100 ms) of what comes after it.
+    let slow = World::on(MemFs::sparse(4096));
+    slow.engine.reserve().unwrap();
+    let (_, mut drifting) = slow.engine.begin(None, false, std::slice::from_ref(&monitor)).unwrap();
+    let chunk = tone(&monitor.format, 4800);
+    for step in 1..=36_000u64 {
+        // A buffer of 100 ms every 100.05 ms.
+        drifting.push(0, step * 100_050_000, &chunk, 0.2);
+    }
+    let stop = 36_000 * 100_050_000 + 20 * MS;
+    let before = drifting.frames(0);
+    for step in 1..=30u64 {
+        drifting.push_after_stop(0, stop, stop + step * 100 * MS, &chunk, 0.2);
+    }
+    assert!(!drifting.awaits_tail(stop));
+    // One block and the 50 ms of slack.
+    let taken = drifting.frames(0) - before;
+    assert!(taken <= 48_000 * 16 / 100, "{taken}");
+
+    // A source that delivers as it captures never makes Stop wait, and neither does a lost one.
+    let direct = World::new();
+    let (_, mut writer) = record(&direct, &[mic(), system()], 3000);
+    assert!(!writer.awaits_tail(direct.clock.now_ns() + SEC));
+    let lost = World::new();
+    lost.engine.reserve().unwrap();
+    let (_, mut gone) = lost.engine.begin(None, false, std::slice::from_ref(&monitor)).unwrap();
+    gone.push(0, 2 * SEC, &block, 0.2);
+    assert!(gone.awaits_tail(3 * SEC));
+    gone.source_error(0, SourceFailure::DeviceLost, "the server went away");
+    assert!(!gone.awaits_tail(3 * SEC));
+    writer.tick(direct.clock.now_ns());
 }
 
 /// A gap below the threshold is left alone, whatever the wall clock says.

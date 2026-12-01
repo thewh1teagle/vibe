@@ -93,6 +93,9 @@ hound = "3.5.1"
 # Linux
 [target.'cfg(target_os = "linux")'.dependencies]
 openssl = { version = "0.10.75", features = ["vendored"] }
+# The crate cpal's pulseaudio host is built on, used directly only to ask the sound server its
+# name: PulseAudio and PipeWire need different capture buffers (recorder/linux.rs)
+pulseaudio = "0.3.2"
 
 # Windows
 [target.'cfg(windows)'.dependencies]
