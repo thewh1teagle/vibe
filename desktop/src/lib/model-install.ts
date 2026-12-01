@@ -28,8 +28,12 @@ export type InstallResult =
 	| { status: 'unverified' }
 	| { status: 'interrupted' }
 
-/** No bytes for this long reads as a lost connection the backend is retrying. */
-const STALL_MS = 15_000
+/**
+ * No progress for this long reads as a lost connection the backend is retrying. Progress is only
+ * reported every 2 MB, which a slow but healthy connection takes a while to deliver, and the backend
+ * itself gives a silent connection 45 seconds: anything shorter than that cries wolf.
+ */
+export const STALL_MS = 60_000
 
 // Kept outside React: the download outlives the settings page, which can be closed and reopened
 // while it runs.
@@ -46,6 +50,11 @@ function subscribe(listener: () => void) {
 	return () => {
 		listeners.delete(listener)
 	}
+}
+
+/** The install state right now, for code outside React. */
+export function getInstallState(): InstallState {
+	return state
 }
 
 export function useInstallState(): InstallState {

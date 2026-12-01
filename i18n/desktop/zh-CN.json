@@ -300,6 +300,7 @@
 	"threads": "线程数",
 	"transcribe": "开始转录",
 	"gpuFallbackToCpu": "GPU 加载模型失败，已改用 CPU。",
+	"gpuFailureRemembered": "GPU 运行此模型失败，因此它现在改用 CPU 运行。你可以在设置中更改。",
 	"noModelLoadedBatchStopped": "模型未加载，已停止批量处理。",
 	"transcribeEngineStoppedBatchStopped": "转录引擎已停止，已停止批量处理。",
 	"noModelSelected": "请在设置中选择一个模型以开始使用",

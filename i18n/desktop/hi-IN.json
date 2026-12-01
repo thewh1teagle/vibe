@@ -300,6 +300,7 @@
 	"threads": "थ्रेड्स",
 	"transcribe": "लेखन करें",
 	"gpuFallbackToCpu": "GPU मॉडल लोड नहीं कर सका। CPU पर चलाया जा रहा है।",
+	"gpuFailureRemembered": "इस मॉडल के साथ GPU विफल रहा, इसलिए यह अब CPU पर चलता है। आप इसे सेटिंग्स में बदल सकते हैं।",
 	"noModelLoadedBatchStopped": "मॉडल लोड नहीं है। बैच रोका जा रहा है।",
 	"transcribeEngineStoppedBatchStopped": "प्रतिलेखन इंजन रुक गया। बैच रोका जा रहा है।",
 	"noModelSelected": "शुरू करने के लिए सेटिंग्स में एक मॉडल चुनें",

@@ -300,6 +300,7 @@
 	"threads": "Threads",
 	"transcribe": "Transcribe",
 	"gpuFallbackToCpu": "GPU failed to load model. Falling back to CPU.",
+	"gpuFailureRemembered": "The GPU failed with this model, so it now runs on the CPU. You can change this in Settings.",
 	"noModelLoadedBatchStopped": "Model not loaded. Stopping batch.",
 	"transcribeEngineStoppedBatchStopped": "The transcription engine stopped. Stopping batch.",
 	"noModelSelected": "Select a model in Settings to get started",

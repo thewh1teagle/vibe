@@ -300,6 +300,7 @@
 	"threads": "Wątki",
 	"transcribe": "Transkrybuj",
 	"gpuFallbackToCpu": "Nie udało się załadować modelu na GPU. Przełączam na CPU.",
+	"gpuFailureRemembered": "GPU zawiodło przy tym modelu, więc działa on teraz na CPU. Możesz to zmienić w Ustawieniach.",
 	"noModelLoadedBatchStopped": "Model nie został załadowany. Zatrzymuję przetwarzanie wsadowe.",
 	"transcribeEngineStoppedBatchStopped": "Silnik transkrypcji został zatrzymany. Zatrzymuję przetwarzanie wsadowe.",
 	"noModelSelected": "Wybierz model w ustawieniach, aby zacząć",

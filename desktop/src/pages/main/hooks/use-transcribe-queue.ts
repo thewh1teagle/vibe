@@ -21,7 +21,7 @@ import { exportTranscript, sharedFolder, summarizeResults, tauriExportIo, type A
 import { openPath } from '~/lib/app'
 import { notify } from '~/lib/notify'
 import { autoProjectName } from '~/lib/project-name'
-import { gpuOutOfMemoryBefore, rememberGpuOutOfMemory } from '~/lib/gpu-memory'
+import { rememberGpuOutOfMemory, runsOnCpuHere } from '~/lib/gpu-memory'
 import { reportEngineMissing } from '~/lib/engine'
 import { isGpuOutOfMemory, serverErrorCodes } from '~/lib/server-errors'
 import type { Segment, Transcript } from '~/lib/transcript'
@@ -277,7 +277,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 			// Once the GPU runs out of memory the rest of the run stays on the CPU, and so does
 			// this model on every later launch: a loaded model that fits can still overflow once
 			// the working buffers of a long file or diarization arrive.
-			let onCpu = current.noGpu || gpuOutOfMemoryBefore(current.modelPath)
+			let onCpu = current.noGpu || runsOnCpuHere(current.modelPath)
 			let shared: Record<string, unknown>
 			try {
 				const loadResult = await invoke<string>('load_model', {
@@ -565,7 +565,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 				speakerNames: record.speakerNames,
 			}
 			pinnedRef.current = true
-			commit(runningRef.current ? [...jobsRef.current, job] : [job])
+			// A paused run still has its files waiting for Continue: opening a project must not drop them.
+			commit(runningRef.current || pauseRef.current ? [...jobsRef.current, job] : [job])
 			select(job.id)
 			return id
 		},
@@ -587,10 +588,14 @@ export function useTranscribeQueue(): TranscribeQueue {
 	}, [])
 
 	const cancelAll = useCallback(() => {
-		abortAllRef.current = true
-		abortCurrentRef.current = true
-		setIsAborting(true)
-		if (activeIdRef.current) emit('abort_transcribe', activeIdRef.current)
+		// Nothing runs while the queue is paused, so there is no loop to wind down and clear the flags:
+		// setting them would leave "Cancelling…" on screen and swallow the next file's first abort check.
+		if (runningRef.current) {
+			abortAllRef.current = true
+			abortCurrentRef.current = true
+			setIsAborting(true)
+			if (activeIdRef.current) emit('abort_transcribe', activeIdRef.current)
+		}
 		commit(jobsRef.current.map((job) => (job.status === 'queued' ? { ...job, status: 'cancelled' } : job)))
 		setPause(null)
 	}, [commit, setPause])

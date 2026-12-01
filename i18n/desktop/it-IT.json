@@ -300,6 +300,7 @@
 	"threads": "Threads",
 	"transcribe": "Trascrivi",
 	"gpuFallbackToCpu": "La GPU non è riuscita a caricare il modello. Si passa alla CPU.",
+	"gpuFailureRemembered": "La GPU non ha funzionato con questo modello, che ora viene eseguito sulla CPU. Puoi cambiarlo nelle Impostazioni.",
 	"noModelLoadedBatchStopped": "Modello non caricato. Interruzione del batch.",
 	"transcribeEngineStoppedBatchStopped": "Il motore di trascrizione si è arrestato. Interruzione del batch.",
 	"noModelSelected": "Seleziona un modello nelle impostazioni per iniziare",

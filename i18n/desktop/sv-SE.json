@@ -300,6 +300,7 @@
 	"threads": "Trådar",
 	"transcribe": "Transkribera",
 	"gpuFallbackToCpu": "Modellen kunde inte läsas in på GPU. Växlar till CPU.",
+	"gpuFailureRemembered": "GPU:n misslyckades med den här modellen, så den körs nu på CPU. Du kan ändra detta i Inställningar.",
 	"noModelLoadedBatchStopped": "Ingen modell inläst. Stoppar batchen.",
 	"transcribeEngineStoppedBatchStopped": "Transkriberingsmotorn stoppade. Stoppar batchen.",
 	"noModelSelected": "Välj en modell i inställningarna för att komma igång",

@@ -27,6 +27,11 @@ export const CONFIG_KEYS = {
 	noGpu: 'model.noGpu',
 	/** Models that ran out of GPU memory here, loaded on the CPU from then on. */
 	gpuOutOfMemoryModels: 'model.gpuOutOfMemoryModels',
+	/**
+	 * Models whose GPU run failed for another reason and whose CPU retry worked, with the app version
+	 * that saw it: `{ version, models }`. Forgotten when the version changes; a fix may have shipped.
+	 */
+	gpuFailedModels: 'model.gpuFailedModels',
 	unloadTimeoutMinutes: 'model.unloadTimeoutMinutes',
 	// Which build of the engine's CPU backend to run: auto, avx2, baseline, or sse. Read by Rust at spawn.
 	cpuVariant: 'server.cpuVariant',

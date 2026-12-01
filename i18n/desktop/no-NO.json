@@ -300,6 +300,7 @@
 	"threads": "Tråder",
 	"transcribe": "Transkriber",
 	"gpuFallbackToCpu": "GPU klarte ikke å laste modellen. Bytter til CPU.",
+	"gpuFailureRemembered": "GPU-en feilet med denne modellen, så den kjører nå på CPU. Du kan endre dette i Innstillinger.",
 	"noModelLoadedBatchStopped": "Modellen er ikke lastet. Stopper satsjobben.",
 	"transcribeEngineStoppedBatchStopped": "Transkripsjonsmotoren stoppet. Stopper satsjobben.",
 	"noModelSelected": "Velg en modell i innstillingene for å komme i gang",

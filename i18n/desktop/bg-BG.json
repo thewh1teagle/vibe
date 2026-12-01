@@ -300,6 +300,7 @@
 	"threads": "Нишки",
 	"transcribe": "Транскрибирай",
 	"gpuFallbackToCpu": "GPU не успя да зареди модела. Преминаване към CPU.",
+	"gpuFailureRemembered": "GPU не се справи с този модел, затова той вече работи на CPU. Можете да промените това в Настройки.",
 	"noModelLoadedBatchStopped": "Моделът не е зареден. Спиране на пакета.",
 	"transcribeEngineStoppedBatchStopped": "Двигателят за транскрибиране спря. Спиране на пакета.",
 	"noModelSelected": "Изберете модел в Настройки, за да започнете",

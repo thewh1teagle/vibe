@@ -300,6 +300,7 @@
 	"threads": "טרדים",
 	"transcribe": "תמלל",
 	"gpuFallbackToCpu": "טעינת המודל ב-GPU נכשלה. חוזרים למעבד.",
+	"gpuFailureRemembered": "ה-GPU נכשל עם המודל הזה, ולכן הוא רץ מעכשיו על המעבד. אפשר לשנות זאת בהגדרות.",
 	"noModelLoadedBatchStopped": "המודל לא נטען. עוצרים את התור.",
 	"transcribeEngineStoppedBatchStopped": "מנוע התמלול נעצר. עוצרים את התור.",
 	"noModelSelected": "בחרו מודל בהגדרות כדי להתחיל",

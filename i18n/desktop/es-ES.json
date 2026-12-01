@@ -300,6 +300,7 @@
 	"threads": "Procesos",
 	"transcribe": "Transcribir",
 	"gpuFallbackToCpu": "La GPU no pudo cargar el modelo. Se usará la CPU.",
+	"gpuFailureRemembered": "La GPU falló con este modelo, así que ahora se ejecuta en la CPU. Puedes cambiarlo en Configuración.",
 	"noModelLoadedBatchStopped": "Modelo no cargado. Deteniendo el lote.",
 	"transcribeEngineStoppedBatchStopped": "El motor de transcripción se ha detenido. Deteniendo el lote.",
 	"noModelSelected": "Selecciona un modelo en Ajustes para empezar",

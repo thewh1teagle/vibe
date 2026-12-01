@@ -300,6 +300,7 @@
 	"threads": "Fils (Threads)",
 	"transcribe": "Transcriure",
 	"gpuFallbackToCpu": "La GPU no ha pogut carregar el model. Es passa a la CPU.",
+	"gpuFailureRemembered": "La GPU ha fallat amb aquest model, així que ara s'executa a la CPU. Ho podeu canviar a Configuració.",
 	"noModelLoadedBatchStopped": "El model no està carregat. S'atura el lot.",
 	"transcribeEngineStoppedBatchStopped": "El motor de transcripció s'ha aturat. S'atura el lot.",
 	"noModelSelected": "Selecciona un model a la configuració per començar",

@@ -300,6 +300,7 @@
 	"threads": "Threads",
 	"transcribe": "Transcrever",
 	"gpuFallbackToCpu": "A GPU não conseguiu carregar o modelo. Usando a CPU.",
+	"gpuFailureRemembered": "A GPU falhou com este modelo, então agora ele é executado na CPU. Você pode alterar isso em Configurações.",
 	"noModelLoadedBatchStopped": "Modelo não carregado. Interrompendo o lote.",
 	"transcribeEngineStoppedBatchStopped": "O motor de transcrição parou. Interrompendo o lote.",
 	"noModelSelected": "Selecione um modelo nas configurações para começar",

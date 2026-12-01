@@ -300,6 +300,7 @@
 	"threads": "Konular",
 	"transcribe": "Transkribe et",
 	"gpuFallbackToCpu": "GPU modeli yükleyemedi. CPU'ya geçiliyor.",
+	"gpuFailureRemembered": "GPU bu modelde başarısız oldu, bu yüzden model artık CPU'da çalışıyor. Bunu Ayarlar'dan değiştirebilirsiniz.",
 	"noModelLoadedBatchStopped": "Model yüklü değil. Toplu işlem durduruluyor.",
 	"transcribeEngineStoppedBatchStopped": "Transkripsiyon motoru durdu. Toplu işlem durduruluyor.",
 	"noModelSelected": "Başlamak için Ayarlar'dan bir model seçin",

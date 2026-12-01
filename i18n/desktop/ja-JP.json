@@ -300,6 +300,7 @@
 	"threads": "スレッド数",
 	"transcribe": "文字起こし",
 	"gpuFallbackToCpu": "GPUでモデルを読み込めませんでした。CPUに切り替えます。",
+	"gpuFailureRemembered": "このモデルはGPUで失敗したため、今後はCPUで実行されます。設定で変更できます。",
 	"noModelLoadedBatchStopped": "モデルが読み込まれていません。一括処理を停止します。",
 	"transcribeEngineStoppedBatchStopped": "文字起こしエンジンが停止しました。一括処理を停止します。",
 	"noModelSelected": "設定でモデルを選択してください",

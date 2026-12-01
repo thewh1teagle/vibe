@@ -9,6 +9,7 @@ import { Input } from '~/components/ui/input'
 import { Switch } from '~/components/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select'
 import { ActionRow, IconAction, SettingsGroup, SettingsRow, rowControlClass, type SettingsViewModel } from './shared'
+import { forgetGpuMemory, useRunsOnCpuHere } from '~/lib/gpu-memory'
 import { getFriendlyModelName } from '~/lib/model'
 import { ModelGlyph } from '~/components/brand-glyph'
 import { Progress } from '~/components/ui/progress'
@@ -66,6 +67,10 @@ export function ModelsSection({ vm, onOpenCatalog, focusDownload, onDownloadFocu
 	const [editingPath, setEditingPath] = useState<string | null>(null)
 	const [editingName, setEditingName] = useState('')
 	const currentModel = vm.models.find((model) => model.path === vm.preference.modelPath)
+	// On when the user chose the CPU, and also when a GPU failure moved this model there: the switch
+	// shows what will happen, and turning it off is the way back.
+	const rememberedOnCpu = useRunsOnCpuHere(vm.preference.modelPath)
+	const onCpu = vm.preference.noGpu || rememberedOnCpu
 	const downloadUrlInput = useRef<HTMLInputElement>(null)
 	const displayName = (model: NamedPath) =>
 		vm.preference.modelDisplayNames[model.path] ?? catalogNameForFile(bundledCatalog.models, model.name) ?? getFriendlyModelName(model.name)
@@ -163,10 +168,18 @@ export function ModelsSection({ vm, onOpenCatalog, focusDownload, onDownloadFocu
 			{!(vm.isMacOS && vm.gpuDevicesLoaded && vm.gpuDevices.length === 0) && (
 				<SettingsGroup title={m.settingsHardware()}>
 					<SettingsRow label={m.transcribeOnCpu()} description={m.transcribeOnCpuInfo()}>
-						<Switch checked={vm.preference.noGpu} onCheckedChange={vm.preference.setNoGpu} aria-label={m.transcribeOnCpu()} />
+						<Switch
+							checked={onCpu}
+							onCheckedChange={(checked) => {
+								vm.preference.setNoGpu(checked)
+								// Off is the user asking for the GPU: a failure remembered for this model must not overrule it.
+								if (!checked) forgetGpuMemory(vm.preference.modelPath)
+							}}
+							aria-label={m.transcribeOnCpu()}
+						/>
 					</SettingsRow>
 
-					{!vm.isMacOS && !vm.preference.noGpu && (
+					{!vm.isMacOS && !onCpu && (
 						<SettingsRow label={m.gpuDevice()}>
 							{vm.gpuDevices.length > 0 ? (
 								<Select

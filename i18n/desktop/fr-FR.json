@@ -300,6 +300,7 @@
 	"threads": "Fils d'exécution",
 	"transcribe": "Transcrire",
 	"gpuFallbackToCpu": "Le GPU n'a pas pu charger le modèle. Retour au CPU.",
+	"gpuFailureRemembered": "Le GPU a échoué avec ce modèle, il s'exécute donc désormais sur le CPU. Vous pouvez modifier cela dans les Paramètres.",
 	"noModelLoadedBatchStopped": "Modèle non chargé. Arrêt du lot.",
 	"transcribeEngineStoppedBatchStopped": "Le moteur de transcription s'est arrêté. Arrêt du lot.",
 	"noModelSelected": "Sélectionnez un modèle dans les réglages pour commencer",

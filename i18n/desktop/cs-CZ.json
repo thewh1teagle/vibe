@@ -300,6 +300,7 @@
 	"threads": "Vlákna CPU",
 	"transcribe": "Přepsat",
 	"gpuFallbackToCpu": "GPU selhalo při načítání modelu. Přepínám na CPU.",
+	"gpuFailureRemembered": "GPU s tímto modelem selhalo, proto teď běží na CPU. Můžete to změnit v Nastavení.",
 	"noModelLoadedBatchStopped": "Model nebyl načten. Hromadné zpracování se zastavuje.",
 	"transcribeEngineStoppedBatchStopped": "Jádro přepisu se zastavilo. Hromadné zpracování se zastavuje.",
 	"noModelSelected": "Pro začátek si v Nastavení vyberte model",

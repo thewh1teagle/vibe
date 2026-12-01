@@ -12,6 +12,7 @@ import { join } from '@tauri-apps/api/path'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
 import { catalogFilename, defaultModelsFor, type CatalogModel } from '~/lib/model-catalog'
+import { STALL_MS } from '~/lib/model-install'
 import { isDownloadInterrupted } from '~/lib/server-errors'
 import { bundledHelperModel, bundledCatalog } from '~/lib/model-catalog-source'
 import type { SetupState } from './state'
@@ -25,8 +26,6 @@ interface Attempt {
 	model?: CatalogModel
 }
 
-/** No bytes for this long while a download is under way reads as a lost connection being retried. */
-const STALL_MS = 15_000
 
 export function viewModel() {
 	const location = useLocation()

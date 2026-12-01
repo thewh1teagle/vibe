@@ -54,7 +54,7 @@ vi.mock('~/lib/analytics', () => ({
 vi.mock('~/lib/keep-awake', () => ({ KEEP_AWAKE: { queue: 'queue' }, startKeepAwake: vi.fn(), stopKeepAwake: vi.fn() }))
 vi.mock('~/lib/notify', () => ({ notify: vi.fn() }))
 vi.mock('~/lib/engine', () => ({ reportEngineMissing: vi.fn() }))
-vi.mock('~/lib/gpu-memory', () => ({ gpuOutOfMemoryBefore: () => false, rememberGpuOutOfMemory: vi.fn() }))
+vi.mock('~/lib/gpu-memory', () => ({ runsOnCpuHere: () => false, rememberGpuOutOfMemory: vi.fn() }))
 vi.mock('~/providers/model-gates', () => ({ useModelGates: () => ({ ensureDiarizeModel: vi.fn(async () => true) }) }))
 vi.mock('~/providers/preference', () => {
 	const preference = {
@@ -224,6 +224,34 @@ describe('errors that stop the run', () => {
 		act(() => result.current.cancelAll())
 		expect(result.current.pause).toBeNull()
 		expect(result.current.jobs.map((job) => job.status)).toEqual(['done', 'error', 'cancelled'])
+		// Nothing was running, so nothing is "being cancelled", and the next run starts clean.
+		await waitFor(() => expect(result.current.running).toBe(false))
+		expect(result.current.isAborting).toBe(false)
+		act(() => result.current.enqueue([{ name: 'd.wav', path: '/media/d.wav' }]))
+		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(3))
+		await act(async () => tauri.finishTranscribe?.({ segments: [segment('four')] }))
+		await waitFor(() => expect(result.current.jobs[result.current.jobs.length - 1]?.status).toBe('done'))
+		expect(result.current.isAborting).toBe(false)
+	})
+
+	it('keeps the waiting files when a project or a finished recording opens while paused', async () => {
+		const result = await startThree()
+		await act(async () => tauri.failTranscribe?.({ code: 'disk_full', message: '' }))
+		await waitFor(() => expect(result.current.pause).not.toBeNull())
+		const record = { version: 1, name: 'Record-standup', sourcePath: '/projects/r/audio.wav', createdAt: '', segments: [] }
+		let opened: string | null = null
+		act(() => {
+			opened = result.current.hydrate(record, '/projects/r/transcript.vibe.json', '/projects/r/audio.wav', 'record')
+		})
+		expect(opened).not.toBeNull()
+		expect(result.current.jobs.map((job) => job.status)).toEqual(['done', 'error', 'queued', 'done'])
+		act(() => {
+			result.current.hydrate({ ...record, name: 'Older' }, '/projects/o/transcript.vibe.json')
+		})
+		expect(result.current.jobs.map((job) => job.status)).toEqual(['done', 'error', 'queued', 'done', 'done'])
+		// Continue still has its files.
+		act(() => result.current.resume())
+		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(3))
 	})
 
 	it('says out of memory plainly and carries on, without the bug-report modal', async () => {
