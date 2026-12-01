@@ -19,6 +19,10 @@ Recommended flow:
 4. Transcribe audio with the transcription endpoint described in /openapi.json.
 5. Prefer the OpenAPI schema over this document whenever details differ.
 
+Audio is sent to POST /v1/audio/transcriptions as the multipart `file` part. A client on the server's own machine can send the multipart text field `path` instead, holding the absolute path of the file, which the server then reads in place; this works only when the server was started with VIBE_SERVER_ALLOW_LOCAL_PATH=1 and is refused with invalid_request otherwise.
+
+Errors are JSON, `{"error": {"code", "message"}}`. Codes worth acting on: `no_model` (load a model first), `busy` (another transcription held the model for 15 s; try again later), `gpu_error` and `gpu_out_of_memory` (load the model again with `"no_gpu": true` and retry), `out_of_memory` (pick a smaller model), `disk_full` (free space in the temporary folder named in the message), `invalid_audio` (the file could not be decoded).
+
 Example:
 
 ~~~sh

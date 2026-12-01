@@ -1,0 +1,27 @@
+blas: call Accelerate's classic cblas, which every macOS has
+
+With ACCELERATE_NEW_LAPACK and ACCELERATE_LAPACK_ILP64 defined, cblas_sgemm
+resolves to cblas_sgemm$NEWLAPACK$ILP64, which Accelerate only exports from
+macOS 13.3. Built for an older deployment target, the import becomes weak
+rather than an error: the binary starts on macOS 12, the symbol is NULL, and
+the first matrix product the BLAS backend takes jumps to address 0 (SIGSEGV).
+Whisper always schedules the BLAS backend, so every transcription died there.
+Without the two definitions the headers declare the classic LP64 interface,
+_cblas_sgemm, present since 10.2 and linked as an ordinary strong import. The
+dimensions ggml passes are ints already, so nothing is lost with ILP64.
+
+Upstream: not sent yet.
+
+diff --git a/src/ggml-blas/CMakeLists.txt b/src/ggml-blas/CMakeLists.txt
+index c27dc17..57622f6 100644
+--- a/src/ggml-blas/CMakeLists.txt
++++ b/src/ggml-blas/CMakeLists.txt
+@@ -16,8 +16,6 @@ if (BLAS_FOUND)
+                             )
+ 
+     if (${GGML_BLAS_VENDOR} MATCHES "Apple")
+-        add_compile_definitions(ACCELERATE_NEW_LAPACK)
+-        add_compile_definitions(ACCELERATE_LAPACK_ILP64)
+         add_compile_definitions(GGML_BLAS_USE_ACCELERATE)
+     elseif ("${BLAS_INCLUDE_DIRS}" STREQUAL "")
+         # BLAS_INCLUDE_DIRS is missing in FindBLAS.cmake.

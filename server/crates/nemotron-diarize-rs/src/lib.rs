@@ -43,6 +43,10 @@ pub enum Error {
     MissingTensor(String),
     #[error("GGML operation failed: {0}")]
     Ggml(&'static str),
+    /// A backend refused a graph or failed to compute it: the device's fault rather
+    /// than the model's or the request's, so a caller can retry on the CPU.
+    #[error("GGML operation failed: {0}")]
+    Backend(&'static str),
     #[error("failed to read audio {path}: {message}")]
     Audio { path: PathBuf, message: String },
 }
@@ -73,7 +77,12 @@ pub struct Diarizer {
 impl Diarizer {
     /// Loads a GGUF exported by `scripts/export.py`.
     pub fn new(model_path: impl AsRef<Path>) -> Result<Self> {
-        let model = Model::load(model_path.as_ref())?;
+        Self::new_with(model_path, true)
+    }
+
+    /// `use_gpu = false` keeps the weights and the graphs on the CPU backend.
+    pub fn new_with(model_path: impl AsRef<Path>, use_gpu: bool) -> Result<Self> {
+        let model = Model::load(model_path.as_ref(), use_gpu)?;
         let runtime = Runtime::new(model.device_backend())?;
         let h = &model.hparams;
         let mel = MelFrontend::new(MelConfig {

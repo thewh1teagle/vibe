@@ -25,6 +25,8 @@ pub enum Error {
     NotATranscriptionModel { path: std::path::PathBuf, kind: String },
     #[error("model file {path} uses unsupported quantization (ftype {ftype})")]
     UnsupportedFtype { path: std::path::PathBuf, ftype: i32 },
+    /// No longer raised by the pre-load check, which only warns; kept for callers
+    /// that match on it.
     #[error("not enough memory to load {path}: needs {required} bytes, {available} bytes available")]
     InsufficientMemory {
         path: std::path::PathBuf,
@@ -53,6 +55,10 @@ pub enum Error {
     ModelFormat,
     #[error("ggml operation failed: {0}")]
     Ggml(&'static str),
+    /// A backend refused a graph or failed to compute it: the device's fault rather
+    /// than the model's or the request's, so a caller can retry on the CPU.
+    #[error("ggml operation failed: {0}")]
+    Backend(&'static str),
     /// A buffer or graph did not fit. `gpu` says which memory ran out, so a caller
     /// can retry on the CPU when it was the device's.
     #[error("out of {} memory allocating {what}", if *gpu { "GPU" } else { "CPU" })]

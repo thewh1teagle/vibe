@@ -67,11 +67,20 @@ fn x86_variants() -> bool {
 fn link_platform() {
     match env::var("CARGO_CFG_TARGET_OS").as_deref() {
         Ok("macos") => {
-            for lib in ["ggml-metal", "ggml-blas"] {
-                println!("cargo:rustc-link-lib=static={lib}");
+            // Intel Macs get no Metal backend (libs.chore): the libs are built without
+            // it, so there is no GPU device there and everything runs on the CPU.
+            let metal = env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("x86_64");
+            if metal {
+                println!("cargo:rustc-link-lib=static=ggml-metal");
             }
-            for framework in ["Accelerate", "Metal", "Foundation", "MetalKit", "CoreGraphics"] {
+            println!("cargo:rustc-link-lib=static=ggml-blas");
+            for framework in ["Accelerate", "Foundation", "CoreGraphics"] {
                 println!("cargo:rustc-link-lib=framework={framework}");
+            }
+            if metal {
+                for framework in ["Metal", "MetalKit"] {
+                    println!("cargo:rustc-link-lib=framework={framework}");
+                }
             }
             println!("cargo:rustc-link-lib=c++");
         }

@@ -109,6 +109,11 @@ impl Model {
     }
 
     pub fn load(path: impl AsRef<Path>) -> Result<Self> {
+        Self::load_with(path, true)
+    }
+
+    /// `use_gpu = false` keeps the encoder on the CPU backend.
+    pub fn load_with(path: impl AsRef<Path>, use_gpu: bool) -> Result<Self> {
         let path = CString::new(path.as_ref().to_string_lossy().as_bytes()).map_err(|_| Error::InvalidPath)?;
         let mut weights = ptr::null_mut();
         let gguf = unsafe {
@@ -165,8 +170,18 @@ impl Model {
         };
         model.validate_tensor_catalog()?;
         let mut model = model;
-        model.device = unsafe { DeviceWeights::load(model.weights)? };
+        model.device = unsafe { DeviceWeights::load(model.weights, use_gpu)? };
+        eprintln!(
+            "[nemotron][load] done variant={} backend={}",
+            model.info.variant,
+            if model.device.is_some() { "gpu" } else { "cpu" }
+        );
         Ok(model)
+    }
+
+    /// Whether the encoder runs on a GPU backend.
+    pub fn on_gpu(&self) -> bool {
+        self.device.is_some()
     }
 
     pub fn info(&self) -> &ModelInfo {
@@ -211,7 +226,7 @@ impl Model {
         mut on_segment: impl FnMut(&Transcription),
         mut on_progress: impl FnMut(i32),
     ) -> Result<LongFormTranscription> {
-        let ranges = vad.segments(samples).map_err(|error| Error::Vad(error.to_string()))?;
+        let ranges = vad.segments(samples)?;
         let total_samples = ranges
             .iter()
             .map(|range| range.end_sample.saturating_sub(range.start_sample))
@@ -425,8 +440,8 @@ impl Model {
 }
 
 impl DeviceWeights {
-    unsafe fn load(source: *mut sys::ggml_context) -> Result<Option<Self>> {
-        if std::env::var_os("NEMOTRON_CPU").is_some() {
+    unsafe fn load(source: *mut sys::ggml_context, use_gpu: bool) -> Result<Option<Self>> {
+        if !use_gpu || std::env::var_os("NEMOTRON_CPU").is_some() {
             return Ok(None);
         }
         sys::ggml_backend_load_all();
@@ -459,7 +474,7 @@ impl DeviceWeights {
         if buffer.is_null() {
             sys::ggml_free(ctx);
             sys::ggml_backend_free(backend);
-            return Err(Error::Ggml("device weight buffer"));
+            return Err(Error::Backend("device weight buffer"));
         }
         let mut src = sys::ggml_get_first_tensor(source);
         while !src.is_null() {

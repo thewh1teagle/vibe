@@ -61,7 +61,7 @@ impl Runtime {
             let sched_cross = new_sched();
             let sched_decode = new_sched();
             if sched_conv.is_null() || sched_encode.is_null() || sched_cross.is_null() || sched_decode.is_null() {
-                return Err(Error::Ggml("backend scheduler"));
+                return Err(Error::Backend("backend scheduler"));
             }
             Ok(Self {
                 meta_conv: vec![0u8; meta_size],
@@ -194,7 +194,7 @@ pub(crate) fn encode(model: &Model, state: &mut State, rt: &mut Runtime, mel_off
             sys::ggml_backend_tensor_set(mel, inp.as_ptr().cast(), 0, n_els * std::mem::size_of::<f32>());
 
             if !sched_compute(rt.sched_conv, g_conv.graph, n_threads) {
-                return Err(Error::Ggml("conv graph compute"));
+                return Err(Error::Backend("conv graph compute"));
             }
         }
 
@@ -333,7 +333,7 @@ pub(crate) fn encode(model: &Model, state: &mut State, rt: &mut Runtime, mel_off
                 });
             }
             if !sched_compute(rt.sched_encode, g_enc.graph, n_threads) {
-                return Err(Error::Ggml("encoder graph compute"));
+                return Err(Error::Backend("encoder graph compute"));
             }
         }
 
@@ -394,7 +394,7 @@ pub(crate) fn encode(model: &Model, state: &mut State, rt: &mut Runtime, mel_off
                 });
             }
             if !sched_compute(rt.sched_cross, g_cross.graph, n_threads) {
-                return Err(Error::Ggml("cross graph compute"));
+                return Err(Error::Backend("cross graph compute"));
             }
         }
     }

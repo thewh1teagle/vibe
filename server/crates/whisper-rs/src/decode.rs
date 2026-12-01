@@ -287,7 +287,7 @@ pub(crate) fn decode(model: &Model, state: &mut State, rt: &mut Runtime, batch: 
         }
 
         if !sched_compute(rt.sched_decode, g.graph, n_threads) {
-            return Err(Error::Ggml("decoder graph compute"));
+            return Err(Error::Backend("decoder graph compute"));
         }
 
         // gather logits for flagged rows

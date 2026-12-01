@@ -98,8 +98,9 @@ pub(in crate::server) async fn load_model(State(state): State<AppState>, Json(re
             .into_response(),
         Err(err) => error(
             StatusCode::INTERNAL_SERVER_ERROR,
-            crate::server::engine_error_code(&err),
-            &format!("failed to load model: {err}"),
+            // A backend can only fail a load that was headed for a GPU.
+            crate::failure::failure_code(&err, request.no_gpu != Some(true)),
+            &format!("failed to load model: {err:#}"),
         ),
     }
 }

@@ -22,7 +22,11 @@ mod context;
 #[cfg(feature = "ffi")]
 mod decode;
 #[cfg(feature = "ffi")]
+mod detect;
+#[cfg(feature = "ffi")]
 mod devices;
+#[cfg(feature = "ffi")]
+mod emit;
 #[cfg(feature = "ffi")]
 mod encode;
 #[cfg(feature = "ffi")]
@@ -33,6 +37,8 @@ mod kv;
 mod mel;
 #[cfg(feature = "ffi")]
 mod model;
+#[cfg(feature = "ffi")]
+mod repetition;
 #[cfg(feature = "ffi")]
 mod sampling;
 #[cfg(feature = "ffi")]
@@ -301,6 +307,14 @@ impl Whisper {
         let state = state::State::new(&model, options.n_threads, options.use_gpu, options.gpu_device)?;
         let runtime = encode::Runtime::new(&state.backends)?;
         Ok(Self { model, state, runtime })
+    }
+
+    /// Whether a GPU backend is among those the graphs are scheduled on.
+    pub fn on_gpu(&self) -> bool {
+        self.state
+            .backends
+            .iter()
+            .any(|&backend| unsafe { state::backend_is_gpu(backend) })
     }
 
     pub fn is_multilingual(&self) -> bool {

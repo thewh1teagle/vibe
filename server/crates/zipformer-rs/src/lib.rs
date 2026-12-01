@@ -39,8 +39,12 @@ pub enum Error {
     UnsupportedLanguage(String),
     #[error("GGML operation failed: {0}")]
     Ggml(&'static str),
-    #[error("VAD failed: {0}")]
-    Vad(String),
+    /// A backend refused a graph or failed to compute it: the device's fault rather
+    /// than the model's or the request's, so a caller can retry on the CPU.
+    #[error("GGML operation failed: {0}")]
+    Backend(&'static str),
+    #[error("VAD failed")]
+    Vad(#[from] vad_rs::Error),
     #[error("transcription aborted")]
     Aborted,
 }

@@ -97,7 +97,15 @@ task build-libs {
 	remove $build
 	flags="-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_BUILD_EXAMPLES=OFF -DGGML_BUILD_TESTS=OFF"
 	if $OS == macos {
-		flags="$flags -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=Apple -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0"
+		# The deployment target only sets the minimum OS the objects claim. An API newer
+		# than it is not refused: its import turns weak, the binary starts, and the call
+		# jumps to NULL. That is how the BLAS backend crashed on macOS 12 (libs/patches/0006);
+		# server-release.yml checks the weak imports of the finished binary.
+		flags="$flags -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=Apple -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0"
+		# No Metal on Intel Macs: ggml-metal only partly supports their GPUs (it asserts
+		# on private buffers and lacks ops), and ggml's own x86_64 macOS build has it off.
+		if $ARCH == x86_64 { flags="$flags -DGGML_METAL=OFF" }
+		else               { flags="$flags -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON" }
 	} else {
 		# The loader is opened at runtime (libs/patches/0003), so nothing links against it.
 		flags="$flags -DGGML_VULKAN=ON -DGGML_VULKAN_DYNAMIC_LOADER=ON"
@@ -107,6 +115,12 @@ task build-libs {
 	# instruction on a 2012 Core i5 (#1499). With GGML_NATIVE off, ggml turns on SSE4.2
 	# through AVX2, FMA and BMI2 (Haswell, 2013).
 	if $ARCH == x86_64 { flags="$flags -DGGML_NATIVE=OFF" }
+	# Visual Studio 17.10 made std::mutex's constructor constexpr, which only works
+	# against an MSVCP140.dll of 14.40 or newer. A machine with an older runtime
+	# installed died with an access violation at the first lock, during model load
+	# (#1438). The define keeps the constructor every runtime has. Through the _INIT
+	# variable, so cmake still adds its own defaults (/EHsc, /DWIN32) after it.
+	if $OS == windows && $flavor == msvc { flags="$flags -DCMAKE_CXX_FLAGS_INIT=/D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR" }
 	if $OS == windows && $flavor == gnu { cmake -S $src -B $build $flags -G "MinGW Makefiles" }
 	else                                { cmake -S $src -B $build $flags }
 	cmake --build $build --config Release --parallel
@@ -159,7 +173,7 @@ task build-libs {
 		} else {
 			stage-lib $build $pkg libggml-cpu.a libggml-cpu.a
 		}
-		stage-lib $build $pkg libggml-metal.a libggml-metal.a
+		if $ARCH != x86_64 { stage-lib $build $pkg libggml-metal.a libggml-metal.a }
 		stage-lib $build $pkg libggml-blas.a libggml-blas.a
 	} else if $ARCH == x86_64 {
 		stage-lib $build $pkg libggml.a libggml.a

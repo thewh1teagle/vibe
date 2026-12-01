@@ -40,6 +40,11 @@ impl Model {
     }
 
     pub fn load(path: impl AsRef<Path>) -> Result<Self> {
+        Self::load_with(path, true)
+    }
+
+    /// `use_gpu = false` keeps the encoder on the CPU backend.
+    pub fn load_with(path: impl AsRef<Path>, use_gpu: bool) -> Result<Self> {
         let started = Instant::now();
         eprintln!("[parakeet][load] begin path={}", path.as_ref().display());
         let path = CString::new(path.as_ref().to_string_lossy().as_bytes()).map_err(|_| Error::InvalidPath)?;
@@ -104,7 +109,7 @@ impl Model {
         }
         model.validate_tensor_catalog()?;
         let mut model = model;
-        model.device = unsafe { DeviceWeights::load(model.weights)? };
+        model.device = unsafe { DeviceWeights::load(model.weights, use_gpu)? };
         eprintln!(
             "[parakeet][load] done elapsed_ms={} variant={} tensors={} backend={}",
             started.elapsed().as_millis(),
@@ -212,8 +217,8 @@ impl Model {
 }
 
 impl DeviceWeights {
-    pub(crate) unsafe fn load(source: *mut sys::ggml_context) -> Result<Option<Self>> {
-        if std::env::var_os("PARAKEET_CPU").is_some() {
+    pub(crate) unsafe fn load(source: *mut sys::ggml_context, use_gpu: bool) -> Result<Option<Self>> {
+        if !use_gpu || std::env::var_os("PARAKEET_CPU").is_some() {
             return Ok(None);
         }
         // Dynamic Linux GPU backends are registered by loading their
@@ -254,7 +259,7 @@ impl DeviceWeights {
         if buffer.is_null() {
             sys::ggml_free(ctx);
             sys::ggml_backend_free(backend);
-            return Err(Error::Ggml("device weight buffer"));
+            return Err(Error::Backend("device weight buffer"));
         }
         let mut src = sys::ggml_get_first_tensor(source);
         while !src.is_null() {

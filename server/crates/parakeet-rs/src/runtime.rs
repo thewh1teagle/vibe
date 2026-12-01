@@ -39,7 +39,7 @@ impl CpuRuntime {
             if graph.allocator.is_null() {
                 graph.allocator = sys::ggml_gallocr_new(sys::ggml_backend_get_default_buffer_type(self.backend));
                 if graph.allocator.is_null() || !sys::ggml_gallocr_alloc_graph(graph.allocator, graph.graph) {
-                    return Err(Error::Ggml("ggml_gallocr_alloc_graph"));
+                    return Err(Error::Backend("ggml_gallocr_alloc_graph"));
                 }
             }
         } else if !graph.scheduled {
@@ -54,7 +54,7 @@ impl CpuRuntime {
                 );
             }
             if !sys::ggml_backend_sched_alloc_graph(self.scheduler, graph.graph) {
-                return Err(Error::Ggml("ggml_backend_sched_alloc_graph"));
+                return Err(Error::Backend("ggml_backend_sched_alloc_graph"));
             }
             graph.scheduled = true;
         }
@@ -76,7 +76,7 @@ impl CpuRuntime {
             );
             Ok(())
         } else {
-            Err(Error::Ggml("ggml graph compute"))
+            Err(Error::Backend("ggml graph compute"))
         }
     }
 }

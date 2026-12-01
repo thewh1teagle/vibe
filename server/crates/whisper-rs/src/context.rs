@@ -32,12 +32,15 @@ impl Context {
         // A malformed header should be reported cleanly rather than surfacing
         // as an engine load failure, so the file is checked first.
         let size = model_file::validate(path)?;
-        model_file::check_available_memory(path, size)?;
 
         let mut engine_options = crate::WhisperOptions {
             use_gpu: !options.no_gpu && vulkan_available(),
             ..Default::default()
         };
+        // System memory only matters to a load that lands in it.
+        if !engine_options.use_gpu {
+            model_file::warn_if_memory_is_tight(path, size);
+        }
         if options.gpu_device >= 0 {
             engine_options.gpu_device = options.gpu_device;
         }
@@ -45,6 +48,11 @@ impl Context {
         let whisper = Whisper::with_options(path, engine_options)?;
         let vocab = whisper.model.vocab.clone();
         Ok(Self { whisper, vocab })
+    }
+
+    /// Whether the model runs on a GPU backend.
+    pub fn on_gpu(&self) -> bool {
+        self.whisper.on_gpu()
     }
 
     pub fn transcribe(&mut self, samples: &[f32], options: TranscribeOptions) -> Result<TranscribeResult> {

@@ -10,6 +10,10 @@ impl Context {
         Err(Error::FfiDisabled)
     }
 
+    pub fn on_gpu(&self) -> bool {
+        false
+    }
+
     pub fn transcribe(&mut self, _samples: &[f32], _options: TranscribeOptions) -> Result<TranscribeResult> {
         Err(Error::FfiDisabled)
     }

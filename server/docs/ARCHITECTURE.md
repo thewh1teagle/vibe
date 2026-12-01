@@ -96,7 +96,7 @@ Lifecycle endpoints:
 Model management:
 
 - `POST /v1/models/load`  
-  Loads a model from disk, replacing any existing model.
+  Loads a model from disk, replacing any existing model. `"no_gpu": true` keeps every engine (Whisper, Parakeet, Nemotron, Zipformer) on the CPU, and diarization with it.
 
 - `DELETE /v1/models`  
   Unloads the current model (idempotent).
@@ -107,7 +107,7 @@ Model management:
 Transcription:
 
 - `POST /v1/audio/transcriptions`  
-  Multipart upload with options:
+  Multipart form. The audio is the `file` part, or, for a client on the same machine, the text field `path`: the absolute path of a file the server reads in place, with no upload and no temp copy. `path` is accepted only when the server runs with `VIBE_SERVER_ALLOW_LOCAL_PATH=1` (the desktop app sets it) and is `400 invalid_request` otherwise. Options:
     - `response_format`: `json`, `text`, `verbose_json`, `srt`, `vtt`
     - `stream`: `true|false`
     - `language`
@@ -124,18 +124,33 @@ Documentation endpoints:
 
 ## Transcription Execution Flow 🧠
 
-1. Multipart `file` is streamed to a temp file on disk as it arrives (max size: `15 GiB`; other fields max `64 KiB` each). The temp file is removed when the request ends, on every path
-2. The transcription service then attempts to acquire a global mutex using `try_lock`
-3. If already busy, request fails with `429` (no queue)
+1. The idle-unload timer is paused the moment the request arrives, so an upload or conversion longer than the timeout cannot lose the model it is about to use
+2. Multipart `file` is streamed to a temp file on disk as it arrives (max size: `15 GiB`; other fields max `64 KiB` each). The temp file is removed when the request ends, on every path. A `path` request skips this
+3. The transcription service then waits up to 15 s for the global model mutex (a cancelled transcription needs a moment to let go); only after that does the request fail with `429 busy`
 4. If no model is loaded, request fails with `503`
 5. Audio is decoded from that path via `audio::read_file_with_options` (a 16 kHz mono s16 WAV directly, anything else through ffmpeg into a private temp WAV); ffmpeg is looked up in `VIBE_SERVER_FFMPEG_PATH`, then next to the executable, then on PATH
 6. Transcription runs via `Context::transcribe_stream(...)`
     - non-stream requests still use the stream-capable path
-    - client disconnect triggers the abort callback
+    - client disconnect triggers the abort callback; in stream mode it also kills a running ffmpeg conversion and skips diarization and decoding that nobody waits for
 7. Output is formatted based on `response_format`:
     - `json`: `{ "text": "..." }`
     - `verbose_json`: text + timestamped segments
     - `text`, `srt`, `vtt`: plain text responses
+
+### Error codes
+
+Errors are `{ "error": { "code", "message" } }`; the message carries the whole cause chain.
+
+| code | HTTP | meaning |
+|---|---|---|
+| `gpu_error` | 500 | a ggml backend failed to allocate or compute a graph while the model was on a GPU; reloading with `no_gpu` may work |
+| `gpu_out_of_memory` | 500 | the GPU ran out of memory |
+| `out_of_memory` | 500 | system memory ran out |
+| `disk_full` | 507 | no room in the temp folder for the upload or the converted audio; the message names the folder |
+| `busy` | 429 | another transcription still held the model after the 15 s wait |
+| `no_model` | 503 | no model loaded |
+| `invalid_request`, `invalid_audio` | 400 | the form, or the file, is wrong |
+| `internal_error` | 500 | everything else |
 
 ---
 

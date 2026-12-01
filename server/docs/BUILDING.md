@@ -61,6 +61,8 @@ AVX2 is compiled into every ggml CPU kernel, so one build cannot serve a CPU wit
 - macOS: Apple Silicon and Intel
 - Windows: `amd64`
 
+On macOS it then checks the finished binary: no weak import outside a short allowlist (an API newer than the deployment target links weakly and crashes at the first call on an older system), a minimum OS no higher than the libraries' 12.0, and no Metal framework in the Intel build, which runs on the CPU.
+
 It also injects the CLI version at build time via environment variables:
 
 ```bash

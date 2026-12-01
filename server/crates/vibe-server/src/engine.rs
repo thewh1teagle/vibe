@@ -104,6 +104,18 @@ impl Engine {
         !matches!(self, Self::Whisper(_))
     }
 
+    /// Whether the model runs on a GPU backend, which decides what a backend
+    /// failure is called (`failure::failure_code`).
+    pub fn on_gpu(&self) -> bool {
+        match self {
+            Self::Whisper(context) => context.on_gpu(),
+            Self::Nemotron { model, .. } => model.on_gpu(),
+            Self::Parakeet { model, .. } => model.on_gpu(),
+            Self::Zipformer { model, .. } => model.on_gpu(),
+        }
+    }
+
+    /// `options.no_gpu` keeps every engine on the CPU.
     pub fn load(path: &str, options: ContextOptions) -> anyhow::Result<Self> {
         // A GGUF file is never a whisper model, so report why the GGUF
         // engines rejected it instead of handing it to whisper.cpp.
@@ -112,11 +124,11 @@ impl Engine {
         }
         Ok(match probe_gguf(path)?.0 {
             GgufModel::Nemotron => Self::Nemotron {
-                model: Box::new(nemotron_rs::Model::load(path)?),
+                model: Box::new(nemotron_rs::Model::load_with(path, !options.no_gpu)?),
                 vad: None,
             },
             GgufModel::Parakeet => Self::Parakeet {
-                model: Box::new(parakeet_rs::Model::load(path)?),
+                model: Box::new(parakeet_rs::Model::load_with(path, !options.no_gpu)?),
                 vad: None,
             },
             GgufModel::Zipformer => Self::Zipformer {
@@ -389,7 +401,7 @@ fn zipformer_transcribe(
                 }
             },
         )
-        .map_err(|err| anyhow::anyhow!("Zipformer inference failed: {err}"))?;
+        .context("Zipformer inference failed")?;
     Ok(TranscribeResult {
         segments: result
             .segments

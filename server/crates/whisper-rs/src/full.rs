@@ -5,49 +5,22 @@
 
 use crate::compression::window_compression_ratio;
 use crate::decode::decode;
+use crate::detect::lang_auto_detect;
+use crate::emit::emit_window;
 use crate::encode::{encode, Runtime};
 use crate::lang;
 use crate::mel::{log_mel_spectrogram, CHUNK_SIZE};
 use crate::model::Model;
+use crate::repetition::{feeds_prompt, normalized_text, RepeatGuard, Verdict};
 use crate::sampling::{
     compute_logprobs, compute_probs, process_logits, sample_token, sample_token_topk, sequence_score, sequence_tokens_equal,
 };
 use crate::state::{Rng, Sequence, State, MAX_DECODERS};
-use crate::timestamps::{compute_token_level_timestamps, signal_energy, wrap_segment, TimestampState};
+use crate::timestamps::signal_energy;
 use crate::{Error, FullCallbacks, FullParams, FullSegment, SamplingStrategy};
 
 /// `whisper.cpp`'s cutoff above which history conditioning is dropped.
 const HISTORY_CONDITIONING_TEMP_CUTOFF: f32 = 0.5;
-
-/// `whisper_lang_auto_detect_with_state`.
-fn lang_auto_detect(model: &Model, state: &mut State, rt: &mut Runtime, n_threads: i32) -> Result<i32, Error> {
-    let span = tracing::info_span!("lang_detect");
-    let _guard = span.enter();
-
-    if state.mel.n_len_org <= 0 {
-        return Err(Error::LanguageDetection);
-    }
-    encode(model, state, rt, 0, n_threads)?;
-
-    state.kv_self.seq_rm(0, 0, -1);
-    state.batch.prep_prompt(&[model.vocab.token_sot], 0, 0);
-    let batch = std::mem::take(&mut state.batch);
-    decode(model, state, rt, &batch, n_threads)?;
-    state.batch = batch;
-
-    let mut best = (f32::NEG_INFINITY, -1i32);
-    for id in 0..lang::LANGUAGES.len() {
-        let logit = state.logits[model.vocab.token_lang(id) as usize];
-        if logit > best.0 {
-            best = (logit, id as i32);
-        }
-    }
-    if best.1 < 0 {
-        return Err(Error::LanguageDetection);
-    }
-    tracing::info!(lang = lang::lang_str(best.1 as usize), "auto-detected language");
-    Ok(best.1)
-}
 
 struct BeamCandidate {
     decoder_idx: usize,
@@ -209,6 +182,7 @@ pub(crate) fn full(
     }
 
     let mut seek = seek_start;
+    let mut repeat_guard = RepeatGuard::default();
     let mut prompt: Vec<i32> = Vec::with_capacity(model.hparams.n_text_ctx as usize);
 
     // main loop over the audio
@@ -233,368 +207,393 @@ pub(crate) fn full(
         }
 
         let mut best_decoder_id = 0usize;
+        // The temperature the window was accepted at, and whether any attempt
+        // at it was conditioned on earlier windows.
+        let mut t_accepted = params.temperature;
+        let mut used_history = false;
+        // Set for the one retry the repetition guard asks for.
+        let mut without_history = false;
 
-        for (it, &t_cur) in temperatures.iter().enumerate() {
-            let n_decoders_cur = match params.strategy {
-                SamplingStrategy::Greedy => {
-                    if t_cur > 0.0 {
-                        params.greedy_best_of.max(1) as usize
-                    } else {
-                        1
-                    }
-                }
-                SamplingStrategy::BeamSearch => {
-                    if t_cur > 0.0 {
-                        params.greedy_best_of.max(1) as usize
-                    } else {
-                        params.beam_size.max(1) as usize
-                    }
-                }
-            };
-            tracing::debug!(temperature = t_cur, n_decoders_cur, "decoding attempt");
-
-            for j in 0..n_decoders_cur {
-                let decoder = &mut state.decoders[j];
-                decoder.sequence.tokens.clear();
-                decoder.sequence.result_len = 0;
-                decoder.sequence.sum_logprobs_all = 0.0;
-                decoder.sequence.sum_logprobs = f64::NEG_INFINITY;
-                decoder.sequence.avg_logprobs = f64::NEG_INFINITY;
-                decoder.sequence.entropy = 0.0;
-                decoder.sequence.score = f64::NEG_INFINITY;
-                decoder.seek_delta = 100 * CHUNK_SIZE as i32;
-                decoder.failed = false;
-                decoder.completed = false;
-                decoder.has_ts = false;
-            }
-
-            // build the prompt for this iteration
-            {
-                prompt.clear();
-                if params.n_max_text_ctx > 0 && t_cur < HISTORY_CONDITIONING_TEMP_CUTOFF {
-                    let can_take0 = params.carry_initial_prompt && !state.prompt_past0.is_empty();
-                    let can_take1 = !state.prompt_past1.is_empty();
-                    if max_prompt_ctx > 0 && (can_take0 || can_take1) {
-                        prompt.push(model.vocab.token_prev);
-                        let mut n_take0 = 0usize;
-                        if can_take0 {
-                            n_take0 = state.prompt_past0.len();
-                            prompt.extend_from_slice(&state.prompt_past0);
-                        }
-                        let n_take1 = max_prompt_ctx
-                            .saturating_sub(n_take0)
-                            .saturating_sub(1)
-                            .min(state.prompt_past1.len());
-                        let past1 = &state.prompt_past1;
-                        prompt.extend_from_slice(&past1[past1.len() - n_take1..]);
-                    }
-                }
-                prompt.extend_from_slice(&prompt_init);
-
-                // recreate the KV cache if more decoders are needed
-                if state.kv_self_n_dec < n_decoders_cur {
-                    let factor = if n_decoders_cur > 1 { n_decoders_cur + 2 } else { 1 };
-                    let n_ctx = i64::from(crate::state::pad_256(model.hparams.n_text_ctx)) * factor as i64;
-                    state.kv_self = crate::kv::KvCache::new(
-                        state.backends[0],
-                        crate::state::ITYPE,
-                        i64::from(model.hparams.n_text_state),
-                        i64::from(model.hparams.n_text_layer),
-                        n_ctx,
-                    )?;
-                    state.kv_self_n_dec = n_decoders_cur;
-                }
-
-                state.kv_self.clear();
-                state.batch.prep_prompt(&prompt, 0, 0);
-                let batch = std::mem::take(&mut state.batch);
-                decode(model, state, rt, &batch, params.n_threads)?;
-                state.batch = batch;
-
-                // no-speech probability, computed before any filtering
-                {
-                    let n_logits = model.vocab.n_vocab as usize;
-                    let mut logprobs = Vec::new();
-                    let mut probs = Vec::new();
-                    compute_logprobs(&state.logits, n_logits, &mut logprobs);
-                    compute_probs(&state.logits, n_logits, &logprobs, &mut probs);
-                    state.no_speech_prob = probs[model.vocab.token_nosp as usize];
-                }
-
-                let t0 = std::time::Instant::now();
-                state.decoders[0].i_batch = prompt.len() - 1;
-                {
-                    let logits = std::mem::take(&mut state.logits);
-                    process_logits(model, &logits, &mut state.decoders[0], &params, t_cur);
-                    state.logits = logits;
-                }
-                for j in 1..n_decoders_cur {
-                    state.kv_self.seq_cp(0, j as i32, -1, -1);
-                    let (head, tail) = state.decoders.split_at_mut(j);
-                    tail[0].probs = head[0].probs.clone();
-                    tail[0].logits = head[0].logits.clone();
-                    tail[0].logprobs = head[0].logprobs.clone();
-                }
-                state.t_sample_us += t0.elapsed().as_micros();
-            }
-
-            let n_max = (model.hparams.n_text_ctx / 2 - 4) as usize;
-            let mut bc_per_dec: Vec<Vec<BeamCandidate>> = (0..n_decoders_cur).map(|_| Vec::new()).collect();
-
-            for i in 0..n_max {
-                let t_sample = std::time::Instant::now();
-
-                if params.strategy == SamplingStrategy::BeamSearch {
-                    for bc in &mut bc_per_dec {
-                        bc.clear();
-                    }
-                }
-
-                // sampling
-                for j in 0..n_decoders_cur {
-                    if state.decoders[j].completed || state.decoders[j].failed {
-                        continue;
-                    }
-                    match params.strategy {
-                        SamplingStrategy::Greedy => {
-                            let token = {
-                                let decoder = &mut state.decoders[j];
-                                sample_token(&model.vocab, decoder, t_cur < 1e-6)
-                            };
-                            let decoder = &mut state.decoders[j];
-                            decoder.sequence.sum_logprobs_all += f64::from(token.plog);
-                            decoder.sequence.tokens.push(token);
-                        }
-                        SamplingStrategy::BeamSearch => {
-                            let tokens_new = {
-                                let decoder = &mut state.decoders[j];
-                                sample_token_topk(&model.vocab, decoder, params.beam_size.max(1) as usize)
-                            };
-                            let decoder = &state.decoders[j];
-                            for token in tokens_new {
-                                let mut sequence = decoder.sequence.clone();
-                                sequence.sum_logprobs_all += f64::from(token.plog);
-                                sequence.tokens.push(token);
-                                bc_per_dec[j].push(BeamCandidate {
-                                    decoder_idx: j,
-                                    seek_delta: decoder.seek_delta,
-                                    has_ts: decoder.has_ts,
-                                    sequence,
-                                });
-                            }
+        let (window_text, verdict) = loop {
+            for (it, &t_cur) in temperatures.iter().enumerate() {
+                t_accepted = t_cur;
+                let n_decoders_cur = match params.strategy {
+                    SamplingStrategy::Greedy => {
+                        if t_cur > 0.0 {
+                            params.greedy_best_of.max(1) as usize
+                        } else {
+                            1
                         }
                     }
-                }
-
-                // beam-search: pick the top candidates, remap KV sequences
-                if params.strategy == SamplingStrategy::BeamSearch {
-                    let mut beam_candidates: Vec<BeamCandidate> = Vec::new();
-                    for bc in bc_per_dec.drain(..) {
-                        beam_candidates.extend(bc);
+                    SamplingStrategy::BeamSearch => {
+                        if t_cur > 0.0 {
+                            params.greedy_best_of.max(1) as usize
+                        } else {
+                            params.beam_size.max(1) as usize
+                        }
                     }
-                    bc_per_dec = (0..n_decoders_cur).map(|_| Vec::new()).collect();
+                };
+                tracing::debug!(temperature = t_cur, n_decoders_cur, "decoding attempt");
 
-                    beam_candidates.sort_by(|a, b| {
-                        match b
-                            .sequence
-                            .sum_logprobs_all
-                            .partial_cmp(&a.sequence.sum_logprobs_all)
-                            .unwrap_or(std::cmp::Ordering::Equal)
-                        {
-                            std::cmp::Ordering::Equal => a.decoder_idx.cmp(&b.decoder_idx),
-                            other => other,
-                        }
-                    });
-
-                    let mut cur_c = 0usize;
-                    for j in 0..n_decoders_cur {
-                        if state.decoders[j].completed || state.decoders[j].failed {
-                            continue;
-                        }
-                        if cur_c >= beam_candidates.len() {
-                            cur_c = 0;
-                        }
-                        // skip duplicates
-                        let picked = cur_c;
-                        cur_c += 1;
-                        while cur_c < beam_candidates.len()
-                            && sequence_tokens_equal(&beam_candidates[cur_c].sequence, &beam_candidates[picked].sequence)
-                            && i > 0
-                        {
-                            cur_c += 1;
-                        }
-                        let cur = &beam_candidates[picked];
-                        let decoder = &mut state.decoders[j];
-                        decoder.seek_delta = cur.seek_delta;
-                        decoder.has_ts = cur.has_ts;
-                        decoder.sequence = cur.sequence.clone();
-                        state
-                            .kv_self
-                            .seq_cp(cur.decoder_idx as i32, (MAX_DECODERS + j) as i32, -1, -1);
-                    }
-                    for j in 0..n_decoders_cur {
-                        if state.decoders[j].completed || state.decoders[j].failed {
-                            continue;
-                        }
-                        state.kv_self.seq_rm(j as i32, -1, -1);
-                        state.kv_self.seq_cp((MAX_DECODERS + j) as i32, j as i32, -1, -1);
-                        state.kv_self.seq_rm((MAX_DECODERS + j) as i32, -1, -1);
-                    }
-                }
-
-                // update decoder state
                 for j in 0..n_decoders_cur {
                     let decoder = &mut state.decoders[j];
-                    if decoder.completed || decoder.failed {
-                        continue;
-                    }
-
-                    {
-                        let token = decoder.sequence.tokens.last().unwrap().clone();
-
-                        // timestamp token - update sliding window
-                        if token.id > model.vocab.token_beg {
-                            let seek_delta_new = 2 * (token.id - model.vocab.token_beg);
-                            if decoder.has_ts && decoder.seek_delta > seek_delta_new && decoder.sequence.result_len < i {
-                                tracing::debug!(decoder = j, "failed due to seek_delta regression");
-                                decoder.failed = true;
-                                continue;
-                            }
-                            decoder.seek_delta = seek_delta_new;
-                            decoder.sequence.result_len = i + 1;
-                            decoder.has_ts = true;
-                        }
-
-                        // end of segment
-                        if token.id == model.vocab.token_eot
-                            || (params.max_tokens > 0 && i as i32 >= params.max_tokens)
-                            || (decoder.has_ts && seek + decoder.seek_delta + delta_min >= seek_end)
-                        {
-                            if decoder.sequence.result_len == 0 && !params.no_timestamps {
-                                if seek + decoder.seek_delta + delta_min >= seek_end {
-                                    decoder.sequence.result_len = i + 1;
-                                } else {
-                                    tracing::debug!(decoder = j, "failed (result_len = 0)");
-                                    decoder.failed = true;
-                                    continue;
-                                }
-                            }
-                            if params.single_segment || params.no_timestamps {
-                                decoder.sequence.result_len = i + 1;
-                                decoder.seek_delta = 100 * CHUNK_SIZE as i32;
-                            }
-                            decoder.completed = true;
-                            continue;
-                        }
-                    }
-
-                    // repetition-loop mitigation
-                    if i == n_max - 1 && (decoder.sequence.result_len == 0 || decoder.seek_delta < 100 * CHUNK_SIZE as i32 / 2) {
-                        tracing::debug!(decoder = j, "failed due to repetition loop");
-                        decoder.failed = true;
-                        continue;
-                    }
+                    decoder.sequence.tokens.clear();
+                    decoder.sequence.result_len = 0;
+                    decoder.sequence.sum_logprobs_all = 0.0;
+                    decoder.sequence.sum_logprobs = f64::NEG_INFINITY;
+                    decoder.sequence.avg_logprobs = f64::NEG_INFINITY;
+                    decoder.sequence.entropy = 0.0;
+                    decoder.sequence.score = f64::NEG_INFINITY;
+                    decoder.seek_delta = 100 * CHUNK_SIZE as i32;
+                    decoder.failed = false;
+                    decoder.completed = false;
+                    decoder.has_ts = false;
                 }
 
-                // all done?
-                let all_finished = (0..n_decoders_cur).all(|j| state.decoders[j].completed || state.decoders[j].failed);
-                state.t_sample_us += t_sample.elapsed().as_micros();
-                if all_finished {
-                    break;
-                }
-
-                // next-token batch across the active decoders
+                // build the prompt for this iteration
                 {
-                    if let Some(should_abort) = callbacks.should_abort.as_mut() {
-                        if should_abort() {
-                            return Err(Error::Aborted);
+                    prompt.clear();
+                    if !without_history && params.n_max_text_ctx > 0 && t_cur < HISTORY_CONDITIONING_TEMP_CUTOFF {
+                        let can_take0 = params.carry_initial_prompt && !state.prompt_past0.is_empty();
+                        let can_take1 = !state.prompt_past1.is_empty();
+                        if max_prompt_ctx > 0 && (can_take0 || can_take1) {
+                            prompt.push(model.vocab.token_prev);
+                            let mut n_take0 = 0usize;
+                            if can_take0 {
+                                n_take0 = state.prompt_past0.len();
+                                prompt.extend_from_slice(&state.prompt_past0);
+                            }
+                            let n_take1 = max_prompt_ctx
+                                .saturating_sub(n_take0)
+                                .saturating_sub(1)
+                                .min(state.prompt_past1.len());
+                            let past1 = &state.prompt_past1;
+                            prompt.extend_from_slice(&past1[past1.len() - n_take1..]);
+                            used_history = true;
                         }
                     }
-                    let n_past = prompt.len() + i;
-                    state.batch.clear();
-                    for j in 0..n_decoders_cur {
-                        let decoder = &mut state.decoders[j];
-                        if decoder.failed || decoder.completed {
-                            continue;
-                        }
-                        decoder.i_batch = state.batch.len();
-                        state
-                            .batch
-                            .push(decoder.sequence.tokens.last().unwrap().id, n_past as i32, j as i32, true);
+                    prompt.extend_from_slice(&prompt_init);
+
+                    // recreate the KV cache if more decoders are needed
+                    if state.kv_self_n_dec < n_decoders_cur {
+                        let factor = if n_decoders_cur > 1 { n_decoders_cur + 2 } else { 1 };
+                        let n_ctx = i64::from(crate::state::pad_256(model.hparams.n_text_ctx)) * factor as i64;
+                        state.kv_self = crate::kv::KvCache::new(
+                            state.backends[0],
+                            crate::state::ITYPE,
+                            i64::from(model.hparams.n_text_state),
+                            i64::from(model.hparams.n_text_layer),
+                            n_ctx,
+                        )?;
+                        state.kv_self_n_dec = n_decoders_cur;
                     }
-                    debug_assert!(state.batch.len() > 0);
+
+                    state.kv_self.clear();
+                    state.batch.prep_prompt(&prompt, 0, 0);
                     let batch = std::mem::take(&mut state.batch);
                     decode(model, state, rt, &batch, params.n_threads)?;
                     state.batch = batch;
 
-                    let t0 = std::time::Instant::now();
-                    let logits = std::mem::take(&mut state.logits);
-                    for j in 0..n_decoders_cur {
-                        if state.decoders[j].failed || state.decoders[j].completed {
-                            continue;
-                        }
-                        process_logits(model, &logits, &mut state.decoders[j], &params, t_cur);
+                    // no-speech probability, computed before any filtering
+                    {
+                        let n_logits = model.vocab.n_vocab as usize;
+                        let mut logprobs = Vec::new();
+                        let mut probs = Vec::new();
+                        compute_logprobs(&state.logits, n_logits, &mut logprobs);
+                        compute_probs(&state.logits, n_logits, &logprobs, &mut probs);
+                        state.no_speech_prob = probs[model.vocab.token_nosp as usize];
                     }
-                    state.logits = logits;
+
+                    let t0 = std::time::Instant::now();
+                    state.decoders[0].i_batch = prompt.len() - 1;
+                    {
+                        let logits = std::mem::take(&mut state.logits);
+                        process_logits(model, &logits, &mut state.decoders[0], &params, t_cur);
+                        state.logits = logits;
+                    }
+                    for j in 1..n_decoders_cur {
+                        state.kv_self.seq_cp(0, j as i32, -1, -1);
+                        let (head, tail) = state.decoders.split_at_mut(j);
+                        tail[0].probs = head[0].probs.clone();
+                        tail[0].logits = head[0].logits.clone();
+                        tail[0].logprobs = head[0].logprobs.clone();
+                    }
                     state.t_sample_us += t0.elapsed().as_micros();
                 }
-            }
 
-            // rank the sequences
-            {
-                let mut best_score = f64::NEG_INFINITY;
-                for j in 0..n_decoders_cur {
-                    let decoder = &mut state.decoders[j];
-                    if decoder.failed {
-                        continue;
-                    }
-                    let result_len = decoder.sequence.result_len;
-                    decoder.sequence.tokens.truncate(result_len);
-                    sequence_score(&params, &mut decoder.sequence);
-                    tracing::debug!(
-                        decoder = j,
-                        score = decoder.sequence.score,
-                        result_len,
-                        avg_logprobs = decoder.sequence.avg_logprobs,
-                        entropy = decoder.sequence.entropy,
-                        "sequence ranked"
-                    );
+                let n_max = (model.hparams.n_text_ctx / 2 - 4) as usize;
+                let mut bc_per_dec: Vec<Vec<BeamCandidate>> = (0..n_decoders_cur).map(|_| Vec::new()).collect();
 
-                    if decoder.sequence.result_len > 32 && decoder.sequence.entropy < f64::from(params.entropy_thold) {
-                        tracing::debug!(decoder = j, "failed due to low entropy");
-                        decoder.failed = true;
-                        continue;
+                for i in 0..n_max {
+                    let t_sample = std::time::Instant::now();
+
+                    if params.strategy == SamplingStrategy::BeamSearch {
+                        for bc in &mut bc_per_dec {
+                            bc.clear();
+                        }
                     }
-                    if best_score < decoder.sequence.score {
-                        best_score = decoder.sequence.score;
-                        best_decoder_id = j;
+
+                    // sampling
+                    for j in 0..n_decoders_cur {
+                        if state.decoders[j].completed || state.decoders[j].failed {
+                            continue;
+                        }
+                        match params.strategy {
+                            SamplingStrategy::Greedy => {
+                                let token = {
+                                    let decoder = &mut state.decoders[j];
+                                    sample_token(&model.vocab, decoder, t_cur < 1e-6)
+                                };
+                                let decoder = &mut state.decoders[j];
+                                decoder.sequence.sum_logprobs_all += f64::from(token.plog);
+                                decoder.sequence.tokens.push(token);
+                            }
+                            SamplingStrategy::BeamSearch => {
+                                let tokens_new = {
+                                    let decoder = &mut state.decoders[j];
+                                    sample_token_topk(&model.vocab, decoder, params.beam_size.max(1) as usize)
+                                };
+                                let decoder = &state.decoders[j];
+                                for token in tokens_new {
+                                    let mut sequence = decoder.sequence.clone();
+                                    sequence.sum_logprobs_all += f64::from(token.plog);
+                                    sequence.tokens.push(token);
+                                    bc_per_dec[j].push(BeamCandidate {
+                                        decoder_idx: j,
+                                        seek_delta: decoder.seek_delta,
+                                        has_ts: decoder.has_ts,
+                                        sequence,
+                                    });
+                                }
+                            }
+                        }
+                    }
+
+                    // beam-search: pick the top candidates, remap KV sequences
+                    if params.strategy == SamplingStrategy::BeamSearch {
+                        let mut beam_candidates: Vec<BeamCandidate> = Vec::new();
+                        for bc in bc_per_dec.drain(..) {
+                            beam_candidates.extend(bc);
+                        }
+                        bc_per_dec = (0..n_decoders_cur).map(|_| Vec::new()).collect();
+
+                        beam_candidates.sort_by(|a, b| {
+                            match b
+                                .sequence
+                                .sum_logprobs_all
+                                .partial_cmp(&a.sequence.sum_logprobs_all)
+                                .unwrap_or(std::cmp::Ordering::Equal)
+                            {
+                                std::cmp::Ordering::Equal => a.decoder_idx.cmp(&b.decoder_idx),
+                                other => other,
+                            }
+                        });
+
+                        let mut cur_c = 0usize;
+                        for j in 0..n_decoders_cur {
+                            if state.decoders[j].completed || state.decoders[j].failed {
+                                continue;
+                            }
+                            if cur_c >= beam_candidates.len() {
+                                cur_c = 0;
+                            }
+                            // skip duplicates
+                            let picked = cur_c;
+                            cur_c += 1;
+                            while cur_c < beam_candidates.len()
+                                && sequence_tokens_equal(&beam_candidates[cur_c].sequence, &beam_candidates[picked].sequence)
+                                && i > 0
+                            {
+                                cur_c += 1;
+                            }
+                            let cur = &beam_candidates[picked];
+                            let decoder = &mut state.decoders[j];
+                            decoder.seek_delta = cur.seek_delta;
+                            decoder.has_ts = cur.has_ts;
+                            decoder.sequence = cur.sequence.clone();
+                            state
+                                .kv_self
+                                .seq_cp(cur.decoder_idx as i32, (MAX_DECODERS + j) as i32, -1, -1);
+                        }
+                        for j in 0..n_decoders_cur {
+                            if state.decoders[j].completed || state.decoders[j].failed {
+                                continue;
+                            }
+                            state.kv_self.seq_rm(j as i32, -1, -1);
+                            state.kv_self.seq_cp((MAX_DECODERS + j) as i32, j as i32, -1, -1);
+                            state.kv_self.seq_rm((MAX_DECODERS + j) as i32, -1, -1);
+                        }
+                    }
+
+                    // update decoder state
+                    for j in 0..n_decoders_cur {
+                        let decoder = &mut state.decoders[j];
+                        if decoder.completed || decoder.failed {
+                            continue;
+                        }
+
+                        {
+                            let token = decoder.sequence.tokens.last().unwrap().clone();
+
+                            // timestamp token - update sliding window
+                            if token.id > model.vocab.token_beg {
+                                let seek_delta_new = 2 * (token.id - model.vocab.token_beg);
+                                if decoder.has_ts && decoder.seek_delta > seek_delta_new && decoder.sequence.result_len < i {
+                                    tracing::debug!(decoder = j, "failed due to seek_delta regression");
+                                    decoder.failed = true;
+                                    continue;
+                                }
+                                decoder.seek_delta = seek_delta_new;
+                                decoder.sequence.result_len = i + 1;
+                                decoder.has_ts = true;
+                            }
+
+                            // end of segment
+                            if token.id == model.vocab.token_eot
+                                || (params.max_tokens > 0 && i as i32 >= params.max_tokens)
+                                || (decoder.has_ts && seek + decoder.seek_delta + delta_min >= seek_end)
+                            {
+                                if decoder.sequence.result_len == 0 && !params.no_timestamps {
+                                    if seek + decoder.seek_delta + delta_min >= seek_end {
+                                        decoder.sequence.result_len = i + 1;
+                                    } else {
+                                        tracing::debug!(decoder = j, "failed (result_len = 0)");
+                                        decoder.failed = true;
+                                        continue;
+                                    }
+                                }
+                                if params.single_segment || params.no_timestamps {
+                                    decoder.sequence.result_len = i + 1;
+                                    decoder.seek_delta = 100 * CHUNK_SIZE as i32;
+                                }
+                                decoder.completed = true;
+                                continue;
+                            }
+                        }
+
+                        // repetition-loop mitigation
+                        if i == n_max - 1
+                            && (decoder.sequence.result_len == 0 || decoder.seek_delta < 100 * CHUNK_SIZE as i32 / 2)
+                        {
+                            tracing::debug!(decoder = j, "failed due to repetition loop");
+                            decoder.failed = true;
+                            continue;
+                        }
+                    }
+
+                    // all done?
+                    let all_finished = (0..n_decoders_cur).all(|j| state.decoders[j].completed || state.decoders[j].failed);
+                    state.t_sample_us += t_sample.elapsed().as_micros();
+                    if all_finished {
+                        break;
+                    }
+
+                    // next-token batch across the active decoders
+                    {
+                        if let Some(should_abort) = callbacks.should_abort.as_mut() {
+                            if should_abort() {
+                                return Err(Error::Aborted);
+                            }
+                        }
+                        let n_past = prompt.len() + i;
+                        state.batch.clear();
+                        for j in 0..n_decoders_cur {
+                            let decoder = &mut state.decoders[j];
+                            if decoder.failed || decoder.completed {
+                                continue;
+                            }
+                            decoder.i_batch = state.batch.len();
+                            state
+                                .batch
+                                .push(decoder.sequence.tokens.last().unwrap().id, n_past as i32, j as i32, true);
+                        }
+                        debug_assert!(state.batch.len() > 0);
+                        let batch = std::mem::take(&mut state.batch);
+                        decode(model, state, rt, &batch, params.n_threads)?;
+                        state.batch = batch;
+
+                        let t0 = std::time::Instant::now();
+                        let logits = std::mem::take(&mut state.logits);
+                        for j in 0..n_decoders_cur {
+                            if state.decoders[j].failed || state.decoders[j].completed {
+                                continue;
+                            }
+                            process_logits(model, &logits, &mut state.decoders[j], &params, t_cur);
+                        }
+                        state.logits = logits;
+                        state.t_sample_us += t0.elapsed().as_micros();
                     }
                 }
-            }
 
-            // temperature fallback?
-            let mut success = true;
-            if it != temperatures.len() - 1 {
-                let decoder = &state.decoders[best_decoder_id];
-                if decoder.failed
-                    || (decoder.sequence.avg_logprobs < f64::from(params.logprob_thold)
-                        && state.no_speech_prob < params.no_speech_thold)
+                // rank the sequences
                 {
-                    tracing::debug!(temperature = t_cur, "decoding failed, trying next temperature");
-                    success = false;
-                } else if params.compression_ratio_thold > 0.0 {
-                    let tokens = &decoder.sequence.tokens[..decoder.sequence.result_len];
-                    let ratio = window_compression_ratio(&model.vocab, tokens);
-                    if ratio > params.compression_ratio_thold {
-                        tracing::debug!(temperature = t_cur, ratio, "too repetitive, trying next temperature");
-                        success = false;
+                    let mut best_score = f64::NEG_INFINITY;
+                    for j in 0..n_decoders_cur {
+                        let decoder = &mut state.decoders[j];
+                        if decoder.failed {
+                            continue;
+                        }
+                        let result_len = decoder.sequence.result_len;
+                        decoder.sequence.tokens.truncate(result_len);
+                        sequence_score(&params, &mut decoder.sequence);
+                        tracing::debug!(
+                            decoder = j,
+                            score = decoder.sequence.score,
+                            result_len,
+                            avg_logprobs = decoder.sequence.avg_logprobs,
+                            entropy = decoder.sequence.entropy,
+                            "sequence ranked"
+                        );
+
+                        if decoder.sequence.result_len > 32 && decoder.sequence.entropy < f64::from(params.entropy_thold) {
+                            tracing::debug!(decoder = j, "failed due to low entropy");
+                            decoder.failed = true;
+                            continue;
+                        }
+                        if best_score < decoder.sequence.score {
+                            best_score = decoder.sequence.score;
+                            best_decoder_id = j;
+                        }
                     }
                 }
+
+                // temperature fallback?
+                let mut success = true;
+                if it != temperatures.len() - 1 {
+                    let decoder = &state.decoders[best_decoder_id];
+                    if decoder.failed
+                        || (decoder.sequence.avg_logprobs < f64::from(params.logprob_thold)
+                            && state.no_speech_prob < params.no_speech_thold)
+                    {
+                        tracing::debug!(temperature = t_cur, "decoding failed, trying next temperature");
+                        success = false;
+                    } else if params.compression_ratio_thold > 0.0 {
+                        let tokens = &decoder.sequence.tokens[..decoder.sequence.result_len];
+                        let ratio = window_compression_ratio(&model.vocab, tokens);
+                        if ratio > params.compression_ratio_thold {
+                            tracing::debug!(temperature = t_cur, ratio, "too repetitive, trying next temperature");
+                            success = false;
+                        }
+                    }
+                }
+                if success {
+                    break;
+                }
             }
-            if success {
-                break;
+
+            // The same text as the window before is how a loop looks (#1023), and
+            // how a refrain looks. Decode it once more without the history that
+            // may have suggested the line; see `RepeatGuard::judge` for the rest.
+            let text = normalized_text(&model.vocab, &state.decoders[best_decoder_id].sequence.tokens);
+            let fresh = without_history || !used_history;
+            match repeat_guard.judge(&text, fresh, state.no_speech_prob, params.no_speech_thold) {
+                Verdict::Retry => {
+                    tracing::debug!(seek, "window repeats the previous one, decoding again without history");
+                    without_history = true;
+                }
+                verdict => break (text, verdict),
             }
-        }
+        };
 
         // emit the results for this window
         let n_results_before = result_all.len();
@@ -604,8 +603,13 @@ pub(crate) fn full(
             let result_len = best_decoder.sequence.result_len;
             let tokens_cur = best_decoder.sequence.tokens.clone();
 
-            let is_no_speech = state.no_speech_prob > params.no_speech_thold
-                && best_decoder.sequence.avg_logprobs < f64::from(params.logprob_thold);
+            let dropped = verdict == Verdict::Drop;
+            if dropped {
+                tracing::info!(seek, "dropping a window that repeats the previous one over non-speech");
+            }
+            let is_no_speech = dropped
+                || (state.no_speech_prob > params.no_speech_thold
+                    && best_decoder.sequence.avg_logprobs < f64::from(params.logprob_thold));
 
             // update rolling context
             let past1_from_prompt: Vec<i32> =
@@ -615,115 +619,25 @@ pub(crate) fn full(
                     Vec::new()
                 };
             state.prompt_past1 = past1_from_prompt;
-            if !is_no_speech {
+            // A window that needed a hot temperature, is still too repetitive, or
+            // says the previous one again does not condition the next: the prompt
+            // is how a loop travels from window to window.
+            let ratio = window_compression_ratio(&model.vocab, &tokens_cur[..result_len.min(tokens_cur.len())]);
+            let feeds = feeds_prompt(
+                t_accepted,
+                ratio,
+                params.compression_ratio_thold,
+                HISTORY_CONDITIONING_TEMP_CUTOFF,
+            ) && !repeat_guard.repeats(&window_text);
+            if !is_no_speech && feeds {
                 for token in &tokens_cur[..result_len] {
                     state.prompt_past1.push(token.id);
                 }
             }
 
-            if !tokens_cur.is_empty() && !is_no_speech {
-                let mut i0 = 0usize;
-                let mut t0 = i64::from(seek) + 2 * i64::from(tokens_cur[0].tid - model.vocab.token_beg);
-
-                let mut text: Vec<u8> = Vec::new();
-                let mut speaker_turn_next = false;
-
-                let mut i = 0usize;
-                while i < tokens_cur.len() {
-                    let token = &tokens_cur[i];
-                    if params.print_special || token.id < model.vocab.token_eot {
-                        text.extend_from_slice(model.vocab.token_bytes(token.id));
-                    }
-
-                    if params.tdrz_enable && token.id == model.vocab.token_solm {
-                        speaker_turn_next = true;
-                    }
-
-                    if token.id > model.vocab.token_beg && !params.single_segment {
-                        let t1 = i64::from(seek) + 2 * i64::from(token.tid - model.vocab.token_beg);
-                        if !text.is_empty() {
-                            let segment_text = String::from_utf8_lossy(&text).into_owned();
-                            tracing::info!(t0, t1, text = %segment_text, "segment");
-                            result_all.push(FullSegment {
-                                t0,
-                                t1,
-                                text: segment_text,
-                                no_speech_prob: state.no_speech_prob,
-                                tokens: tokens_cur[i0..=i].to_vec(),
-                                speaker_turn_next,
-                            });
-                            if params.token_timestamps {
-                                let mut ts = TimestampState {
-                                    t_beg: state.t_beg,
-                                    t_last: state.t_last,
-                                    tid_last: state.tid_last,
-                                };
-                                compute_token_level_timestamps(
-                                    &model.vocab,
-                                    &state.energy,
-                                    &mut ts,
-                                    result_all.last_mut().unwrap(),
-                                    params.thold_pt,
-                                    params.thold_ptsum,
-                                );
-                                state.t_beg = ts.t_beg;
-                                state.t_last = ts.t_last;
-                                state.tid_last = ts.tid_last;
-                                if params.max_len > 0 {
-                                    wrap_segment(&model.vocab, &mut result_all, params.max_len, params.split_on_word);
-                                }
-                            }
-                        }
-                        text.clear();
-                        let mut t_next = t1;
-                        while i + 1 < tokens_cur.len() && tokens_cur[i + 1].id > model.vocab.token_beg {
-                            i += 1;
-                            if params.print_special {
-                                text.extend_from_slice(model.vocab.token_bytes(tokens_cur[i].id));
-                            }
-                            t_next = i64::from(seek) + 2 * i64::from(tokens_cur[i].tid - model.vocab.token_beg);
-                        }
-                        t0 = t_next;
-                        i0 = i + 1;
-                        speaker_turn_next = false;
-                    }
-                    i += 1;
-                }
-
-                if !text.is_empty() {
-                    let t1 = i64::from(seek + seek_delta);
-                    let segment_text = String::from_utf8_lossy(&text).into_owned();
-                    tracing::info!(t0, t1, text = %segment_text, "segment");
-                    result_all.push(FullSegment {
-                        t0,
-                        t1,
-                        text: segment_text,
-                        no_speech_prob: state.no_speech_prob,
-                        tokens: tokens_cur[i0..].to_vec(),
-                        speaker_turn_next,
-                    });
-                    if params.token_timestamps {
-                        let mut ts = TimestampState {
-                            t_beg: state.t_beg,
-                            t_last: state.t_last,
-                            tid_last: state.tid_last,
-                        };
-                        compute_token_level_timestamps(
-                            &model.vocab,
-                            &state.energy,
-                            &mut ts,
-                            result_all.last_mut().unwrap(),
-                            params.thold_pt,
-                            params.thold_ptsum,
-                        );
-                        state.t_beg = ts.t_beg;
-                        state.t_last = ts.t_last;
-                        state.tid_last = ts.tid_last;
-                        if params.max_len > 0 {
-                            wrap_segment(&model.vocab, &mut result_all, params.max_len, params.split_on_word);
-                        }
-                    }
-                }
+            if !is_no_speech {
+                emit_window(model, state, &params, seek, seek_delta, &tokens_cur, &mut result_all);
+                repeat_guard.emitted(window_text);
             }
 
             // ref: whisper.cpp PR 2629

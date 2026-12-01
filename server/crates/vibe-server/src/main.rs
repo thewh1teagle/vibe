@@ -1,6 +1,8 @@
 mod audio;
 mod cli;
 mod engine;
+mod failure;
+mod ffmpeg_path;
 mod parent;
 mod pull;
 mod server;

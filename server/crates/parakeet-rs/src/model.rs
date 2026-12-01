@@ -96,6 +96,11 @@ impl Drop for Model {
 unsafe impl Send for Model {}
 
 impl Model {
+    /// Whether the encoder runs on a GPU backend.
+    pub fn on_gpu(&self) -> bool {
+        self.device.is_some()
+    }
+
     pub fn info(&self) -> &ModelInfo {
         &self.info
     }
@@ -160,7 +165,7 @@ impl Model {
     ) -> Result<LongFormTranscription> {
         let all_started = Instant::now();
         let vad_started = Instant::now();
-        let ranges = vad.segments(samples).map_err(|error| Error::Vad(error.to_string()))?;
+        let ranges = vad.segments(samples)?;
         eprintln!(
             "[parakeet][vad] elapsed_ms={} audio_s={:.3} chunks={}",
             vad_started.elapsed().as_millis(),
