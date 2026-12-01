@@ -157,6 +157,20 @@ describe('errors name their session', () => {
 		expect(h.controller.getSnapshot().phase).toBe('idle')
 		expect(h.reportError).toHaveBeenCalledWith('the device went away')
 	})
+
+	it('says the audio is safe, not that a bug happened, when a failed finish kept the captures', async () => {
+		const h = harness()
+		await h.controller.start('button')
+		h.emit().onStatus?.({ sessionId: 's1', elapsedMs: 500, sources: [live('mic', mic.name)] })
+		h.emit().onError?.({
+			sessionId: 's1',
+			message: 'The recording could not be processed (ffmpeg failed: No space left on device (os error 28)). The captured audio is kept in /data/recordings/s1',
+		})
+		await Promise.resolve()
+		await Promise.resolve()
+		expect(h.controller.getSnapshot().phase).toBe('idle')
+		expect(h.reportError).not.toHaveBeenCalled()
+	})
 })
 
 describe('"Saving…" always ends', () => {

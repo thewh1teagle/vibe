@@ -502,8 +502,22 @@ export function createRecordingController(deps: RecordingDeps) {
 		if (sessionId) finished.add(sessionId)
 		liveOutcome = false
 		reset()
+		// A finish that failed with the captures still on disk (a full disk, a broken ffmpeg) is
+		// not a bug to report: say that the audio is safe and where. It is recovered at next launch.
+		if (sessionId && /captured audio is kept in/i.test(text)) {
+			void keptAfterFailure(sessionId, /No space left on device|os error (28|112)\b/.test(text))
+			return
+		}
 		deps.toast.error(m.error(), { description: text })
 		deps.reportError(text)
+	}
+
+	async function keptAfterFailure(sessionId: string, diskFull: boolean) {
+		const path = await deps.sessionFolder(sessionId).catch(() => sessionId)
+		deps.toast.error(diskFull ? m.recordingWarnDiskFullTitle() : m.recordingSaveFailed(), {
+			description: m.recordingSaveFailedInfo({ path }),
+			duration: 60_000,
+		})
 	}
 
 	async function recoveryFailed(sessionId: string) {
