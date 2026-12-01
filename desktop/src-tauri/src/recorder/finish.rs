@@ -2,13 +2,17 @@
 //!
 //! Repair headers if needed, render every source into `mixed.wav.part`, verify it, rename it,
 //! mark the manifest `mixed`. Nothing here deletes a capture: if the mix fails, the best single
-//! source is delivered instead and every raw file stays in the folder.
+//! source is delivered instead and every raw file stays in the folder. The same goes for a
+//! capture that cannot be read in full (a header that could not be repaired on a full disk, a
+//! segment the files or the manifest say should hold more): what is readable is delivered, the
+//! session is marked `sources_kept`, and saving the project then leaves the captures alone.
 
 use super::io::Fs;
+use super::live::role_label;
 use super::manifest::{Manifest, ManifestSource, SessionState, MIXED_FILE, MIXED_PART_FILE};
-use super::session::segments_on_disk;
+use super::session::{self, segments_on_disk};
 use super::status::{silence_warning, FinishPayload, FinishedSource, Stage, SILENCE_PEAK_THRESHOLD};
-use super::wav::{self, SampleFormat, WavFormat};
+use super::wav::{self, SampleFormat, WavFormat, HEADER_LEN};
 use std::path::{Path, PathBuf};
 
 /// One source for the mix: its segments in order, and how long after the session start its
@@ -26,7 +30,8 @@ pub trait Mixer: Send + Sync {
 
 #[derive(Debug, PartialEq)]
 pub enum FinishError {
-    /// No source holds any audio. The folder has nothing worth keeping.
+    /// No source holds any audio, by the size of the files on disk. The folder has nothing
+    /// worth keeping. Never returned because something could not be read or repaired.
     NoAudio,
     /// The captures are intact in the folder but no deliverable file could be produced.
     Failed(String),
@@ -40,16 +45,26 @@ struct Surveyed {
 
 /// Bring one source's files and manifest entry up to date. `repair` rewrites headers from the
 /// file sizes, which is what a session that was never finalised needs.
-fn survey(fs: &dyn Fs, dir: &Path, source: &mut ManifestSource, repair: bool) -> Option<Surveyed> {
+///
+/// Returns what can be mixed, and whether that is less than the source holds: fewer frames than
+/// the file sizes say (a header that could not be repaired or read) or than the writers counted
+/// at Stop (a segment that is not where it should be).
+fn survey(fs: &dyn Fs, dir: &Path, source: &mut ManifestSource, repair: bool) -> (Option<Surveyed>, bool) {
     let format = source.format();
+    let claimed = source.frames.unwrap_or(0);
     let mut frames = 0u64;
+    let mut present = 0u64;
+    let mut unsized_file = false;
     let mut segments = Vec::new();
     for path in segments_on_disk(fs, dir, source) {
-        let held = if repair {
-            wav::repair(fs, &path, &format).ok()
-        } else {
-            wav::inspect(fs, &path).ok().map(|info| info.frames)
-        };
+        match fs.len(&path) {
+            Ok(len) => present += len.saturating_sub(HEADER_LEN) / format.bytes_per_frame(),
+            Err(_) => unsized_file = true,
+        }
+        let repaired = if repair { wav::repair(fs, &path, &format).ok() } else { None };
+        // Without a repair (not wanted, or the disk refused the write): what the header as it
+        // stands makes readable. Reading changes nothing on disk.
+        let held = repaired.or_else(|| wav::inspect(fs, &path).ok().map(|info| info.frames));
         match held {
             Some(count) if count > 0 => {
                 frames += count;
@@ -58,6 +73,7 @@ fn survey(fs: &dyn Fs, dir: &Path, source: &mut ManifestSource, repair: bool) ->
             _ => {}
         }
     }
+    let short = unsized_file || frames < present.max(claimed);
     source.segments = segments
         .iter()
         .filter_map(|path| path.file_name().map(|name| name.to_string_lossy().into_owned()))
@@ -66,14 +82,15 @@ fn survey(fs: &dyn Fs, dir: &Path, source: &mut ManifestSource, repair: bool) ->
     if source.peak.is_none() {
         source.peak = Some(scan_peak(fs, &segments, &format));
     }
-    (frames > 0).then(|| Surveyed {
+    let surveyed = (frames > 0).then(|| Surveyed {
         input: MixInput {
             segments,
             delay_ms: source.first_sample_offset_ms.unwrap_or(0),
         },
         duration_ms: source.first_sample_offset_ms.unwrap_or(0) + format.ms_of(frames),
         format,
-    })
+    });
+    (surveyed, short)
 }
 
 /// Peak of a source read back from its files, for a session whose process died with the meter.
@@ -184,6 +201,30 @@ fn join_raw(fs: &dyn Fs, source: &Surveyed, part: &Path) -> Result<u64, String> 
     }
 }
 
+/// What a full disk cost: audio that was delivered while nothing could be written.
+fn dropped_warning(manifest: &Manifest) -> Option<String> {
+    let lost: Vec<String> = manifest
+        .sources
+        .iter()
+        .filter_map(|source| {
+            let ms = source.format().ms_of(source.dropped_frames?);
+            (ms > 0).then(|| {
+                format!(
+                    "{:.1} s of {} audio",
+                    ms as f64 / 1000.0,
+                    role_label(source.role).to_lowercase()
+                )
+            })
+        })
+        .collect();
+    (!lost.is_empty()).then(|| {
+        format!(
+            "{} could not be saved while writing to the disk failed (it was full); silence stands in for it",
+            lost.join(" and ")
+        )
+    })
+}
+
 fn join_warnings(parts: impl IntoIterator<Item = Option<String>>) -> Option<String> {
     let parts: Vec<String> = parts.into_iter().flatten().collect();
     (!parts.is_empty()).then(|| parts.join("; "))
@@ -198,6 +239,7 @@ fn payload(dir: &Path, manifest: &Manifest, duration_ms: u64, recovered: bool) -
         started_at: manifest.started_at.clone(),
         duration_ms,
         recovered,
+        sources_kept: manifest.sources_kept,
         sources: manifest
             .sources
             .iter()
@@ -224,8 +266,12 @@ pub fn finish_session(
     recovered: bool,
     progress: &dyn Fn(Stage),
 ) -> Result<FinishPayload, FinishError> {
-    let mut manifest =
-        Manifest::load(fs, dir).map_err(|error| FinishError::Failed(format!("the session manifest is unreadable: {error}")))?;
+    let mut manifest = session::load(fs, dir).map_err(|error| {
+        FinishError::Failed(format!(
+            "The recording's description is unreadable ({error}). Whatever was captured is kept in {}",
+            dir.display()
+        ))
+    })?;
     let mixed = dir.join(MIXED_FILE);
     let part = dir.join(MIXED_PART_FILE);
 
@@ -247,11 +293,16 @@ pub fn finish_session(
             source.peak = None;
         }
     }
-    let mut surveyed: Vec<Surveyed> = manifest
-        .sources
-        .iter_mut()
-        .filter_map(|source| survey(fs, dir, source, repair))
-        .collect();
+    let mut surveyed = Vec::new();
+    // Sources of which less can be mixed than they hold.
+    let mut short = Vec::new();
+    for source in &mut manifest.sources {
+        let (found, is_short) = survey(fs, dir, source, repair);
+        surveyed.extend(found);
+        if is_short {
+            short.push(role_label(source.role).to_lowercase());
+        }
+    }
     // The file starts with the first captured sample, not with the time the streams took to open.
     let earliest_ms = surveyed.iter().map(|source| source.input.delay_ms).min().unwrap_or(0);
     for source in &mut surveyed {
@@ -262,7 +313,18 @@ pub fn finish_session(
     // Best effort: with a full disk the captures are still intact and can be mixed.
     manifest.save(fs, dir).ok();
     if surveyed.is_empty() {
-        return Err(FinishError::NoAudio);
+        // Empty only if the files say so. "Could not read" or "could not repair" is not empty.
+        return Err(match session::held_audio(fs, dir, &manifest) {
+            Ok(0) => FinishError::NoAudio,
+            Ok(_) => FinishError::Failed(format!(
+                "The recording holds audio that could not be read. The captured audio is kept in {}",
+                dir.display()
+            )),
+            Err(error) => FinishError::Failed(format!(
+                "The recording could not be read ({error}). Whatever was captured is kept in {}",
+                dir.display()
+            )),
+        });
     }
 
     let inputs: Vec<MixInput> = surveyed.iter().map(|source| source.input.clone()).collect();
@@ -270,6 +332,8 @@ pub fn finish_session(
     progress(if inputs.len() > 1 { Stage::Mixing } else { Stage::Normalizing });
 
     let mut mix_warning = None;
+    // The delivered file holds less than the captures: they must outlive the project's save.
+    let mut sources_kept = !short.is_empty();
     let duration_ms = match render_verified(fs, mixer, &inputs, &part, expected_ms) {
         Ok(duration_ms) => duration_ms,
         Err(mix_error) => {
@@ -294,6 +358,8 @@ pub fn finish_session(
                     ))
                 })?,
             };
+            // One source of several, or a raw copy cut at the 4 GiB a WAV file can hold.
+            sources_kept |= inputs.len() > 1 || duration_ms + (best.duration_ms / 200).max(300) < best.duration_ms;
             mix_warning = Some(if inputs.len() > 1 {
                 format!(
                     "Audio merge failed, so only one source is in this file; every captured source is kept in {}: {mix_error}",
@@ -311,7 +377,27 @@ pub fn finish_session(
 
     let session_peak = manifest.sources.iter().filter_map(|source| source.peak).fold(0.0, f32::max);
     let names: Vec<String> = manifest.sources.iter().map(|source| source.device_name.clone()).collect();
-    manifest.warning = join_warnings([silence_warning(session_peak, &names), mix_warning]);
+    let short_warning = (!short.is_empty()).then(|| {
+        format!(
+            "Part of the {} capture could not be read, so this file may be shorter than the recording; every captured source is kept in {}",
+            short.join(" and "),
+            dir.display()
+        )
+    });
+    let kept_warning = (sources_kept && short.is_empty() && inputs.len() == 1).then(|| {
+        format!(
+            "This file does not hold the whole recording; the captured audio is kept in {}",
+            dir.display()
+        )
+    });
+    manifest.warning = join_warnings([
+        silence_warning(session_peak, &names),
+        mix_warning,
+        short_warning,
+        kept_warning,
+        dropped_warning(&manifest),
+    ]);
+    manifest.sources_kept = sources_kept;
     manifest.state = SessionState::Mixed;
     manifest.save(fs, dir).ok();
     Ok(payload(dir, &manifest, duration_ms, recovered))

@@ -173,6 +173,19 @@ enum Attempt {
 
 type Progress<'a> = &'a mut (dyn FnMut(u64, u64) + Send);
 
+/// How often one call may start the file over before the server is taken to be broken.
+const MAX_RESTARTS: u32 = 2;
+/// One call never receives more than this many times the expected size, whatever the server
+/// does: a backstop against any loop of restarts and resumes that the other checks miss.
+const TRANSFER_BUDGET_FACTOR: u64 = 3;
+
+/// The server's file is not the one the catalog describes. Trying again cannot change that.
+fn size_mismatch(served: u64, expected: u64) -> Attempt {
+    Attempt::Fatal(eyre!(
+        "size mismatch: the server's file is {served} bytes, expected {expected}"
+    ))
+}
+
 /// Fill `job.partial`. Returns when the file is complete, the user cancelled (`abort`), or there
 /// is no point in going on. `progress(bytes_on_disk, total)` is called as bytes arrive, with
 /// `total == 0` when the size is unknown; a resumed download starts at its offset, not at zero.
@@ -194,6 +207,8 @@ pub(super) async fn transfer(
     let mut failures = 0u32;
     let mut restarts = 0u32;
     let mut resumed = false;
+    // Body bytes received by this call, over every request.
+    let mut received = 0u64;
 
     loop {
         if abort.load(Ordering::Relaxed) {
@@ -201,7 +216,7 @@ pub(super) async fn transfer(
         }
         let url = &job.urls[url_index];
         let attempt = tokio::select! {
-            attempt = attempt(client, job, url, policy, &mut resumed, &mut *progress) => attempt,
+            attempt = attempt(client, job, url, policy, &mut resumed, &mut received, &mut *progress) => attempt,
             () = aborted(abort) => return Ok(TransferEnd::Cancelled),
         };
         let (progressed, reason) = match attempt {
@@ -218,16 +233,19 @@ pub(super) async fn transfer(
                     None => return Err(TransferError::Failed(eyre!("The download server answered {status}"))),
                 }
             }
-            // A server that keeps sending something that cannot be continued is a failing server.
+            // A server that keeps sending something that cannot be continued is a broken server:
+            // going on would download the file again and again.
             Attempt::Restart(reason) => {
-                tracing::warn!("restarting the download from zero: {reason}");
                 discard_partial(job.partial);
                 resumed = false;
                 restarts += 1;
-                if restarts <= 2 {
-                    continue;
+                if restarts > MAX_RESTARTS {
+                    return Err(TransferError::Failed(eyre!(
+                        "The download was started over {MAX_RESTARTS} times and still cannot be completed: {reason}"
+                    )));
                 }
-                (false, reason)
+                tracing::warn!("restarting the download from zero: {reason}");
+                continue;
             }
             Attempt::Retry { progressed, reason } => (progressed, reason),
         };
@@ -264,6 +282,7 @@ async fn attempt(
     url: &str,
     policy: &RetryPolicy,
     resumed: &mut bool,
+    received: &mut u64,
     progress: Progress<'_>,
 ) -> Attempt {
     let partial = job.partial;
@@ -321,7 +340,7 @@ async fn attempt(
             }
             if let (Some(expected), Some(total)) = (job.expected_size, total) {
                 if total != expected {
-                    return Attempt::Restart(format!("the file is {total} bytes on the server, expected {expected}"));
+                    return size_mismatch(total, expected);
                 }
             }
             *resumed |= offset > 0;
@@ -331,6 +350,11 @@ async fn attempt(
             // The whole file: the server ignored the range, or the file changed since (`If-Range`).
             offset = 0;
             *resumed = false;
+            if let (Some(expected), Some(length)) = (job.expected_size, response.content_length()) {
+                if length != expected {
+                    return size_mismatch(length, expected);
+                }
+            }
             if !job.hash_checked {
                 let header = |name| {
                     response
@@ -354,6 +378,11 @@ async fn attempt(
             // Nothing after `offset`: either the part already holds the whole file, or it is not
             // a part of this file at all.
             let server_total = content_range.and_then(|(_, total)| total);
+            if let (Some(expected), Some(total)) = (job.expected_size, server_total) {
+                if total != expected {
+                    return size_mismatch(total, expected);
+                }
+            }
             let complete = offset > 0 && job.expected_size.or(server_total) == Some(offset);
             if complete {
                 *resumed = true;
@@ -381,6 +410,9 @@ async fn attempt(
         }
     };
 
+    let budget = job
+        .expected_size
+        .map(|expected| expected.saturating_mul(TRANSFER_BUDGET_FACTOR));
     let mut on_disk = offset;
     progress(on_disk, total.unwrap_or(0));
     let mut stream = response.bytes_stream();
@@ -396,6 +428,17 @@ async fn attempt(
                     );
                 }
                 on_disk += chunk.len() as u64;
+                *received += chunk.len() as u64;
+                if let Some(expected) = job.expected_size.filter(|expected| on_disk > *expected) {
+                    // No length was announced, and the body runs past the file's size.
+                    return size_mismatch(on_disk, expected);
+                }
+                if budget.is_some_and(|budget| *received > budget) {
+                    return Attempt::Fatal(eyre!(
+                        "the download received {received} bytes for a file of {} and is still not complete",
+                        job.expected_size.unwrap_or(0)
+                    ));
+                }
                 progress(on_disk, total.unwrap_or(0));
             }
         }

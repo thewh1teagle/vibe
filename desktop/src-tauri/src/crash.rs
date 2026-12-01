@@ -1,12 +1,14 @@
 //! What the app does when it goes down by itself: a panic or a crash signal.
 //!
-//! Both leave a marker file, which the next launch reads to say "Vibe crashed last time", and
-//! the panic's message and backtrace go to the log file, where a bug report finds them.
+//! Both leave a marker file, which the next launch reads to say "Vibe crashed last time" and to
+//! offer a report; the panic's message and backtrace go to the log file, where a bug report
+//! finds them. Nothing here talks to the user while the process is dying: no dialog, no browser.
 
-use crate::diagnostics::get_issue_url;
 use crate::ffmpeg::get_vibe_temp_folder;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 
 const MARKER_FILE: &str = "crash.txt";
 const SEEN_MARKER_FILE: &str = "crash.1.txt";
@@ -64,8 +66,51 @@ pub fn install_panic_hook() {
         let backtrace = std::backtrace::Backtrace::force_capture();
         tracing::error!("{summary}\n{backtrace}");
         write_marker(&marker_path(), &summary);
+        // The abort that follows a panic in a release build reaches the crash handler too; the
+        // marker already says more than a signal number would.
+        PANIC_MARKER_WRITTEN.store(true, Ordering::SeqCst);
         previous(info);
     }));
+}
+
+/// Set by the panic hook once its marker is on disk.
+static PANIC_MARKER_WRITTEN: AtomicBool = AtomicBool::new(false);
+/// The marker's path, resolved when the handler is attached: the crash callback must not work
+/// it out (that takes locks, allocates, and may create folders).
+static CRASH_MARKER_PATH: OnceLock<PathBuf> = OnceLock::new();
+
+/// Text put together on the stack: formatting into it never allocates.
+struct StackText {
+    bytes: [u8; 96],
+    len: usize,
+}
+
+impl StackText {
+    fn new() -> Self {
+        Self { bytes: [0; 96], len: 0 }
+    }
+
+    fn as_bytes(&self) -> &[u8] {
+        &self.bytes[..self.len]
+    }
+}
+
+impl std::fmt::Write for StackText {
+    fn write_str(&mut self, text: &str) -> std::fmt::Result {
+        let room = self.bytes.len() - self.len;
+        let take = text.len().min(room);
+        self.bytes[self.len..self.len + take].copy_from_slice(&text.as_bytes()[..take]);
+        self.len += take;
+        Ok(())
+    }
+}
+
+/// All the crash callback does: one small file at a path worked out beforehand, written with
+/// plain `open`/`write` calls. No lock is taken, nothing is logged, and nothing is shown.
+fn write_crash_marker(path: &Path, reason: &[u8]) {
+    if let Ok(mut file) = std::fs::File::create(path) {
+        let _ = file.write_all(reason);
+    }
 }
 
 /// Keeps the crash handler attached for as long as the app runs. Dropping the handler detaches
@@ -77,32 +122,42 @@ pub struct CrashGuard(#[allow(dead_code)] crash_handler::CrashHandler);
 unsafe impl Send for CrashGuard {}
 unsafe impl Sync for CrashGuard {}
 
-/// Catch crashes that are not panics (a segfault in a native library, an abort): log the code,
-/// leave the marker, and offer to report it.
+/// Catch crashes that are not panics (a segfault in a native library, an abort) and leave the
+/// marker with the exception code for the next launch, which is where the user is told and
+/// offered to report it.
+///
+/// The callback runs in crash context: on a signal stack on Linux, and on macOS with every other
+/// thread of the process suspended, any of which may hold the allocator's, the logger's or any
+/// other lock. So it only formats a few integers on the stack and writes the marker file. It
+/// does not log, lock, show a dialog or open a browser.
 pub fn attach_crash_handler() -> Option<CrashGuard> {
+    // Resolved (and the staging folder created) now, in a normal context.
+    let _ = CRASH_MARKER_PATH.set(marker_path());
     let attached = crash_handler::CrashHandler::attach(unsafe {
         crash_handler::make_crash_event(move |cc: &crash_handler::CrashContext| {
+            use std::fmt::Write as _;
+            let mut reason = StackText::new();
             #[cfg(windows)]
-            let info = format!("{:#x}", cc.exception_code);
+            let _ = write!(reason, "crash: {:#x}", cc.exception_code);
             #[cfg(target_os = "macos")]
-            let info = format!("{:?}", cc.exception);
+            let _ = match cc.exception {
+                Some(exception) => write!(
+                    reason,
+                    "crash: exception {} code {:#x} subcode {:#x}",
+                    exception.kind,
+                    exception.code,
+                    exception.subcode.unwrap_or(0)
+                ),
+                None => write!(reason, "crash: unknown exception"),
+            };
             #[cfg(target_os = "linux")]
-            let info = format!("{:?}", cc.siginfo);
+            let _ = write!(reason, "crash: signal {} code {}", cc.siginfo.ssi_signo, cc.siginfo.ssi_code);
 
-            tracing::error!("Crash exception code: {info}");
-            write_marker(&marker_path(), &format!("crash: {info}"));
-
-            if let Some(app_handle) = crate::setup::STATIC_APP.lock().expect("lock").as_ref() {
-                app_handle
-                    .dialog()
-                    .message("App crashed with error. Please register to Github and then click report.")
-                    .kind(tauri_plugin_dialog::MessageDialogKind::Error)
-                    .title("Vibe Crashed")
-                    .buttons(MessageDialogButtons::OkCustom("Report".into()))
-                    .show(|_| {});
-                let _ = tauri_plugin_opener::open_url(get_issue_url(info), None::<&str>);
+            if !PANIC_MARKER_WRITTEN.load(Ordering::SeqCst) {
+                if let Some(path) = CRASH_MARKER_PATH.get() {
+                    write_crash_marker(path, reason.as_bytes());
+                }
             }
-
             crash_handler::CrashEventResult::Handled(true)
         })
     });
@@ -140,6 +195,15 @@ mod tests {
         acknowledge_in(&dir).unwrap();
         assert!(!marker.exists());
         assert_eq!(std::fs::read_to_string(dir.join(SEEN_MARKER_FILE)).unwrap(), "panic: boom");
+
+        // What the crash callback writes: text formatted on the stack, cut off rather than grown.
+        use std::fmt::Write as _;
+        let mut reason = StackText::new();
+        write!(reason, "crash: exception {} code {:#x}", 1, 0xdead_u64).unwrap();
+        write_crash_marker(&marker, reason.as_bytes());
+        assert_eq!(std::fs::read_to_string(&marker).unwrap(), "crash: exception 1 code 0xdead");
+        write!(reason, "{}", "x".repeat(500)).unwrap();
+        assert_eq!(reason.as_bytes().len(), 96);
 
         // A second crash replaces the one kept from before.
         write_marker(&marker, "crash: 11");

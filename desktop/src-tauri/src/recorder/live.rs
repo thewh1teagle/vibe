@@ -25,6 +25,8 @@ struct LiveSource {
     meter: Meter,
     failed: bool,
     stream_warned: bool,
+    /// `disk_full` is said once per source, however often the disk fills up again.
+    disk_full_warned: bool,
 }
 
 pub struct SessionWriter {
@@ -65,6 +67,7 @@ impl SessionWriter {
                         meter: Meter::default(),
                         failed: false,
                         stream_warned: false,
+                        disk_full_warned: false,
                     })
                 })
                 .collect()
@@ -217,6 +220,7 @@ impl SessionWriter {
         for (live, described) in self.sources.iter().zip(&mut self.manifest.sources) {
             described.frames = Some(live.writer.frames());
             described.filled_frames = Some(live.writer.filled_frames());
+            described.dropped_frames = Some(live.writer.dropped_frames()).filter(|dropped| *dropped > 0);
             described.peak = Some(live.meter.session_peak());
             described.segments = live.writer.segments().to_vec();
         }
@@ -256,6 +260,9 @@ impl SessionWriter {
                 WriterEvent::WriteFailed(error) => {
                     let label = role_label(described.role);
                     let (kind, message) = if is_disk_full(&error) {
+                        if std::mem::replace(&mut self.sources[index].disk_full_warned, true) {
+                            continue;
+                        }
                         (
                             WarningKind::DiskFull,
                             format!("The disk is full: {label} audio is not being saved. Free some space to continue."),

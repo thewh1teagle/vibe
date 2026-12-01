@@ -79,6 +79,10 @@ pub struct FinishPayload {
     pub started_at: String,
     pub duration_ms: u64,
     pub recovered: bool,
+    /// The file holds less than what was captured (the merge failed, or part of a capture could
+    /// not be read): every per-source capture stays in the session folder, also after the
+    /// project is saved. `warning` names the folder.
+    pub sources_kept: bool,
     pub sources: Vec<FinishedSource>,
 }
 

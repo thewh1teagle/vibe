@@ -266,6 +266,13 @@ pub fn start(
         recorder: recorder.clone(),
         info: info.clone(),
     };
+    // Before the writer thread exists: it is the one that says "stopped" and hides the indicator
+    // again, and a Stop may already be waiting for it (one that arrived while the devices opened).
+    crate::meeting_prompt::recording_started(app);
+    let shows_indicator = !ephemeral && matches!(engine.current(), Phase::Recording(_));
+    if shows_indicator {
+        crate::recording_indicator::recording_started(app);
+    }
     let spawned = std::thread::Builder::new()
         .name("recorder".into())
         .spawn(move || session.run(writer, rx, streams, done_tx));
@@ -273,14 +280,14 @@ pub fn start(
         // The closure, and with it the streams and the writer, is already dropped.
         lock(&recorder.live).take();
         engine.force_idle();
+        crate::meeting_prompt::recording_stopped(app);
+        if shows_indicator {
+            crate::recording_indicator::recording_finished(app);
+        }
         return Err(eyre!("Could not start the recorder thread: {error}"));
     }
 
     tracing::info!("recording {} started ({} source(s))", info.id, specs.len());
-    crate::meeting_prompt::recording_started(app);
-    if !ephemeral {
-        crate::recording_indicator::recording_started(app);
-    }
     Ok(outcome)
 }
 
@@ -289,7 +296,9 @@ pub fn start(
 pub fn stop(app: &AppHandle) {
     let recorder = recorder(app);
     if !recorder.engine.request_stop() {
-        tracing::debug!("Ignoring a stop: nothing is recording");
+        // Nothing to wake. If a start is under way the engine remembered the stop, and the
+        // session finishes as soon as it exists.
+        tracing::debug!("stop requested while nothing is recording");
         return;
     }
     tracing::debug!("stop requested");

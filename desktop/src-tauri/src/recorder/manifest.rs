@@ -38,6 +38,10 @@ pub enum SessionState {
     Mixed,
     /// The project was saved; the folder is only waiting to be removed.
     Saved,
+    /// The project was saved from a file that does not hold everything that was captured (the
+    /// merge failed, or a segment could not be read): the captures stay in the folder for the
+    /// user. Never offered for recovery again and never removed, except by an explicit discard.
+    Kept,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -68,6 +72,10 @@ pub struct ManifestSource {
     /// How many of `frames` are silence the recorder inserted for delivery gaps.
     #[serde(default)]
     pub filled_frames: Option<u64>,
+    /// Delivered frames that could not be written (a full disk), if any. Silence stands in for
+    /// them once writing worked again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dropped_frames: Option<u64>,
     #[serde(default)]
     pub peak: Option<f32>,
     /// Why the source stopped early, if it did.
@@ -110,6 +118,10 @@ pub struct Manifest {
     pub duration_ms: Option<u64>,
     #[serde(default)]
     pub warning: Option<String>,
+    /// The delivered file holds less than the captures do, so saving the project must not
+    /// remove them (see [`SessionState::Kept`]).
+    #[serde(default)]
+    pub sources_kept: bool,
 }
 
 impl Manifest {
@@ -178,11 +190,13 @@ mod tests {
                 first_sample_offset_ms: None,
                 frames: None,
                 filled_frames: None,
+                dropped_frames: None,
                 peak: None,
                 failed: None,
             }],
             duration_ms: None,
             warning: None,
+            sources_kept: false,
         }
     }
 

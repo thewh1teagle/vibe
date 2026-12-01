@@ -493,6 +493,60 @@ async fn starting_from_zero_ignores_the_part_on_disk() {
     cleanup(&partial);
 }
 
+/// The catalog and the server disagree about the file's size. No retry, resume or restart can
+/// make them agree, so the transfer ends at once instead of downloading the file for ever.
+#[tokio::test]
+async fn a_file_of_another_size_than_the_catalog_says_fails_without_looping() {
+    for (served_len, label) in [(30_000usize, "shorter"), (50_000, "longer")] {
+        let file = data(served_len, 21);
+        let served = file.clone();
+        let server = Server::start(move |_, request| {
+            Some(match request.range_start() {
+                Some(start) if start >= served.len() => Reply::unsatisfiable(served.len()),
+                Some(start) => Reply::partial(&served, start),
+                None => Reply::full(&served),
+            })
+        });
+        let partial = part_path(label);
+        let ended = run(std::slice::from_ref(&server.url), &partial, Some(40_000), true).await;
+        let Err(TransferError::Failed(report)) = ended.end else {
+            panic!("{label}: {:?}", ended.end);
+        };
+        assert!(format!("{report:#}").contains("size mismatch"), "{label}: {report:#}");
+        assert_eq!(server.seen().len(), 1, "{label}: one request, no second download");
+        cleanup(&partial);
+
+        // The same with a part of an earlier run on disk: the range answer names the real size.
+        let partial = part_path(label);
+        std::fs::write(&partial, &file[..10_000]).unwrap();
+        let ended = run(std::slice::from_ref(&server.url), &partial, Some(40_000), true).await;
+        assert!(matches!(ended.end, Err(TransferError::Failed(_))), "{label}: {:?}", ended.end);
+        assert_eq!(server.seen().len(), 2, "{label}");
+        cleanup(&partial);
+    }
+}
+
+#[tokio::test]
+async fn a_server_that_always_answers_416_is_given_up_on() {
+    let server = Server::start(|_, _| Some(Reply::unsatisfiable(40_000)));
+    let partial = part_path("always-416");
+    std::fs::write(&partial, data(10_000, 23)).unwrap();
+    let ended = run(std::slice::from_ref(&server.url), &partial, Some(40_000), true).await;
+    let Err(TransferError::Failed(report)) = ended.end else {
+        panic!("{:?}", ended.end);
+    };
+    assert!(format!("{report:#}").contains("started over"), "{report:#}");
+    assert_eq!(server.seen().len(), 3, "the first try and two fresh starts, then no more");
+
+    // Without a size to compare against, the count of restarts still ends it.
+    let server = Server::start(|_, _| Some(Reply::unsatisfiable(40_000)));
+    std::fs::write(&partial, data(10_000, 23)).unwrap();
+    let ended = run(std::slice::from_ref(&server.url), &partial, None, true).await;
+    assert!(matches!(ended.end, Err(TransferError::Failed(_))), "{:?}", ended.end);
+    assert_eq!(server.seen().len(), 3);
+    cleanup(&partial);
+}
+
 #[test]
 fn content_range_headers_are_read() {
     assert_eq!(parse_content_range("bytes 100-199/200"), Some((Some(100), Some(200))));

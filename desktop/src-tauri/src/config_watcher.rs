@@ -23,20 +23,27 @@ pub struct ConfigWatcher {
     _watcher: RecommendedWatcher,
 }
 
-/// Reload the store from disk and tell the webviews, but only if disk really differs from what the
-/// app already holds.
+/// Whether a change of the file is an edit from outside that the store must take over.
 ///
-/// This doubles as the self-write filter: every write the app performs (our atomic command, or the
-/// plugin's own `save()`) leaves disk equal to the in-memory cache, so the resulting filesystem
-/// event compares equal here and is dropped. Comparing state rather than tracking a "we are
-/// writing" flag needs no coordination with the plugin and cannot get stuck if a write panics.
+/// Not when the file holds exactly what the app last wrote: then nobody else touched it, and if
+/// the store differs it is because a setting changed after that save and is waiting for the
+/// next one. Reloading then would revert it (and the autosave would persist the revert).
+/// Otherwise — an external edit, or a write by something that does not go through our save —
+/// only when the file really says something else than the store.
+fn should_reload(file_is_own_last_write: bool, on_disk: &Map<String, Value>, in_memory: &Map<String, Value>) -> bool {
+    !file_is_own_last_write && on_disk != in_memory
+}
+
+/// Reload the store from disk and tell the webviews, but only for a genuinely external edit
+/// (see [`should_reload`]).
 fn reload_if_externally_changed(app: &AppHandle, path: &Path) -> Result<()> {
-    let contents = std::fs::read_to_string(path)?;
-    let on_disk: Map<String, Value> = serde_json::from_str(&contents)?;
+    let contents = std::fs::read(path)?;
+    let own = crate::cmd::config_file::is_own_last_write(&contents);
+    let on_disk: Map<String, Value> = serde_json::from_slice(&contents)?;
 
     let store = app.store(STORE_FILENAME).map_err(|e| eyre!("{:?}", e))?;
     let in_memory: Map<String, Value> = store.entries().into_iter().collect();
-    if on_disk == in_memory {
+    if !should_reload(own, &on_disk, &in_memory) {
         return Ok(());
     }
 
@@ -107,5 +114,32 @@ fn event_touches_config(event: &notify::Result<Event>) -> bool {
             tracing::warn!("config watcher error: {:?}", error);
             false
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn settings(json: &str) -> Map<String, Value> {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn only_an_edit_from_outside_reloads_the_store() {
+        let saved = settings(r#"{"theme":"dark","language":"en"}"#);
+        // The watcher wakes after the app's own save, and nothing changed since.
+        assert!(!should_reload(true, &saved, &saved));
+        // A second setting was changed right after that save: in memory, not yet on disk. The
+        // file is still the app's own write, so the newer value must not be reverted.
+        let changed_since = settings(r#"{"theme":"dark","language":"fr"}"#);
+        assert!(!should_reload(true, &saved, &changed_since));
+        // Somebody edited the file.
+        let edited = settings(r#"{"theme":"light","language":"en"}"#);
+        assert!(should_reload(false, &edited, &saved));
+        // A key removed outside counts as well.
+        assert!(should_reload(false, &settings(r#"{"theme":"dark"}"#), &saved));
+        // Rewritten outside with the same values (other formatting, other key order): nothing to do.
+        assert!(!should_reload(false, &saved, &saved));
     }
 }

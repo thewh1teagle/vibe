@@ -31,6 +31,26 @@ const AUTOSAVE_DEBOUNCE: Duration = Duration::from_millis(300);
 static SAVE_LOCK: Mutex<()> = Mutex::new(());
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+/// The bytes of the app's own last write of the config file. The watcher compares the file with
+/// them: a file that still holds exactly this was not edited from outside, whatever the store
+/// holds by now (a setting changed since the save is in memory and not yet on disk).
+static LAST_OWN_WRITE: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+
+/// Write the config file and remember what was written. Call with `SAVE_LOCK` held.
+fn write_config_file(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+    write_file_atomically(path, contents)?;
+    *LAST_OWN_WRITE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(contents.to_vec());
+    Ok(())
+}
+
+/// Whether `on_disk` is what the app itself last wrote. Waits for a save in progress, so the
+/// answer is never about a file that is just being replaced.
+pub fn is_own_last_write(on_disk: &[u8]) -> bool {
+    let _saving = SAVE_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let last = LAST_OWN_WRITE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    last.as_deref() == Some(on_disk)
+}
+
 fn sibling(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_os_string();
     name.push(suffix);
@@ -129,7 +149,7 @@ pub fn save_store(app: &AppHandle) -> Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).context("create app config directory")?;
     }
-    write_file_atomically(&path, &bytes).context(format!("save {}", path.display()))
+    write_config_file(&path, &bytes).context(format!("save {}", path.display()))
 }
 
 /// Save a little after every change to the store, from whichever side made it (the webview's
@@ -194,7 +214,7 @@ pub fn write_config_atomically(app_handle: AppHandle, contents: String) -> Comma
     let path = config_dir.join(STORE_FILENAME);
     {
         let _saving = SAVE_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        write_file_atomically(&path, contents.as_bytes()).context("write the config file")?;
+        write_config_file(&path, contents.as_bytes()).context("write the config file")?;
     }
     tracing::debug!("wrote config atomically to {}", path.display());
 

@@ -6,6 +6,7 @@
 //! renders it (`?window=recording-indicator`) from `recording_state()` and the `record_*` events.
 
 use crate::config::STORE_FILENAME;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_store::StoreExt;
 
@@ -29,13 +30,25 @@ tauri_nspanel::tauri_panel! {
 
 pub const WINDOW_LABEL: &str = "recording-indicator";
 const ENABLED_KEY: &str = "recording_indicator_enabled";
-const WIDTH: f64 = 264.0;
+/// Wide enough for the dot, both source meters, the timer, Stop and the close button.
+const WIDTH: f64 = 420.0;
 const HEIGHT: f64 = 56.0;
 const MARGIN: f64 = 20.0;
 #[cfg(target_os = "macos")]
 const TOP_MARGIN: f64 = 48.0;
 #[cfg(not(target_os = "macos"))]
 const TOP_MARGIN: f64 = MARGIN;
+
+/// Whether the indicator should be on screen. Show and hide only set this and queue [`apply`]
+/// on the main thread, so the window ends up as the last request wanted it whatever order the
+/// requests were made in, including a hide that arrives before the first show created the window.
+static WANTED: AtomicBool = AtomicBool::new(false);
+
+/// The left edge that puts the window `MARGIN` from the right edge of a monitor, and never left
+/// of the monitor's own left edge (a display narrower than the window). Physical pixels.
+fn right_aligned_x(monitor_x: f64, monitor_width: f64, scale: f64) -> i32 {
+    (monitor_x + monitor_width - (WIDTH + MARGIN) * scale).max(monitor_x).round() as i32
+}
 
 fn is_enabled(app: &tauri::AppHandle) -> bool {
     app.store(STORE_FILENAME)
@@ -109,10 +122,10 @@ fn position_window(app: &tauri::AppHandle, window: &WebviewWindow) -> Result<(),
         let scale = monitor.scale_factor();
         let position = monitor.position();
         let size = monitor.size();
-        let x = position.x as f64 + size.width as f64 - (WIDTH + MARGIN) * scale;
+        let x = right_aligned_x(position.x as f64, size.width as f64, scale);
         let y = position.y as f64 + TOP_MARGIN * scale;
         window
-            .set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32))
+            .set_position(PhysicalPosition::new(x, y.round() as i32))
             .map_err(|error| error.to_string())?;
     } else if let Some(main) = app.get_webview_window("main") {
         let position = main.outer_position().map_err(|error| error.to_string())?;
@@ -147,11 +160,24 @@ fn show(app: &tauri::AppHandle) -> Result<(), String> {
     show_window_without_focus(app, &window)
 }
 
-fn hide(app: &tauri::AppHandle) {
-    if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+/// Runs on the main thread: make the window match [`WANTED`] as it is now.
+fn apply(app: &tauri::AppHandle) {
+    if WANTED.load(Ordering::SeqCst) {
+        if let Err(error) = show(app) {
+            tracing::error!("could not show the recording indicator: {error}");
+        }
+    } else if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
         if let Err(error) = window.hide() {
             tracing::error!("could not hide the recording indicator: {error}");
         }
+    }
+}
+
+fn request(app: &tauri::AppHandle, visible: bool) {
+    WANTED.store(visible, Ordering::SeqCst);
+    let handle = app.clone();
+    if let Err(error) = app.run_on_main_thread(move || apply(&handle)) {
+        tracing::error!("could not update the recording indicator: {error}");
     }
 }
 
@@ -161,24 +187,32 @@ pub fn recording_started(app: &tauri::AppHandle) {
         return;
     }
     tracing::debug!("showing the recording indicator");
-    let handle = app.clone();
-    let dispatched = app.run_on_main_thread(move || {
-        if let Err(error) = show(&handle) {
-            tracing::error!("could not show the recording indicator: {error}");
-        }
-    });
-    if let Err(error) = dispatched {
-        tracing::error!("could not show the recording indicator: {error}");
-    }
+    request(app, true);
 }
 
 /// Called by the recorder when the capture has stopped.
 pub fn recording_finished(app: &tauri::AppHandle) {
-    hide(app);
+    request(app, false);
 }
 
 /// The close button: gone for the rest of this recording, back for the next one.
 #[tauri::command]
 pub fn hide_recording_indicator(app: tauri::AppHandle) {
-    hide(&app);
+    request(&app, false);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_stays_on_the_monitor_under_the_pointer() {
+        // A 1440 px wide display at 2x, to the right of another one.
+        let x = right_aligned_x(2880.0, 2880.0, 2.0);
+        assert_eq!(x, 2880 + 2880 - 880);
+        assert!(f64::from(x) + WIDTH * 2.0 <= 2880.0 + 2880.0 - MARGIN * 2.0);
+        // Narrower than the window: flush with the left edge, never left of it.
+        assert_eq!(right_aligned_x(0.0, 400.0, 1.0), 0);
+        assert_eq!(right_aligned_x(-1280.0, 400.0, 1.0), -1280);
+    }
 }

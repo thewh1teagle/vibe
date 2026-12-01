@@ -14,6 +14,7 @@ use super::wav::WavFormat;
 use super::writer::WriterConfig;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 #[derive(Debug, Clone)]
@@ -51,6 +52,9 @@ pub struct Engine {
     pub cfg: WriterConfig,
     pub app_version: String,
     phase: Mutex<Phase>,
+    /// A Stop that arrived while the session was still `Starting`: honoured the moment the
+    /// start completes. Only read and written with `phase` locked.
+    stop_pending: AtomicBool,
     /// Sessions this process started or recovered: its own business until the next launch.
     own: Mutex<HashSet<String>>,
     /// Sessions being recovered, saved or discarded right now.
@@ -97,6 +101,7 @@ impl Engine {
             cfg: WriterConfig::default(),
             app_version,
             phase: Mutex::new(Phase::Idle),
+            stop_pending: AtomicBool::new(false),
             own: Mutex::new(HashSet::new()),
             busy: Mutex::new(HashSet::new()),
         }
@@ -130,6 +135,7 @@ impl Engine {
         match &*phase {
             Phase::Idle => {
                 *phase = Phase::Starting;
+                self.stop_pending.store(false, Ordering::SeqCst);
                 Ok(())
             }
             Phase::Starting | Phase::Recording(_) => Err("A recording is already in progress".to_string()),
@@ -148,6 +154,9 @@ impl Engine {
     /// Step two: create the session folder, manifest and writers. Needs a prior [`reserve`];
     /// on an error nothing is left on disk and the recorder is idle again.
     ///
+    /// If a Stop arrived while the devices were opening, the session starts out `Finishing`:
+    /// its writer thread goes straight to [`finish_live`](Engine::finish_live).
+    ///
     /// [`reserve`]: Engine::reserve
     pub fn begin(
         &self,
@@ -163,7 +172,11 @@ impl Engine {
         match result {
             Ok((info, writer)) => {
                 lock(&self.own).insert(info.id.clone());
-                *phase = Phase::Recording(info.clone());
+                *phase = if self.stop_pending.swap(false, Ordering::SeqCst) {
+                    Phase::Finishing(info.clone())
+                } else {
+                    Phase::Recording(info.clone())
+                };
                 Ok((info, writer))
             }
             Err(error) => {
@@ -220,6 +233,7 @@ impl Engine {
                 first_sample_offset_ms: None,
                 frames: None,
                 filled_frames: None,
+                dropped_frames: None,
                 peak: None,
                 failed: None,
             });
@@ -235,6 +249,7 @@ impl Engine {
             sources,
             duration_ms: None,
             warning: None,
+            sources_kept: false,
         };
         let info = LiveInfo {
             id: id.clone(),
@@ -267,13 +282,19 @@ impl Engine {
         *self.phase() = Phase::Idle;
     }
 
-    /// Stop. True the first time only; every later call is a no-op.
+    /// Stop. True when this call turned a recording into a finishing one; every later call is
+    /// a no-op. A Stop during `Starting` (a key tapped faster than the device opens) returns
+    /// false too, but is remembered: the session finishes as soon as its start completes.
     pub fn request_stop(&self) -> bool {
         let mut phase = self.phase();
         match &*phase {
             Phase::Recording(info) => {
                 *phase = Phase::Finishing(info.clone());
                 true
+            }
+            Phase::Starting => {
+                self.stop_pending.store(true, Ordering::SeqCst);
+                false
             }
             _ => false,
         }
@@ -344,13 +365,18 @@ impl Engine {
         Ok((dir, BusyGuard(self, id.to_string())))
     }
 
-    /// The project is saved: only now do the raw captures go.
+    /// The project is saved: only now do the raw captures go, unless the delivered file holds
+    /// less than they do (`sourcesKept`): then they stay, and the session is marked `kept`.
     pub fn complete(&self, id: &str) -> Result<(), String> {
         let (dir, _busy) = self.claim(id)?;
         if !self.fs.exists(&dir) {
             return Ok(());
         }
         let state = Manifest::load(self.fs.as_ref(), &dir).map(|manifest| manifest.state);
+        if matches!(state, Ok(SessionState::Kept)) {
+            // Saved before; its captures stay where they are.
+            return Ok(());
+        }
         if !matches!(state, Ok(SessionState::Mixed | SessionState::Saved)) {
             return Err("That recording has not been finished yet".to_string());
         }
@@ -373,8 +399,8 @@ impl Engine {
     /// `record_processing`, then `record_finish` with `recovered: true` (or `record_error`).
     pub fn recover(&self, id: &str) -> Result<(), String> {
         let (dir, _busy) = self.claim(id)?;
-        let manifest = Manifest::load(self.fs.as_ref(), &dir).map_err(|_| "That recording no longer exists".to_string())?;
-        if manifest.state == SessionState::Saved {
+        let manifest = session::load(self.fs.as_ref(), &dir).map_err(|_| "That recording no longer exists".to_string())?;
+        if matches!(manifest.state, SessionState::Saved | SessionState::Kept) {
             return Err("That recording was already saved".to_string());
         }
         // From here on it is this run's session: a second scan must not offer it again.

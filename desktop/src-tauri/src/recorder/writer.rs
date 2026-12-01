@@ -14,10 +14,16 @@
 //!   nothing plays) the file is topped up to `now - idle_margin` on every tick, so a long
 //!   silence costs nothing at Stop and survives a crash.
 //! - **Never for drift.** A device clock that runs slow never creates an arrival gap, so no
-//!   silence is ever cut into continuous audio.
+//!   silence is ever cut into continuous audio. A gap is measured against the shortfall the
+//!   file already had at the last buffer before it, so drift that built up over an hour is
+//!   never mistaken for part of a stall.
 //! - **Never when the server buffers.** A PulseAudio or PipeWire stream loses nothing while
 //!   the client is late; it only delivers late. Such sources are written exactly as delivered
 //!   (`fill_gaps` off).
+//!
+//! When a write fails (a full disk) the audio that arrives is counted, not written, and the
+//! writer tries again once a second, in the same file for as long as that file holds no audio.
+//! Once writing works the lost stretch goes in as silence, so the sources stay aligned.
 
 use super::io::{Fs, FsFile};
 use super::wav::{header, WavFormat};
@@ -51,6 +57,9 @@ pub struct WriterConfig {
     pub tick_stall_ns: u64,
     /// How long after the first buffer the first-sample time may still be refined.
     pub first_sample_window_ns: u64,
+    /// How long after a failed write the next one is tried. Audio that arrives in between is
+    /// counted as lost and replaced by silence once writing works again.
+    pub write_retry_ns: u64,
 }
 
 impl Default for WriterConfig {
@@ -69,6 +78,7 @@ impl Default for WriterConfig {
             idle_margin_ns: 500 * MS,
             tick_stall_ns: 500 * MS,
             first_sample_window_ns: 2000 * MS,
+            write_retry_ns: 1000 * MS,
         }
     }
 }
@@ -101,6 +111,8 @@ struct Hold {
     missing: u64,
     frames: u64,
     chunks: Vec<Vec<u8>>,
+    /// The shortfall the file already had before the gap (clock drift): not part of the gap.
+    baseline: u64,
     /// The smallest shortfall against the wall clock seen while holding, and when it last shrank.
     least_lag: u64,
     least_lag_ns: u64,
@@ -119,7 +131,14 @@ pub struct SourceWriter {
     filled: u64,
     /// Frames that could not be written; paid back as silence once writing works again.
     debt: u64,
+    /// Delivered frames that were never written because writes were failing.
+    dropped: u64,
     failing: bool,
+    /// No write is tried before this instant: one attempt per `write_retry_ns` while failing.
+    retry_at_ns: u64,
+    /// The shortfall against the wall clock after the last delivered buffer was written, less
+    /// the silence inserted since: what a slow device clock has cost so far.
+    base_lag: u64,
     created_ns: u64,
     first_ns: Option<u64>,
     /// The first-sample time is refined until this instant.
@@ -164,7 +183,10 @@ impl SourceWriter {
             frames: 0,
             filled: 0,
             debt: 0,
+            dropped: 0,
             failing: false,
+            retry_at_ns: 0,
+            base_lag: 0,
             created_ns: now_ns,
             first_ns: None,
             first_until_ns: 0,
@@ -193,6 +215,11 @@ impl SourceWriter {
 
     pub fn filled_frames(&self) -> u64 {
         self.filled
+    }
+
+    /// Delivered frames lost to failing writes (a full disk); silence stands in for them.
+    pub fn dropped_frames(&self) -> u64 {
+        self.dropped
     }
 
     pub fn stop_filling(&mut self) {
@@ -281,14 +308,15 @@ impl SourceWriter {
         self.last_arrival_ns = at_ns;
         if self.cfg.fill_gaps && missing_ns > self.cfg.gap_threshold_ns {
             let lag = self.expected_frames(at_ns).saturating_sub(self.frames + self.debt + frames);
-            // Late, but the wall clock says nothing is missing: the file is already that far.
-            if lag >= self.threshold_frames() {
+            // Late, but the wall clock says nothing new is missing: the file is already that far.
+            if lag.saturating_sub(self.base_lag) >= self.threshold_frames() {
                 self.hold = Some(Hold {
                     started_ns: at_ns,
                     last_arrival_ns: at_ns,
                     missing: self.format.frames_in(missing_ns),
                     frames,
                     chunks: vec![data.to_vec()],
+                    baseline: self.base_lag,
                     least_lag: lag,
                     least_lag_ns: at_ns,
                 });
@@ -296,6 +324,12 @@ impl SourceWriter {
             }
         }
         self.write(at_ns, data);
+        self.base_lag = self.lag_at(at_ns);
+    }
+
+    /// Frames the file is short of the wall clock at `at_ns`.
+    fn lag_at(&self, at_ns: u64) -> u64 {
+        self.expected_frames(at_ns).saturating_sub(self.frames + self.debt)
     }
 
     fn threshold_frames(&self) -> u64 {
@@ -319,12 +353,14 @@ impl SourceWriter {
             hold.least_lag = lag;
             hold.least_lag_ns = at_ns;
         }
-        let fill = if lag < threshold {
-            // The backlog caught up with the wall clock: nothing was lost.
+        // Only what the stall added: the shortfall from before it is drift, not a gap.
+        let excess = lag.saturating_sub(hold.baseline);
+        let fill = if excess < threshold {
+            // The backlog caught up to where the file was before the stall: nothing was lost.
             Some(0)
         } else if at_ns.saturating_sub(hold.least_lag_ns) >= settle_ns {
             // Audio is back at real-time pace and the shortfall stands: a real gap.
-            Some(lag.min(hold.missing))
+            Some(excess.min(hold.missing))
         } else if at_ns.saturating_sub(hold.started_ns) >= max_hold_ns {
             Some(0)
         } else {
@@ -343,7 +379,7 @@ impl SourceWriter {
             .expected_frames(hold.last_arrival_ns)
             .saturating_sub(self.frames + self.debt + hold.frames);
         if now_ns.saturating_sub(hold.least_lag_ns) >= self.cfg.settle_ns {
-            Some(lag.min(hold.missing))
+            Some(lag.saturating_sub(hold.baseline).min(hold.missing))
         } else if now_ns.saturating_sub(hold.started_ns) >= self.cfg.max_hold_ns {
             Some(0)
         } else {
@@ -378,7 +414,7 @@ impl SourceWriter {
             let target = self.expected_frames(now_ns.saturating_sub(self.cfg.idle_margin_ns));
             let have = self.frames + self.debt;
             if target > have {
-                self.write_silence(now_ns, target - have);
+                self.fill(now_ns, target - have);
             }
         }
         self.maintain(now_ns);
@@ -394,8 +430,8 @@ impl SourceWriter {
         }
         let idle_ns = now_ns.saturating_sub(self.last_arrival_ns);
         if self.cfg.fill_gaps && !self.fill_stopped && self.first_ns.is_some() && idle_ns > self.cfg.gap_threshold_ns {
-            let lag = self.expected_frames(now_ns).saturating_sub(self.frames + self.debt);
-            self.write_silence(now_ns, lag.min(self.format.frames_in(idle_ns)));
+            let lag = self.lag_at(now_ns);
+            self.fill(now_ns, lag.min(self.format.frames_in(idle_ns)));
         }
         self.close_segment();
     }
@@ -410,21 +446,29 @@ impl SourceWriter {
     fn release_hold(&mut self, now_ns: u64, fill: u64) {
         let Some(hold) = self.hold.take() else { return };
         if !self.fill_stopped && fill >= self.threshold_frames() {
-            self.write_silence(now_ns, fill);
+            self.fill(now_ns, fill);
         }
         for chunk in &hold.chunks {
             self.write(now_ns, chunk);
         }
+        self.base_lag = self.lag_at(hold.last_arrival_ns);
     }
 
+    /// Silence for a delivery gap. It closes the shortfall, drift included, by that much.
+    fn fill(&mut self, now_ns: u64, frames: u64) {
+        self.base_lag = self.base_lag.saturating_sub(frames);
+        self.write_silence(now_ns, frames);
+    }
+
+    /// Create the next segment. Its name is recorded only once the header is in the file: a
+    /// failed attempt leaves the index where it was, and the next one creates (truncates) the
+    /// same file again instead of leaving one more behind.
     fn open_segment(&mut self, now_ns: u64) -> io::Result<()> {
         let name = segment_name(&self.prefix, self.segments.len() + 1);
         let mut file = self.fs.create(&self.dir.join(&name))?;
-        // The name is recorded even if the header write fails: the file exists and recovery
-        // will repair or skip it.
+        file.append(&header(&self.format, 0))?;
         self.segments.push(name);
         self.events.push(WriterEvent::SegmentAdded);
-        file.append(&header(&self.format, 0))?;
         self.segment = Some(Segment {
             file,
             data_bytes: 0,
@@ -436,7 +480,8 @@ impl SourceWriter {
         Ok(())
     }
 
-    fn fail(&mut self, error: io::Error) {
+    fn fail(&mut self, now_ns: u64, error: io::Error) {
+        self.retry_at_ns = now_ns.saturating_add(self.cfg.write_retry_ns);
         if !self.failing {
             self.failing = true;
             self.events.push(WriterEvent::WriteFailed(error));
@@ -450,12 +495,13 @@ impl SourceWriter {
         match self.open_segment(now_ns) {
             Ok(()) => true,
             Err(error) => {
-                self.fail(error);
+                self.fail(now_ns, error);
                 false
             }
         }
     }
 
+    /// Write delivered audio. While writes fail it is counted as lost and owed as silence.
     fn write(&mut self, now_ns: u64, data: &[u8]) {
         let frames = data.len() as u64 / self.format.bytes_per_frame();
         if self.debt > 0 {
@@ -463,10 +509,13 @@ impl SourceWriter {
             self.write_silence(now_ns, debt);
             if self.debt > 0 {
                 self.debt += frames;
+                self.dropped += frames;
                 return;
             }
         }
-        self.append(now_ns, data, frames, false);
+        if !self.append(now_ns, data, frames, false) {
+            self.dropped += frames;
+        }
     }
 
     fn write_silence(&mut self, now_ns: u64, mut frames: u64) {
@@ -483,8 +532,14 @@ impl SourceWriter {
     }
 
     /// Append to the current segment, rolling first if it is full. On failure the frames become
-    /// debt and the segment is given up: its tail may be torn, so the next write starts a new file.
+    /// debt and the segment is given up, since its tail may be torn: one that holds audio is
+    /// closed and the next write starts a new file; one that holds none is created again under
+    /// the same name. While writes are failing, only one is tried per `write_retry_ns`.
     fn append(&mut self, now_ns: u64, data: &[u8], frames: u64, silence: bool) -> bool {
+        if self.failing && now_ns < self.retry_at_ns {
+            self.debt += frames;
+            return false;
+        }
         let max_frames = self.format.frames_in(self.cfg.segment_max_ns).max(1);
         let frame = self.format.bytes_per_frame();
         if self.segment.as_ref().is_some_and(|segment| {
@@ -510,9 +565,16 @@ impl SourceWriter {
                 true
             }
             Err(error) => {
-                self.close_segment();
+                if segment.data_bytes == 0 {
+                    // Nothing in it but a header and perhaps half a buffer: forget the handle
+                    // and the name, so the retry truncates this file instead of adding another.
+                    self.segment = None;
+                    self.segments.pop();
+                } else {
+                    self.close_segment();
+                }
                 self.debt += frames;
-                self.fail(error);
+                self.fail(now_ns, error);
                 false
             }
         }

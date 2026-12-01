@@ -97,6 +97,45 @@ fn only_one_session_and_nothing_starts_while_finishing() {
     world.engine.reserve().expect("free again after the finish");
 }
 
+/// A dictation key tapped faster than the device opens: the stop arrives while the session is
+/// still starting, and must not leave a recording running.
+#[test]
+fn a_stop_during_the_start_finishes_the_session_as_soon_as_it_exists() {
+    let world = World::new();
+    world.engine.reserve().unwrap();
+    assert!(!world.engine.request_stop(), "nothing to flip yet");
+    assert_eq!(world.engine.current(), Phase::Starting);
+    let (info, mut writer) = world.engine.begin(None, true, &[mic()]).unwrap();
+    assert_eq!(
+        world.engine.current(),
+        Phase::Finishing(info.clone()),
+        "the writer thread sees a stopped session on its first turn"
+    );
+    assert!(!world.engine.request_stop(), "already finishing");
+    feed(&world, &mut writer, &[mic()], 100);
+    world.engine.finish_live(writer, world.clock.now_ns());
+    assert_eq!(finishes(&world.log.take()).len(), 1);
+    assert_eq!(world.engine.current(), Phase::Idle);
+
+    // The remembered stop is used once: it does not leak into the next start, a cancelled
+    // start, or a start that fails.
+    let (_, writer) = record(&world, &[mic()], 100);
+    assert!(matches!(world.engine.current(), Phase::Recording(_)));
+    world.engine.abort(writer);
+    world.engine.reserve().unwrap();
+    world.engine.request_stop();
+    world.engine.cancel();
+    let (_, writer) = record(&world, &[mic()], 100);
+    assert!(matches!(world.engine.current(), Phase::Recording(_)));
+    world.engine.abort(writer);
+    world.engine.reserve().unwrap();
+    world.engine.request_stop();
+    assert!(world.engine.begin(None, false, &[]).is_err());
+    let (_, writer) = record(&world, &[mic()], 100);
+    assert!(matches!(world.engine.current(), Phase::Recording(_)));
+    drop(writer);
+}
+
 #[test]
 fn a_start_that_fails_leaves_nothing_behind() {
     let world = World::new();

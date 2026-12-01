@@ -38,6 +38,10 @@ struct Inner {
     crashed: bool,
     /// Appends and creates under a path containing this fail with "no space left".
     full_for: Option<String>,
+    /// Appends alone fail under a path containing this: files can be created, not filled.
+    no_append_for: Option<String>,
+    /// Overwrites of existing bytes (header patches) fail: a full copy-on-write volume.
+    no_patch: bool,
     keep_bytes: Option<u64>,
     removed: Vec<PathBuf>,
 }
@@ -65,7 +69,16 @@ impl Inner {
 
     fn write(&mut self, path: &Path, offset: Option<u64>, buf: &[u8]) -> io::Result<()> {
         let dying = self.step()?;
-        if offset.is_none() && self.is_full(path) {
+        let marked = |marker: &Option<String>| {
+            marker
+                .as_deref()
+                .is_some_and(|marker| path.to_string_lossy().contains(marker))
+        };
+        let refused = match offset {
+            None => self.is_full(path) || marked(&self.no_append_for),
+            Some(_) => self.no_patch,
+        };
+        if refused {
             return Err(io::Error::new(io::ErrorKind::StorageFull, "no space left on device"));
         }
         let keep = self.keep_bytes;
@@ -157,6 +170,16 @@ impl MemFs {
     /// Make appends and creates fail under paths containing `marker`; `None` frees the disk.
     pub fn set_full(&self, marker: Option<&str>) {
         self.inner.lock().unwrap().full_for = marker.map(str::to_string);
+    }
+
+    /// Make appends alone fail under paths containing `marker` (creating a file still works).
+    pub fn fail_appends(&self, marker: Option<&str>) {
+        self.inner.lock().unwrap().no_append_for = marker.map(str::to_string);
+    }
+
+    /// Make every overwrite of existing bytes fail, as on a full copy-on-write volume.
+    pub fn fail_patches(&self, on: bool) {
+        self.inner.lock().unwrap().no_patch = on;
     }
 
     pub fn bytes(&self, path: &Path) -> Vec<u8> {

@@ -340,6 +340,21 @@ fn slow_drift_never_inserts_silence() {
     near(out.finish().duration_ms, 3_601_800, 30, "mixed length");
 }
 
+/// A device clock 500 ppm slow for 40 minutes, then a 600 ms stall whose audio arrives as a
+/// backlog: the 1.2 s of drift is no part of that gap, and nothing is inserted.
+#[test]
+fn drift_before_a_stall_is_not_counted_as_a_gap() {
+    let mut schedule = steady(48_000, 10, 0, 2400 * SEC, 500);
+    let resumed = schedule.last().unwrap().0 + 600 * MS;
+    schedule.extend((0..60).map(|buffer| (resumed + buffer * 100_000, 480)));
+    schedule.extend(steady(48_000, 10, resumed + 6 * MS, resumed + 2 * SEC, 500));
+    let mut sim = Sim::new(vec![mic()], vec![schedule], resumed + 2 * SEC);
+    sim.world = World::on(MemFs::sparse(4096));
+    let out = sim.run();
+    out.check();
+    assert_eq!(out.filled(0), 0, "everything the stall held back was delivered");
+}
+
 /// Callbacks up to 150 ms late, each followed by the buffers that queued up behind it.
 #[test]
 fn a_jittery_callback_adds_no_silence() {

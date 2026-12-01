@@ -2,6 +2,7 @@
 //! every write, random event sequences, and a real process killed mid-recording.
 
 mod crash;
+mod faults;
 mod kill;
 mod lifecycle;
 #[cfg(target_os = "linux")]

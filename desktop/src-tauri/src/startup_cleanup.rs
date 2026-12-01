@@ -40,10 +40,45 @@ fn is_media_file(path: &Path) -> bool {
         .is_some_and(|extension| MEDIA_EXTENSIONS.iter().any(|media| extension.eq_ignore_ascii_case(media)))
 }
 
+/// A file the app or its sidecar staged for its own use, told by its name. These are copies or
+/// downloads, never the only copy of something the user made, so the 30-day guard is not for
+/// them and they go after a day like any other scratch file:
+///
+/// - `vibe-XXXXXX.wav`: the sidecar's converted audio (`tempfile` with the prefix `vibe-`);
+/// - `vibe-upload-*`: an upload the sidecar received;
+/// - `YYYY-MM-DD HH-MM-SS-<10 characters>.<ext>`: yt-dlp media (`cmd::ytdlp::get_temp_path`).
+fn is_app_temp_file(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    let alphanumeric = |text: &str, len: usize| text.len() == len && text.bytes().all(|b| b.is_ascii_alphanumeric());
+    if name.starts_with("vibe-upload-") {
+        return true;
+    }
+    if let Some(random) = name.strip_prefix("vibe-").and_then(|rest| rest.strip_suffix(".wav")) {
+        return alphanumeric(random, 6);
+    }
+    // `2026-12-01 14-32-05-AbCdEf0123.m4a`
+    let Some((stem, _extension)) = name.rsplit_once('.') else {
+        return false;
+    };
+    let bytes = stem.as_bytes();
+    bytes.len() == 30
+        && bytes[..19]
+            .iter()
+            .zip(b"dddd-dd-dd dd-dd-dd")
+            .all(|(byte, shape)| match shape {
+                b'd' => byte.is_ascii_digit(),
+                separator => byte == separator,
+            })
+        && bytes[19] == b'-'
+        && alphanumeric(&stem[20..], 10)
+}
+
 /// A media file last written less than 30 days before `now`: never swept. A file dated in the
-/// future (the clock was set back) counts as new.
+/// future (the clock was set back) counts as new. The app's own staged copies are not meant.
 fn is_recent_media(path: &Path, modified: SystemTime, now: SystemTime) -> bool {
-    is_media_file(path) && now.duration_since(modified).map_or(true, |age| age < MEDIA_MAX_AGE)
+    is_media_file(path) && !is_app_temp_file(path) && now.duration_since(modified).map_or(true, |age| age < MEDIA_MAX_AGE)
 }
 
 /// Whether `dir` holds recent media anywhere inside. Links are not followed. A folder that cannot
@@ -273,6 +308,57 @@ mod tests {
         assert!(!is_recent_media(wav, now - 31 * DAY, now));
         assert!(is_recent_media(wav, now + DAY, now), "dated in the future");
         assert!(!is_recent_media(Path::new("notes.txt"), now, now));
+    }
+
+    #[test]
+    fn the_apps_own_staged_media_is_told_by_its_name() {
+        let ytdlp = crate::cmd::ytdlp::get_temp_path("m4a".to_string());
+        assert!(is_app_temp_file(Path::new(&ytdlp)), "{ytdlp}");
+        for name in [
+            "vibe-a1B2c3.wav",
+            "vibe-upload-x7Kq2P",
+            "vibe-upload-x7Kq2P.mp3",
+            "2026-12-01 14-32-05-AbCdEf0123.m4a",
+            "2026-12-01 14-32-05-AbCdEf0123.webm",
+        ] {
+            assert!(is_app_temp_file(Path::new(name)), "{name}");
+        }
+        // Recordings: the user's name, the start time, the random name of older builds.
+        for name in [
+            "Weekly sync.wav",
+            "2026-12-01 14-32-05.wav",
+            "2026-11-30 meeting.wav",
+            "AbCdEf0123.wav",
+            "vibe-meeting-notes.wav",
+            "vibe-a1B2c3.mp3",
+            "mic-0001.wav",
+            "mixed.wav",
+            "2026-12-01 14-32-05-my recording.wav",
+        ] {
+            assert!(!is_app_temp_file(Path::new(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_apps_own_staged_media_goes_after_a_day() {
+        let dir = scratch();
+        let now = SystemTime::now() + 2 * DAY;
+        let converted = dir.join("vibe-a1B2c3.wav");
+        let upload = dir.join("vibe-upload-x7Kq2P.wav");
+        let download = dir.join("2026-12-01 14-32-05-AbCdEf0123.m4a");
+        let fresh = dir.join("vibe-Zz9Yy8.wav");
+        let recording = dir.join("2026-12-01 14-32-05.wav");
+        for path in [&converted, &upload, &download, &recording] {
+            write_aged(path, now, 3 * DAY);
+        }
+        write_aged(&fresh, now, Duration::from_secs(60 * 60));
+
+        remove_stale_staged_files(&dir, STAGING_MAX_AGE, now);
+
+        assert!(!converted.exists() && !upload.exists() && !download.exists());
+        assert!(fresh.exists(), "in use: younger than a day");
+        assert!(recording.exists(), "a recording keeps its thirty days");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
