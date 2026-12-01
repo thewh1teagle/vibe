@@ -108,12 +108,16 @@ const IDLE: Omit<RecordingSnapshot, 'panelVisible'> = { phase: 'idle', sessionId
 
 function errorText(error: unknown) {
 	if (error instanceof Error) return error.message
-	if (typeof error === 'object' && error !== null && typeof (error as { message?: unknown }).message === 'string') return (error as { message: string }).message
+	if (typeof error === 'object' && error !== null && typeof (error as { message?: unknown }).message === 'string')
+		return (error as { message: string }).message
 	return String(error)
 }
 
 function sameSources(a: RecordingSource[], b: RecordingSource[]) {
-	return a.length === b.length && a.every((source, at) => source.role === b[at].role && source.name === b[at].name && source.state === b[at].state && source.problem === b[at].problem)
+	return (
+		a.length === b.length &&
+		a.every((source, at) => source.role === b[at].role && source.name === b[at].name && source.state === b[at].state && source.problem === b[at].problem)
+	)
 }
 
 export function createRecordingController(deps: RecordingDeps) {
@@ -329,7 +333,8 @@ export function createRecordingController(deps: RecordingDeps) {
 				return
 			}
 			ok = true
-			if (files.usedDefaultFolder) deps.toast.warning(m.recordingSavedToDefaultFolder(), { description: m.recordingSavedToDefaultFolderInfo(), duration: 10_000 })
+			if (files.usedDefaultFolder)
+				deps.toast.warning(m.recordingSavedToDefaultFolder(), { description: m.recordingSavedToDefaultFolderInfo(), duration: 10_000 })
 			if (event.sessionId) await deps.recorder.complete(event.sessionId).catch((error) => console.error('complete_recording failed:', error))
 			const open = !recovered || !openedRecovered
 			if (recovered) openedRecovered = true

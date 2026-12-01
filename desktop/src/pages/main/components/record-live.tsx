@@ -18,7 +18,9 @@ function SourceRow({ source, saving }: { source: RecordingSource; saving: boolea
 				<p className="text-[13px] font-medium leading-5 text-foreground">{sourceLabel(source.role)}</p>
 				<p className="truncate text-[11px] leading-4 text-muted-foreground">
 					<bdi>{source.name}</bdi>
-					{note && <span className={cn('ms-1.5', isWarning(note) ? 'font-medium text-amber-600 dark:text-amber-400' : '')}>· {sourceNoteLabel(note)}</span>}
+					{note && (
+						<span className={cn('ms-1.5', isWarning(note) ? 'font-medium text-amber-600 dark:text-amber-400' : '')}>· {sourceNoteLabel(note)}</span>
+					)}
 				</p>
 			</div>
 			<LevelBar level={saving || isWarning(note) ? 0 : (levels[source.role] ?? 0)} className="w-28 shrink-0 sm:w-40" />

@@ -173,7 +173,11 @@ export function RecordingSection() {
 					/>
 				</SettingsRow>
 				<SettingsRow label={m.recordingShortcutEnabled()} description={m.recordingShortcutEnabledInfo()}>
-					<Switch checked={shortcut.recordingShortcutEnabled} onCheckedChange={shortcut.setRecordingShortcutEnabled} aria-label={m.recordingShortcutEnabled()} />
+					<Switch
+						checked={shortcut.recordingShortcutEnabled}
+						onCheckedChange={shortcut.setRecordingShortcutEnabled}
+						aria-label={m.recordingShortcutEnabled()}
+					/>
 				</SettingsRow>
 				{shortcut.recordingShortcutEnabled && (
 					<SettingsRow label={m.recordingShortcut()} description={m.recordingShortcutInfo()}>

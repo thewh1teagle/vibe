@@ -275,7 +275,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			browse,
 			startNew,
 		}),
-		[mode, queue, summaries, preference, dragging, panel, recording, recoveredRecordings, dismissRecoveredRecording, link, collectingFolder, browse, startNew],
+		[
+			mode,
+			queue,
+			summaries,
+			preference,
+			dragging,
+			panel,
+			recording,
+			recoveredRecordings,
+			dismissRecoveredRecording,
+			link,
+			collectingFolder,
+			browse,
+			startNew,
+		],
 	)
 
 	return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

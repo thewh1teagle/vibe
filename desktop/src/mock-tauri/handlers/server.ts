@@ -3,7 +3,19 @@
 // so the UI exercises the same progress/abort code paths as the desktop runtime.
 import { emitMockEvent, onMockEvent } from '../event-bus'
 import { ytDlpAssetNames } from '~/lib/config'
-import { APP_LOCAL_DATA, DEFAULT_MODEL_FILE, DOWNLOAD_TICKS, DOWNLOAD_TICK_MS, MODELS_FOLDER, TRANSCRIBE_SEGMENT_INTERVAL_MS, TRANSCRIBE_STAGE_MS, mockArch, mockPlatform, sampleSegments, virtualFs } from '../state'
+import {
+	APP_LOCAL_DATA,
+	DEFAULT_MODEL_FILE,
+	DOWNLOAD_TICKS,
+	DOWNLOAD_TICK_MS,
+	MODELS_FOLDER,
+	TRANSCRIBE_SEGMENT_INTERVAL_MS,
+	TRANSCRIBE_STAGE_MS,
+	mockArch,
+	mockPlatform,
+	sampleSegments,
+	virtualFs,
+} from '../state'
 import type { CommandHandlerMap } from '../types'
 
 interface Segment {
@@ -81,24 +93,49 @@ const MOCK_LANGUAGES = [
 
 // Module level state, reset only by the mock itself.
 let apiBaseUrl: string | null = null
+let loadedModel: string | null = null
+/** Ticks already on disk per target path: an interrupted download resumes from here. */
+const partialDownloads = new Map<string, number>()
+/** Failures injected through a knob happen once, so "Continue" and "Retry" can then succeed. */
+const injected = new Set<string>()
+
+function knob(name: string) {
+	try {
+		return localStorage.getItem(name) ?? ''
+	} catch {
+		return ''
+	}
+}
+
+/** True the first time a knob holds this value; the next attempt goes through. */
+function injectOnce(name: string, value: string) {
+	const key = `${name}=${value}`
+	if (knob(name) !== value || injected.has(key)) return false
+	injected.add(key)
+	return true
+}
 
 function fileExists(path: unknown): boolean {
 	return typeof path === 'string' && virtualFs.has(path)
 }
 
-/** Emits `download_progress` tuples; resolves false when aborted mid-flight. */
-async function runDownloadTicks(abortEvent: string): Promise<boolean> {
+/**
+ * Emits `download_progress` tuples in absolute bytes, starting at `fromTick` (a resumed download).
+ * Resolves false when aborted mid-flight; `onTick` may throw to cut the connection.
+ */
+async function runDownloadTicks(abortEvent: string, fromTick = 0, onTick?: (tick: number) => void): Promise<boolean> {
 	const total = 100_000_000
 	let aborted = false
 	const unsub = onMockEvent(abortEvent, () => {
 		aborted = true
 	})
 	try {
-		for (let tick = 1; tick <= DOWNLOAD_TICKS; tick += 1) {
+		for (let tick = fromTick + 1; tick <= DOWNLOAD_TICKS; tick += 1) {
 			await sleep(DOWNLOAD_TICK_MS)
 			if (aborted) return false
 			const current = Math.round((total * tick) / DOWNLOAD_TICKS)
 			emitMockEvent('download_progress', [current, total])
+			onTick?.(tick)
 		}
 		return !aborted
 	} finally {
@@ -114,6 +151,21 @@ function runTranscribe(
 		if (!fileExists(options.path)) {
 			reject(serverError('invalid_request', `File not found: ${String(options.path ?? '')}`))
 			return
+		}
+		// `localStorage['mock-transcribe-error'] = 'disk_full' | 'busy' | 'out_of_memory' |
+		// 'server_binary_missing'` fails the next transcription once with that code.
+		for (const [code, message] of Object.entries(INJECTABLE_ERRORS)) {
+			if (!injectOnce('mock-transcribe-error', code)) continue
+			setTimeout(() => reject(serverError(code, message)), 400)
+			return
+		}
+		// `gpu_error` is the one the backend handles by itself: it runs the job again on the CPU and
+		// reports whether that worked, so the model starts on the CPU next time.
+		if (injectOnce('mock-transcribe-error', 'gpu_error')) {
+			setTimeout(() => {
+				emitMockEvent('transcribe_restart', transcriptionId)
+				emitMockEvent('gpu_fallback_result', { model: loadedModel, succeeded: true })
+			}, 600)
 		}
 
 		const diarize = typeof options.diarize_model === 'string' && options.diarize_model.length > 0
@@ -185,6 +237,13 @@ function runTranscribe(
 	})
 }
 
+const INJECTABLE_ERRORS: Record<string, string> = {
+	disk_full: 'failed to write the converted audio: No space left on device (os error 28)',
+	busy: 'another transcription is still running',
+	out_of_memory: 'failed to allocate 3.1 GiB for the model',
+	server_binary_missing: 'vibe-server was not found next to the app',
+}
+
 export const serverHandlers: CommandHandlerMap = {
 	get_models_folder: () => MODELS_FOLDER,
 
@@ -203,8 +262,9 @@ export const serverHandlers: CommandHandlerMap = {
 		},
 	}),
 
-	load_model: async () => {
+	load_model: async (args) => {
 		await sleep(300)
+		loadedModel = typeof args.modelPath === 'string' ? args.modelPath : null
 		return 'ok'
 	},
 
@@ -214,13 +274,22 @@ export const serverHandlers: CommandHandlerMap = {
 	},
 
 	// `localStorage['mock-model-download'] = 'corrupt'` makes the next downloads fail verification
-	// the way the backend words it, to try the retry path.
+	// the way the backend words it, to try the retry path. `= 'interrupted'` cuts the connection
+	// at 62% once: the partial file is kept, and the retry carries on from there.
 	download_model: async (args) => {
 		const path = String(args.path ?? `${MODELS_FOLDER}/${DEFAULT_MODEL_FILE}`)
-		const completed = await runDownloadTicks('abort_download')
+		const cutAt = injectOnce('mock-model-download', 'interrupted') ? Math.round(DOWNLOAD_TICKS * 0.62) : -1
+		const completed = await runDownloadTicks('abort_download', partialDownloads.get(path) ?? 0, (tick) => {
+			partialDownloads.set(path, tick)
+			if (tick === cutAt)
+				throw serverError('download_interrupted', `connection lost; tried ${1 + (Array.isArray(args.mirrors) ? args.mirrors.length : 0)} address(es)`)
+		})
 		if (!completed) {
+			// Cancelling is the user giving up on the file: the partial goes with it.
+			partialDownloads.delete(path)
 			return { status: 'cancelled' }
 		}
+		partialDownloads.delete(path)
 		if (localStorage.getItem('mock-model-download') === 'corrupt') {
 			throw 'Corrupt download: expected sha256 00, got ff'
 		}
@@ -240,7 +309,19 @@ export const serverHandlers: CommandHandlerMap = {
 		return undefined
 	},
 
-	get_gpu_devices: () => [{ index: 0, name: 'Mock GPU (Apple M-series)', description: 'mock', type: 'integrated' }],
+	// `localStorage['mock-gpu'] = 'none'` is an Intel Mac: the engine lists no device.
+	get_gpu_devices: () => (knob('mock-gpu') === 'none' ? [] : [{ index: 0, name: 'Mock GPU (Apple M-series)', description: 'mock', type: 'integrated' }]),
+
+	// `localStorage['mock-engine'] = 'missing'` shows the "engine is missing" dialog at launch.
+	engine_status: () => ({ present: knob('mock-engine') !== 'missing', dir: '/mock/app', ffmpegPresent: true }),
+
+	// `localStorage['mock-rosetta'] = '1'` is the Intel build on Apple silicon.
+	is_rosetta: () => knob('mock-rosetta') === '1',
+
+	// The store mock already keeps every value; the atomic file write has nothing left to do here.
+	save_app_config: (args) => {
+		JSON.parse(String(args.contents ?? '{}'))
+	},
 
 	get_api_base_url: () => apiBaseUrl,
 

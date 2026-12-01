@@ -117,9 +117,15 @@ export function resolveRecordingSources(
 	const input = choice.microphone ? resolveSavedDevice(devices, true, saved.inputId, platform) : { device: null, missing: false }
 	const output = choice.systemAudio ? resolveSavedDevice(devices, false, saved.outputId, platform) : { device: null, missing: false }
 	const missing: MissingRecordingDevice[] = []
-	if (input.missing) missing.push({ isInput: true, savedId: String(saved.inputId), name: saved.inputName ?? String(saved.inputId), fallback: input.device?.name ?? null })
+	if (input.missing)
+		missing.push({ isInput: true, savedId: String(saved.inputId), name: saved.inputName ?? String(saved.inputId), fallback: input.device?.name ?? null })
 	if (output.missing) {
-		missing.push({ isInput: false, savedId: String(saved.outputId), name: saved.outputName ?? String(saved.outputId), fallback: output.device?.name ?? null })
+		missing.push({
+			isInput: false,
+			savedId: String(saved.outputId),
+			name: saved.outputName ?? String(saved.outputId),
+			fallback: output.device?.name ?? null,
+		})
 	}
 	return {
 		microphone: input.device,

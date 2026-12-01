@@ -41,9 +41,7 @@ export function problemOf(warning: Pick<RecordWarningEvent, 'role' | 'kind'>): {
 function Source({ role, note, level }: { role: SourceRole; note: SourceNote; level: number }) {
 	const label = note ? `${sourceLabel(role)}: ${sourceNoteLabel(note)}` : sourceLabel(role)
 	return (
-		<span
-			title={label}
-			className={cn('flex shrink-0 items-center gap-1.5', isWarning(note) ? 'text-amber-400' : note ? 'text-zinc-500' : 'text-zinc-200')}>
+		<span title={label} className={cn('flex shrink-0 items-center gap-1.5', isWarning(note) ? 'text-amber-400' : note ? 'text-zinc-500' : 'text-zinc-200')}>
 			<SourceIcon role={role} className="h-4 w-4" />
 			{note ? <small className="text-[11px] font-medium whitespace-nowrap">{sourceNoteLabel(note)}</small> : <SegmentMeter level={level} />}
 			<span className="sr-only">{label}</span>
@@ -85,7 +83,12 @@ export default function RecordingIndicatorWindow() {
 				if (cancelled || initial.state === 'idle') return
 				const startedAt = initial.startedAt ? new Date(initial.startedAt).getTime() : Number.NaN
 				setClock(Number.isNaN(startedAt) ? 0 : Math.max(0, Date.now() - startedAt), initial.state === 'recording')
-				setState((previous) => ({ ...previous, sessionId: initial.sessionId ?? null, sources: initial.sources ?? [], saving: initial.state === 'finishing' }))
+				setState((previous) => ({
+					...previous,
+					sessionId: initial.sessionId ?? null,
+					sources: initial.sources ?? [],
+					saving: initial.state === 'finishing',
+				}))
 			})
 			.catch(console.error)
 		const unlisten = listenRecorder({
@@ -104,7 +107,11 @@ export default function RecordingIndicatorWindow() {
 				if (problem) setState((previous) => ({ ...previous, problems: { ...previous.problems, [problem.role]: problem.problem } }))
 			},
 			onProcessing: () => {
-				clockRef.current = { ...clockRef.current, elapsedMs: clockRef.current.elapsedMs + (clockRef.current.running ? Date.now() - clockRef.current.at : 0), running: false }
+				clockRef.current = {
+					...clockRef.current,
+					elapsedMs: clockRef.current.elapsedMs + (clockRef.current.running ? Date.now() - clockRef.current.at : 0),
+					running: false,
+				}
 				setState((previous) => ({ ...previous, saving: true }))
 			},
 			onFinish: () => {

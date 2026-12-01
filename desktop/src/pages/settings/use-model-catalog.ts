@@ -1,7 +1,15 @@
 import { useContext, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
-import { ANY_LANGUAGE, catalogLanguages, defaultCatalogLanguage, groupForLanguage, installedFilename, supportedModels, type CatalogModel } from '~/lib/model-catalog'
+import {
+	ANY_LANGUAGE,
+	catalogLanguages,
+	defaultCatalogLanguage,
+	groupForLanguage,
+	installedFilename,
+	supportedModels,
+	type CatalogModel,
+} from '~/lib/model-catalog'
 import { bundledCatalog, fetchCatalog } from '~/lib/model-catalog-source'
 import { cancelInstall, installCatalogModel, useInstallCompleted, useInstallState } from '~/lib/model-install'
 import { ErrorModalContext } from '~/providers/error-modal'
@@ -61,7 +69,19 @@ export function useModelCatalog(vm: SettingsViewModel) {
 		}
 	}
 
-	return { language, setLanguage, languages, view, installed, use: vm.selectModel, install, cancel: cancelInstall, active: installState.active, unverified: installState.unverified }
+	return {
+		language,
+		setLanguage,
+		languages,
+		view,
+		installed,
+		use: vm.selectModel,
+		install,
+		cancel: cancelInstall,
+		active: installState.active,
+		unverified: installState.unverified,
+		interrupted: installState.interrupted,
+	}
 }
 
 export type ModelCatalogViewModel = ReturnType<typeof useModelCatalog>

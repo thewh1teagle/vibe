@@ -53,7 +53,11 @@ export function SegmentMeter({ level, className, tone = 'light' }: { level: numb
 					key={index}
 					className={cn(
 						'w-[3px] rounded-[1px] transition-[height,background-color] duration-100 ease-out',
-						index < lit ? (index > 5 ? 'h-full bg-amber-400' : cn('h-full', tone === 'light' ? 'bg-emerald-400' : 'bg-success')) : cn('h-1', tone === 'light' ? 'bg-white/20' : 'bg-muted-foreground/25'),
+						index < lit
+							? index > 5
+								? 'h-full bg-amber-400'
+								: cn('h-full', tone === 'light' ? 'bg-emerald-400' : 'bg-success')
+							: cn('h-1', tone === 'light' ? 'bg-white/20' : 'bg-muted-foreground/25'),
 					)}
 				/>
 			))}

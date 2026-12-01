@@ -10,7 +10,9 @@ import {
 	type ModelDownload,
 	type ModelIntegrity,
 } from './config'
+import { m } from '~/paraglide/messages.js'
 import { lsFiles } from './fs'
+import { isDownloadInterrupted } from './server-errors'
 import { NamedPath } from './types'
 
 export const MODEL_EXTENSIONS = ['bin', 'gguf'] as const
@@ -82,16 +84,6 @@ export async function checkModelFiles(paths: string[]): Promise<ModelFileCheck[]
 	}
 }
 
-/** Delete leftover `*.part` files — partial downloads cannot be resumed, so they only take space. */
-export async function cleanupPartialDownloads(folder?: string): Promise<string[]> {
-	try {
-		return await invoke<string[]>('cleanup_partial_downloads', { folder: folder ?? (await getModelsFolder()) })
-	} catch (error) {
-		console.error('failed to clean up partial downloads:', error)
-		return []
-	}
-}
-
 /**
  * Support models that share the models folder — and, for the Silero VAD, even the GGML magic — but
  * are never transcription models. The gates that need them address them by exact path, so leaving
@@ -127,13 +119,28 @@ export async function isModelFileUsable(path: string) {
 interface DownloadModelOptions {
 	/** Overwrite exactly this file — used to replace a model that failed its integrity check. */
 	replacePath?: string
+	/** Other addresses of the same file. The backend moves to the next one and resumes, not restarts. */
+	mirrors?: string[]
 }
 
 export async function downloadModel(source: string | ModelDownload, options: DownloadModelOptions = {}) {
 	const { url, ...integrity }: ModelDownload = typeof source === 'string' ? { url: source } : source
 	const modelPath = options.replacePath ?? (await resolveDownloadPath(url))
-	const result = await invoke<DownloadModelResult>('download_model', { url, path: modelPath, integrity: toIntegrity(integrity) })
+	const result = await invoke<DownloadModelResult>('download_model', {
+		url,
+		path: modelPath,
+		integrity: toIntegrity(integrity),
+		...(options.mirrors?.length ? { mirrors: options.mirrors } : {}),
+	})
 	return result.status === 'completed' ? result.path : null
+}
+
+/** What to tell the user when a download failed: a lost connection is said plainly, the rest verbatim. */
+export function downloadErrorMessage(error: unknown): string {
+	if (isDownloadInterrupted(error)) return m.downloadConnectionLost()
+	if (typeof error === 'object' && error !== null && typeof (error as { message?: unknown }).message === 'string')
+		return (error as { message: string }).message
+	return String(error)
 }
 
 function toIntegrity(integrity: ModelIntegrity): ModelIntegrity | undefined {

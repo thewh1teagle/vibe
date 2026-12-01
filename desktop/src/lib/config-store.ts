@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { load, type Store } from '@tauri-apps/plugin-store'
 import { useCallback, useRef, useSyncExternalStore } from 'react'
@@ -17,7 +18,18 @@ import * as config from '~/lib/config'
  */
 const CONFIG_CHANGED_EVENT = 'config-changed'
 
+/**
+ * The Rust command that writes the whole file through a temp file and a rename, so a crash or a
+ * power cut mid-write can never leave a truncated `app_config.json` (which reads back as "every
+ * setting at its default"). The store plugin writes in place, so it only keeps the values in memory
+ * and tells the other windows; the bytes go through here.
+ */
+const SAVE_COMMAND = 'save_app_config'
+/** A slider being dragged costs one save, not fifty. */
+const SAVE_DEBOUNCE_MS = 300
+
 let store: Store | null = null
+let saveTimer: ReturnType<typeof setTimeout> | null = null
 const cache = new Map<string, unknown>()
 const listeners = new Map<string, Set<() => void>>()
 
@@ -28,10 +40,12 @@ function notify(key: string) {
 /** Must finish before the first render, or every setting would flash its default. */
 export async function loadConfigStore() {
 	try {
-		// autoSave batches the disk writes: a slider being dragged costs one save, not fifty.
-		store = await load(config.storeFilename, { autoSave: 300, defaults: {} })
-		for (const [key, value] of await store.entries()) cache.set(key, value)
-		await store.onChange((key, value) => {
+		// No autoSave: the plugin would write the file in place. Saves are debounced below instead.
+		const loaded = await load(config.storeFilename, { autoSave: false, defaults: {} })
+		for (const [key, value] of await loaded.entries()) cache.set(key, value)
+		// Only now: a store that failed to load must never be saved over the user's file.
+		store = loaded
+		await loaded.onChange((key, value) => {
 			if (value === undefined) cache.delete(key)
 			else cache.set(key, value)
 			notify(key)
@@ -40,6 +54,25 @@ export async function loadConfigStore() {
 	} catch (error) {
 		// A broken or unreadable file must not stop the app: every setting falls back to its default.
 		console.error('failed to load the config store:', error)
+	}
+}
+
+function scheduleSave() {
+	if (!store) return
+	if (saveTimer !== null) clearTimeout(saveTimer)
+	saveTimer = setTimeout(() => void saveNow(), SAVE_DEBOUNCE_MS)
+}
+
+/** Write every setting to disk now, atomically. Falls back to the plugin's own save if that fails. */
+async function saveNow() {
+	if (saveTimer !== null) clearTimeout(saveTimer)
+	saveTimer = null
+	if (!store) return
+	try {
+		await invoke(SAVE_COMMAND, { contents: JSON.stringify(Object.fromEntries(cache), null, 2) })
+	} catch (error) {
+		console.error('atomic config save failed, falling back to the store plugin:', error)
+		await store.save().catch((fallbackError) => console.error('failed to save the config store:', fallbackError))
 	}
 }
 
@@ -66,6 +99,7 @@ export function writeConfig<T>(key: string, value: T) {
 	notify(key)
 	// Fire and forget, like the old localStorage write: the screen must not wait on the disk.
 	void store?.set(key, value)
+	scheduleSave()
 }
 
 /** Like `writeConfig`, but resolves once the value is saved, for when Rust reads it right after. */
@@ -73,7 +107,7 @@ export async function writeConfigNow<T>(key: string, value: T) {
 	cache.set(key, value)
 	notify(key)
 	await store?.set(key, value)
-	await store?.save()
+	await saveNow()
 }
 
 /** Remove a setting from both the live cache and the persisted config file. */
@@ -81,6 +115,7 @@ export function deleteConfig(key: string) {
 	cache.delete(key)
 	notify(key)
 	void store?.delete(key)
+	scheduleSave()
 }
 
 function subscribe(key: string, listener: () => void) {

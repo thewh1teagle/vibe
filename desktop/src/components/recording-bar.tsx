@@ -14,7 +14,12 @@ function Meters() {
 				const note = sourceNote(source.role, source)
 				const label = note ? `${sourceLabel(source.role)}: ${sourceNoteLabel(note)}` : sourceLabel(source.role)
 				return (
-					<span key={source.role} title={label} className={isWarning(note) ? 'flex items-center gap-1 text-amber-600 dark:text-amber-400' : 'flex items-center gap-1 text-muted-foreground'}>
+					<span
+						key={source.role}
+						title={label}
+						className={
+							isWarning(note) ? 'flex items-center gap-1 text-amber-600 dark:text-amber-400' : 'flex items-center gap-1 text-muted-foreground'
+						}>
 						<SourceIcon role={source.role} className="h-3.5 w-3.5" />
 						<SegmentMeter tone="theme" level={isWarning(note) ? 0 : (levels[source.role] ?? 0)} />
 						<span className="sr-only">{label}</span>
