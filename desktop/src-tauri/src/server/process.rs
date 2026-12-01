@@ -395,7 +395,7 @@ fn kill_and_describe(child: &mut Child, stderr_buf: &Arc<Mutex<StderrTail>>, exi
         }
     };
     let stderr = wait_for_stderr_blocking(stderr_buf);
-    let exit = status.map(|status| format!("server {}", describe_exit(status)));
+    let exit = status.map(describe_exit);
     let hint = status.and_then(|status| exit_hint(status, DeathPhase::Loading));
     death_detail(exit.as_deref(), hint, &stderr)
 }
@@ -476,7 +476,7 @@ mod confine_tests {
         let finished = Arc::new(Mutex::new(StderrTail::default()));
         finished.lock().unwrap().finish(None);
         let detail = kill_and_describe(&mut child, &finished, Duration::from_secs(5));
-        assert_eq!(detail, " (server exited with code 7)");
+        assert_eq!(detail, " (exited with code 7)");
 
         // With no grace (the timeout path) a running child is killed and has no status to report.
         let mut running = Command::new("/bin/sh").args(["-c", "sleep 30"]).spawn().unwrap();

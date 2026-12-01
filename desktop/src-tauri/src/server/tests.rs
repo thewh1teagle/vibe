@@ -145,3 +145,28 @@ fn a_failed_load_keeps_the_servers_error_code() {
     let died = super::LoadError::died("vibe-server process died during model loading (exited with code 1)".into());
     assert!(died.died);
 }
+
+#[test]
+fn only_a_server_from_before_local_paths_gets_an_upload() {
+    let error = |code: &str, message: &str| super::ServerApiError {
+        code: code.to_string(),
+        message: message.to_string(),
+    };
+    // What vibe-server 0.6.17 answers a request without a `file` part.
+    assert!(super::predates_local_paths(&error(
+        "invalid_request",
+        "missing or invalid 'file' field"
+    )));
+    assert!(!super::predates_local_paths(&error(
+        "invalid_request",
+        "path is not an existing regular file"
+    )));
+    assert!(!super::predates_local_paths(&error(
+        "invalid_audio",
+        "missing or invalid 'file' field"
+    )));
+    assert!(!super::predates_local_paths(&error(
+        "busy",
+        "another transcription is running"
+    )));
+}

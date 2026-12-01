@@ -273,6 +273,14 @@ fn local_path_field(path: &Path) -> Option<String> {
     absolute.to_str().map(str::to_string)
 }
 
+/// What a server from before the `path` field answers a request that carries one: it looks for
+/// the `file` part, finds none, and says so. Such a server sits behind a newer app when the
+/// engine comes from somewhere else than the app's own bundle (a distribution's package, a
+/// `vibe-server` on `PATH`), and uploading is what it understands.
+fn predates_local_paths(error: &ServerApiError) -> bool {
+    error.code == "invalid_request" && error.message.contains("'file' field")
+}
+
 /// True for failures that happened before the server could act on the request —
 /// a dead pooled socket or a refused connect. Anything that got a response, or
 /// failed while streaming the body, is left alone.
@@ -322,11 +330,11 @@ impl ServerProcess {
     /// The audio goes as a `path` field, which the server reads in place (it runs on this machine
     /// and was started with `VIBE_SERVER_ALLOW_LOCAL_PATH`). Uploading it meant copying every
     /// byte through a loopback socket into a temp file before the first word.
-    async fn transcribe_form(options: &crate::cmd::TranscribeOptions) -> Result<multipart::Form> {
-        let form = match local_path_field(Path::new(&options.path)) {
+    async fn transcribe_form(options: &crate::cmd::TranscribeOptions, upload: bool) -> Result<multipart::Form> {
+        let form = match local_path_field(Path::new(&options.path)).filter(|_| !upload) {
             Some(path) => multipart::Form::new().text("path", path),
             None => {
-                tracing::warn!("audio path cannot be sent as text; uploading the file instead");
+                tracing::warn!("uploading the audio to the server instead of sending its path");
                 multipart::Form::new().part("file", Self::upload_part(&options.path).await?)
             }
         };
@@ -386,21 +394,14 @@ impl ServerProcess {
         Ok(form)
     }
 
-    async fn upload_part(path: &str) -> Result<multipart::Part> {
-        let file = tokio::fs::File::open(path).await.context("failed to open audio file")?;
-        let file_len = file.metadata().await.context("failed to read file metadata")?.len();
-        let file_name = Path::new(path).file_name().unwrap_or_default().to_string_lossy().to_string();
-        let body = reqwest::Body::wrap_stream(ReaderStream::new(file));
-        Ok(multipart::Part::stream_with_length(body, file_len)
-            .file_name(file_name)
-            .mime_str("application/octet-stream")?)
-    }
-
-    pub async fn transcribe_stream(
+    /// Send the request and return the response once the server has accepted it. A refusal is a
+    /// [`ServerApiError`] when the server said why.
+    async fn send_transcription(
         client: &reqwest::Client,
         base_url: &str,
         options: &crate::cmd::TranscribeOptions,
-    ) -> Result<impl futures_util::Stream<Item = Result<ServerEvent>>> {
+        upload: bool,
+    ) -> Result<reqwest::Response> {
         let url = format!("{}/v1/audio/transcriptions", base_url);
 
         // A pooled connection the server has already closed fails before the
@@ -408,7 +409,7 @@ impl ServerProcess {
         // Transcription is a read, so replaying it is safe.
         let mut response = None;
         for attempt in 0..2 {
-            let form = Self::transcribe_form(options).await?;
+            let form = Self::transcribe_form(options, upload).await?;
             match client.post(&url).multipart(form).send().await {
                 Ok(ok) => {
                     response = Some(ok);
@@ -433,6 +434,31 @@ impl ServerProcess {
             }
             bail!("vibe-server transcribe failed: {}", body);
         }
+        Ok(response)
+    }
+
+    async fn upload_part(path: &str) -> Result<multipart::Part> {
+        let file = tokio::fs::File::open(path).await.context("failed to open audio file")?;
+        let file_len = file.metadata().await.context("failed to read file metadata")?.len();
+        let file_name = Path::new(path).file_name().unwrap_or_default().to_string_lossy().to_string();
+        let body = reqwest::Body::wrap_stream(ReaderStream::new(file));
+        Ok(multipart::Part::stream_with_length(body, file_len)
+            .file_name(file_name)
+            .mime_str("application/octet-stream")?)
+    }
+
+    pub async fn transcribe_stream(
+        client: &reqwest::Client,
+        base_url: &str,
+        options: &crate::cmd::TranscribeOptions,
+    ) -> Result<impl futures_util::Stream<Item = Result<ServerEvent>>> {
+        let response = match Self::send_transcription(client, base_url, options, false).await {
+            Err(error) if error.downcast_ref::<ServerApiError>().is_some_and(predates_local_paths) => {
+                tracing::warn!("the server does not take a local path; sending the file itself");
+                Self::send_transcription(client, base_url, options, true).await?
+            }
+            other => other?,
+        };
 
         let byte_stream = response.bytes_stream().map(|result| result.map_err(std::io::Error::other));
         Ok(decode_event_reader(StreamReader::new(byte_stream)))
