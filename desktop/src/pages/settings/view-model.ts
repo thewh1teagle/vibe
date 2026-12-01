@@ -17,7 +17,7 @@ import { useToastProvider } from '~/providers/toast'
 import { testConnection } from '~/lib/ai'
 import { UnlistenFn, listen } from '@tauri-apps/api/event'
 import { useNavigate } from 'react-router-dom'
-import { load } from '@tauri-apps/plugin-store'
+import { writeConfigNow } from '~/lib/config-store'
 import { useStoreValue } from '~/lib/use-store-value'
 import { collectLogs, getPrettyVersion, getVersionNumber } from '~/lib/logs'
 import { isModelFileUsable, listInstalledModels, type InstalledModel, type ModelMetadata } from '~/lib/model'
@@ -270,9 +270,7 @@ export function viewModel() {
 	async function changeModelsFolder() {
 		const path = await open({ directory: true, multiple: false })
 		if (path) {
-			const store = await load(config.storeFilename)
-			await store.set('models_folder', path)
-			await store.save()
+			await writeConfigNow('models_folder', path)
 			await loadModels()
 			await getDefaultModel()
 		}

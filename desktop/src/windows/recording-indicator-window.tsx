@@ -1,9 +1,6 @@
 import { Square, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { SegmentMeter, SourceIcon, isWarning, sourceNote, sourceNoteLabel, type SourceNote } from '~/components/recording-meter'
-import { CONFIG_KEYS } from '~/lib/config-keys'
-import { readConfig } from '~/lib/config-store'
-import { supportedLanguages } from '~/lib/i18n'
 import { formatElapsed, sourceLabel } from '~/lib/recording-messages'
 import {
 	clampLevel,
@@ -17,7 +14,7 @@ import {
 } from '~/lib/recorder'
 import { cn } from '~/lib/style'
 import { m } from '~/paraglide/messages.js'
-import { getLocale, getTextDirection, setLocale } from '~/paraglide/runtime.js'
+import { getLocale, getTextDirection } from '~/paraglide/runtime.js'
 
 type Problem = 'no_signal' | 'failed'
 
@@ -38,12 +35,26 @@ export function problemOf(warning: Pick<RecordWarningEvent, 'role' | 'kind'>): {
 	return null
 }
 
+/**
+ * One source: its icon, then a meter, or a word when it is certainly not being recorded. Only a
+ * failure gets a word; system audio with nothing playing is normal and shows a dimmed meter, and a
+ * source that was not selected a dimmed icon. The word is the first thing to give way when the
+ * window is narrow: it truncates, the icon never does.
+ */
 function Source({ role, note, level }: { role: SourceRole; note: SourceNote; level: number }) {
 	const label = note ? `${sourceLabel(role)}: ${sourceNoteLabel(note)}` : sourceLabel(role)
+	const warning = isWarning(note)
 	return (
-		<span title={label} className={cn('flex shrink-0 items-center gap-1.5', isWarning(note) ? 'text-amber-400' : note ? 'text-zinc-500' : 'text-zinc-200')}>
-			<SourceIcon role={role} className="h-4 w-4" />
-			{note ? <small className="text-[11px] font-medium whitespace-nowrap">{sourceNoteLabel(note)}</small> : <SegmentMeter level={level} />}
+		<span
+			title={label}
+			data-source={role}
+			className={cn('flex min-w-0 items-center gap-1.5', warning ? 'text-amber-400' : note === 'not_selected' ? 'text-zinc-600' : 'text-zinc-200')}>
+			<SourceIcon role={role} className="h-4 w-4 shrink-0" />
+			{warning ? (
+				<small className="min-w-0 truncate text-[11px] font-medium">{sourceNoteLabel(note)}</small>
+			) : (
+				note !== 'not_selected' && <SegmentMeter level={level} className={cn('shrink-0', note === 'waiting' && 'opacity-45')} />
+			)}
 			<span className="sr-only">{label}</span>
 		</span>
 	)
@@ -55,11 +66,10 @@ function Source({ role, note, level }: { role: SourceRole; note: SourceNote; lev
  * reports. It never takes focus, so nothing here is focused on mount.
  */
 export default function RecordingIndicatorWindow() {
-	const configuredLocale = readConfig(CONFIG_KEYS.displayLanguage, 'en-US')
-	if (supportedLanguages[configuredLocale] && configuredLocale !== getLocale()) {
-		setLocale(configuredLocale as never, { reload: false })
-	}
-	const direction = getTextDirection(configuredLocale)
+	// This window cannot read the settings store, and must never write the locale: it lives in
+	// `localStorage`, which every window shares, so a wrong guess here would change the whole app's
+	// language. The main window keeps it current; like the dictation indicator, this one only reads it.
+	const direction = getTextDirection(getLocale())
 
 	const [state, setState] = useState<IndicatorState>(EMPTY)
 	const [seconds, setSeconds] = useState(0)
@@ -142,24 +152,29 @@ export default function RecordingIndicatorWindow() {
 
 	return (
 		<div className="flex h-screen w-screen items-center justify-center p-2">
-			{/* The row is left-to-right in every locale: meters and a clock are not text. */}
+			{/*
+			 * Fits any window width: the pill fills the window and hides what overflows, the clock, Stop
+			 * and X never shrink and come last, and the sources in front of them give way instead.
+			 * The order follows the language (Stop and X at the end side); meters and the clock stay LTR.
+			 */}
 			<div
-				dir="ltr"
 				role="status"
 				aria-label={m.recordingInProgress()}
 				className={cn(
-					'flex h-12 max-w-full items-center gap-2.5 rounded-full border bg-zinc-950 ps-3.5 pe-2 text-sm font-medium text-zinc-50 shadow-[0_12px_35px_rgba(0,0,0,0.32),0_2px_8px_rgba(0,0,0,0.22)]',
+					'flex h-12 w-full min-w-0 items-center gap-2.5 overflow-hidden rounded-full border bg-zinc-950 ps-3.5 pe-2 text-sm font-medium text-zinc-50 shadow-[0_12px_35px_rgba(0,0,0,0.32),0_2px_8px_rgba(0,0,0,0.22)]',
 					warning ? 'border-amber-400/80 ring-2 ring-amber-400/45' : 'border-white/10',
 				)}>
 				<span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full bg-red-500 shadow-[0_0_0_4px_rgba(239,68,68,0.18)] motion-safe:animate-pulse" />
-				{notes.map((entry, index) => (
-					<span key={entry.role} className="flex items-center gap-2.5">
-						{index > 0 && <span aria-hidden className="h-5 w-px bg-white/12" />}
-						<Source role={entry.role} note={entry.note} level={state.saving ? 0 : entry.level} />
-					</span>
-				))}
-				<span aria-hidden className="h-5 w-px bg-white/12" />
-				<span role="timer" className="font-mono text-[13px] tabular-nums">
+				<span data-part="sources" className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden">
+					{notes.map((entry, index) => (
+						<span key={entry.role} className="flex min-w-0 items-center gap-2.5">
+							{index > 0 && <span aria-hidden className="h-5 w-px shrink-0 bg-white/12" />}
+							<Source role={entry.role} note={entry.note} level={state.saving ? 0 : entry.level} />
+						</span>
+					))}
+				</span>
+				<span aria-hidden className="h-5 w-px shrink-0 bg-white/12" />
+				<span role="timer" dir="ltr" className="shrink-0 font-mono text-[13px] tabular-nums">
 					{formatElapsed(seconds)}
 				</span>
 				<button
