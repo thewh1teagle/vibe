@@ -216,7 +216,7 @@ impl Weights {
             if buffer.is_null() {
                 sys::ggml_free(ctx);
                 sys::ggml_backend_free(backend);
-                return Err(Error::Ggml("device weight buffer"));
+                return Err(Error::Backend("device weight buffer"));
             }
             for (&source, &copy) in sources.iter().zip(&copies) {
                 sys::ggml_backend_tensor_set(copy, (*source).data, 0, sys::ggml_nbytes(source));

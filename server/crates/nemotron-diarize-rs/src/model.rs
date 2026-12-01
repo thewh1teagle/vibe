@@ -93,7 +93,7 @@ struct DeviceWeights {
 }
 
 impl Model {
-    pub fn load(path: &Path) -> Result<Self> {
+    pub fn load(path: &Path, use_gpu: bool) -> Result<Self> {
         let _span = tracing::info_span!("load", path = %path.display()).entered();
         let started = Instant::now();
         let c_path = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| Error::InvalidPath)?;
@@ -143,7 +143,7 @@ impl Model {
                     ),
                 });
             }
-            model.device = DeviceWeights::upload(&model_tensors(gguf, host))?;
+            model.device = DeviceWeights::upload(&model_tensors(gguf, host), use_gpu)?;
             model.weights = model.resolve_weights()?;
         }
 
@@ -275,7 +275,11 @@ impl Drop for Model {
 
 impl DeviceWeights {
     /// Copies every host tensor to a GPU backend. `None` runs on the CPU against the mapped host data.
-    unsafe fn upload(source: &[Tensor]) -> Result<Option<Self>> {
+    unsafe fn upload(source: &[Tensor], use_gpu: bool) -> Result<Option<Self>> {
+        if !use_gpu {
+            tracing::info!("GPU not requested, keeping weights on the CPU");
+            return Ok(None);
+        }
         if std::env::var_os("NEMOTRON_DIARIZE_CPU").is_some() {
             tracing::info!("NEMOTRON_DIARIZE_CPU set, keeping weights on the CPU");
             return Ok(None);
@@ -304,7 +308,7 @@ impl DeviceWeights {
         if buffer.is_null() {
             sys::ggml_free(ctx);
             sys::ggml_backend_free(backend);
-            return Err(Error::Ggml("device weight buffer"));
+            return Err(Error::Backend("device weight buffer"));
         }
         for &src in source {
             let dst = sys::ggml_get_tensor(ctx, sys::ggml_get_name(src));

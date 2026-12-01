@@ -202,6 +202,11 @@ impl Model {
         })
     }
 
+    /// Whether the encoder runs on a GPU backend.
+    pub fn on_gpu(&self) -> bool {
+        self.encoder.lock().is_ok_and(|encoder| encoder.on_gpu())
+    }
+
     pub fn info(&self) -> &ModelInfo {
         &self.info
     }
@@ -284,7 +289,7 @@ impl Model {
     ) -> Result<LongFormTranscription> {
         self.validate_language(language)?;
         let all_started = Instant::now();
-        let ranges = vad.segments(samples).map_err(|error| Error::Vad(error.to_string()))?;
+        let ranges = vad.segments(samples)?;
         eprintln!(
             "[zipformer][vad] elapsed_ms={} audio_s={:.3} chunks={}",
             all_started.elapsed().as_millis(),
