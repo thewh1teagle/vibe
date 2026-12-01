@@ -78,19 +78,6 @@ pub(crate) fn sanitize_filename_stem(input: &str) -> String {
         .to_string()
 }
 
-pub(crate) fn available_path(parent: &Path, stem: &str, extension: &str) -> PathBuf {
-    let extension = extension.trim_start_matches('.');
-    let mut path = parent.join(format!("{stem}.{extension}"));
-    let mut counter = 1;
-
-    while path.exists() {
-        path = parent.join(format!("{stem} ({counter}).{extension}"));
-        counter += 1;
-    }
-
-    path
-}
-
 #[tauri::command]
 pub fn get_save_path(src_path: PathBuf, target_ext: &str) -> CommandResult<Value> {
     let stem = src_path.file_stem().and_then(|s| s.to_str()).unwrap_or_default();

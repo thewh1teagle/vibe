@@ -5,7 +5,7 @@ import * as config from '~/lib/config'
 import { DEFAULT_AUTO_EXPORT, type AutoExportSettings } from '~/lib/auto-export'
 import { CONFIG_KEYS } from '~/lib/config-keys'
 import { KEEP_AWAKE, startKeepAwake, stopKeepAwake } from '~/lib/keep-awake'
-import { usePersisted } from '~/lib/config-store'
+import { usePersisted, writeConfigNow } from '~/lib/config-store'
 import { TextFormat } from '~/components/format-select'
 import { ModifyState } from '~/lib/types'
 import { supportedLanguages } from '~/lib/i18n'
@@ -319,9 +319,7 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	}, [])
 	const setAnalyticsEnabled = async (value: boolean) => {
 		setAnalyticsEnabledLocal(value)
-		const store = await load(config.storeFilename)
-		await store.set('analytics_enabled', value)
-		await store.save()
+		await writeConfigNow(CONFIG_KEYS.analyticsEnabled, value)
 	}
 
 	useEffect(() => {

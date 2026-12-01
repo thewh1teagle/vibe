@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 
 import { act, renderHook, waitFor } from '@testing-library/react'
+import { createElement, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
+import { toast } from 'sonner'
+import { reportEngineMissing } from '~/lib/engine'
+import { ErrorModalContext } from '~/providers/error-modal'
 import { reconcileProjectName, useTranscribeQueue } from './use-transcribe-queue'
 
 const tauri = vi.hoisted(() => ({
@@ -9,14 +13,22 @@ const tauri = vi.hoisted(() => ({
 	emitted: [] as [string, unknown][],
 	transcribeCalls: [] as Record<string, unknown>[],
 	finishTranscribe: null as ((value: unknown) => void) | null,
+	failTranscribe: null as ((error: unknown) => void) | null,
+	loadModelError: null as unknown,
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({
 	invoke: vi.fn(async (command: string, args: Record<string, unknown>) => {
-		if (command === 'load_model') return 'ok'
+		if (command === 'load_model') {
+			if (tauri.loadModelError) throw tauri.loadModelError
+			return 'ok'
+		}
 		if (command === 'transcribe') {
 			tauri.transcribeCalls.push(args)
-			return new Promise((resolve) => (tauri.finishTranscribe = resolve))
+			return new Promise((resolve, reject) => {
+				tauri.finishTranscribe = resolve
+				tauri.failTranscribe = reject
+			})
 		}
 		return null
 	}),
@@ -41,7 +53,8 @@ vi.mock('~/lib/analytics', () => ({
 }))
 vi.mock('~/lib/keep-awake', () => ({ KEEP_AWAKE: { queue: 'queue' }, startKeepAwake: vi.fn(), stopKeepAwake: vi.fn() }))
 vi.mock('~/lib/notify', () => ({ notify: vi.fn() }))
-vi.mock('~/lib/gpu-memory', () => ({ gpuOutOfMemoryBefore: () => false, rememberGpuOutOfMemory: vi.fn() }))
+vi.mock('~/lib/engine', () => ({ reportEngineMissing: vi.fn() }))
+vi.mock('~/lib/gpu-memory', () => ({ runsOnCpuHere: () => false, rememberGpuOutOfMemory: vi.fn() }))
 vi.mock('~/providers/model-gates', () => ({ useModelGates: () => ({ ensureDiarizeModel: vi.fn(async () => true) }) }))
 vi.mock('~/providers/preference', () => {
 	const preference = {
@@ -140,5 +153,150 @@ describe('project name reconciliation', () => {
 			recordPath: '/projects/Final title/transcript.vibe.json',
 			mediaPath: '/projects/Final title/audio.wav',
 		})
+	})
+})
+
+describe('errors that stop the run', () => {
+	const setErrorModal = vi.fn()
+	const wrapper = ({ children }: { children: ReactNode }) =>
+		createElement(ErrorModalContext.Provider, { value: { state: { open: false }, setState: setErrorModal } }, children)
+	const files = ['a', 'b', 'c'].map((name) => ({ name: `${name}.wav`, path: `/media/${name}.wav` }))
+	const paths = () => tauri.transcribeCalls.map((call) => (call.options as { path: string }).path)
+
+	async function startThree() {
+		tauri.listeners.clear()
+		tauri.emitted.length = 0
+		tauri.transcribeCalls.length = 0
+		tauri.loadModelError = null
+		setErrorModal.mockClear()
+		vi.mocked(toast.error).mockClear()
+		vi.mocked(reportEngineMissing).mockClear()
+		const { result } = renderHook(() => useTranscribeQueue(), { wrapper })
+		await waitFor(() => expect(tauri.listeners.has('transcribe_restart')).toBe(true))
+		act(() => result.current.enqueue(files))
+		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(1))
+		await act(async () => tauri.finishTranscribe?.({ segments: [segment('one')] }))
+		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(2))
+		return result
+	}
+
+	it('stops on a full disk with the rest still pending, then continues from the failed file', async () => {
+		const result = await startThree()
+		await act(async () => tauri.failTranscribe?.({ code: 'disk_full', message: 'No space left on device (os error 28)' }))
+		await waitFor(() => expect(result.current.running).toBe(false))
+
+		expect(result.current.jobs.map((job) => job.status)).toEqual(['done', 'error', 'queued'])
+		expect(result.current.jobs[1].error).toBe('Not enough disk space')
+		expect(result.current.pause).toEqual({ reason: 'disk_full', jobId: result.current.jobs[1].id })
+		// One banner for the run: no bug-report modal, no toast per file, and the third file never started.
+		expect(setErrorModal).not.toHaveBeenCalled()
+		expect(toast.error).not.toHaveBeenCalled()
+		expect(tauri.transcribeCalls).toHaveLength(2)
+		expect(result.current.batchSummary).toBeNull()
+
+		// A file added while paused waits with the others instead of restarting the run.
+		act(() => result.current.enqueue([{ name: 'd.wav', path: '/media/d.wav' }]))
+		expect(tauri.transcribeCalls).toHaveLength(2)
+
+		act(() => result.current.resume())
+		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(3))
+		expect(result.current.pause).toBeNull()
+		expect(paths()).toEqual(['/media/a.wav', '/media/b.wav', '/media/b.wav'])
+		await act(async () => tauri.finishTranscribe?.({ segments: [segment('two')] }))
+		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(4))
+		expect(paths()[3]).toBe('/media/c.wav')
+		expect(result.current.jobs.map((job) => job.status)).toEqual(['done', 'done', 'running', 'queued'])
+	})
+
+	it('stops with one message when the engine is still busy, not one failure per file', async () => {
+		const result = await startThree()
+		await act(async () => tauri.failTranscribe?.({ code: 'busy', message: 'server is busy' }))
+		await waitFor(() => expect(result.current.running).toBe(false))
+		expect(result.current.jobs.map((job) => job.status)).toEqual(['done', 'error', 'queued'])
+		expect(result.current.pause?.reason).toBe('busy')
+		expect(setErrorModal).not.toHaveBeenCalled()
+	})
+
+	it('forgets the pause when the user cancels everything', async () => {
+		const result = await startThree()
+		await act(async () => tauri.failTranscribe?.({ code: 'disk_full', message: '' }))
+		await waitFor(() => expect(result.current.pause).not.toBeNull())
+		act(() => result.current.cancelAll())
+		expect(result.current.pause).toBeNull()
+		expect(result.current.jobs.map((job) => job.status)).toEqual(['done', 'error', 'cancelled'])
+		// Nothing was running, so nothing is "being cancelled", and the next run starts clean.
+		await waitFor(() => expect(result.current.running).toBe(false))
+		expect(result.current.isAborting).toBe(false)
+		act(() => result.current.enqueue([{ name: 'd.wav', path: '/media/d.wav' }]))
+		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(3))
+		await act(async () => tauri.finishTranscribe?.({ segments: [segment('four')] }))
+		await waitFor(() => expect(result.current.jobs[result.current.jobs.length - 1]?.status).toBe('done'))
+		expect(result.current.isAborting).toBe(false)
+	})
+
+	it('keeps the waiting files when a project or a finished recording opens while paused', async () => {
+		const result = await startThree()
+		await act(async () => tauri.failTranscribe?.({ code: 'disk_full', message: '' }))
+		await waitFor(() => expect(result.current.pause).not.toBeNull())
+		const record = { version: 1, name: 'Record-standup', sourcePath: '/projects/r/audio.wav', createdAt: '', segments: [] }
+		let opened: string | null = null
+		act(() => {
+			opened = result.current.hydrate(record, '/projects/r/transcript.vibe.json', '/projects/r/audio.wav', 'record')
+		})
+		expect(opened).not.toBeNull()
+		expect(result.current.jobs.map((job) => job.status)).toEqual(['done', 'error', 'queued', 'done'])
+		act(() => {
+			result.current.hydrate({ ...record, name: 'Older' }, '/projects/o/transcript.vibe.json')
+		})
+		expect(result.current.jobs.map((job) => job.status)).toEqual(['done', 'error', 'queued', 'done', 'done'])
+		// Continue still has its files.
+		act(() => result.current.resume())
+		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(3))
+	})
+
+	it('says out of memory plainly and carries on, without the bug-report modal', async () => {
+		const result = await startThree()
+		await act(async () => tauri.failTranscribe?.({ code: 'out_of_memory', message: 'failed to allocate 3 GiB' }))
+		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(3))
+		expect(result.current.jobs[1]).toMatchObject({
+			status: 'error',
+			error: 'Not enough memory to load this model. Close other apps or pick a smaller model.',
+		})
+		expect(toast.error).toHaveBeenCalledTimes(1)
+		expect(setErrorModal).not.toHaveBeenCalled()
+		expect(result.current.pause).toBeNull()
+	})
+
+	it('shows the missing-engine dialog instead of the bug-report modal', async () => {
+		const result = await startThree()
+		await act(async () => tauri.failTranscribe?.({ code: 'server_binary_missing', message: 'vibe-server was not found' }))
+		await waitFor(() => expect(result.current.running).toBe(false))
+		expect(reportEngineMissing).toHaveBeenCalledTimes(1)
+		expect(setErrorModal).not.toHaveBeenCalled()
+		expect(result.current.jobs.map((job) => job.status)).toEqual(['done', 'error', 'error'])
+	})
+
+	it('still reports an unexpected failure', async () => {
+		const result = await startThree()
+		await act(async () => tauri.failTranscribe?.({ code: 'internal_error', message: 'boom' }))
+		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(3))
+		expect(setErrorModal).toHaveBeenCalledWith({ log: 'boom', open: true })
+		expect(result.current.jobs[1].status).toBe('error')
+	})
+
+	it('treats a missing engine at model load the same way', async () => {
+		tauri.listeners.clear()
+		tauri.transcribeCalls.length = 0
+		setErrorModal.mockClear()
+		vi.mocked(reportEngineMissing).mockClear()
+		tauri.loadModelError = { code: 'server_binary_missing', message: 'vibe-server was not found' }
+		const { result } = renderHook(() => useTranscribeQueue(), { wrapper })
+		await waitFor(() => expect(tauri.listeners.has('transcribe_restart')).toBe(true))
+		act(() => result.current.enqueue(files))
+		await waitFor(() => expect(result.current.jobs.every((job) => job.status === 'error')).toBe(true))
+		expect(reportEngineMissing).toHaveBeenCalledTimes(1)
+		expect(setErrorModal).not.toHaveBeenCalled()
+		expect(tauri.transcribeCalls).toHaveLength(0)
+		tauri.loadModelError = null
 	})
 })

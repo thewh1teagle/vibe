@@ -27,7 +27,19 @@ Settings → General: "Download updates automatically" (on). Off: nothing downlo
 
 Development and e2e builds never check on a schedule.
 
-Telemetry: `update_applied`, `update_failed` (`stage`: `install` or `relaunch`).
+Telemetry, in the order an update goes through (`desktop/src-tauri/src/updater/telemetry.rs`):
+
+| Event | When | Props |
+|---|---|---|
+| `update_found` | A check finds a version, once per version | `from`, `to`, `channel` |
+| `update_check_failed` | A check fails, at most once a day | `error_message` |
+| `update_downloaded` | The package is on disk and verified | `to`, `automatic`, `seconds` |
+| `update_download_failed` | A download fails | `to`, `automatic`, `error_message` |
+| `update_prompt_shown` | The dot or the banner is on screen, once per version and kind | `kind` (`dot`, `banner`), `to`, `days_waiting` |
+| `update_snoozed` | "Later" on the banner | `to`, `days_waiting` |
+| `update_install_clicked` | The user asks for the install | `to`, `staged`, `source` |
+| `update_applied` | First launch on a different version | `from`, `to`, `via` (`marker`: installed by the app; `version_change`: any other way) |
+| `update_failed` | An install fails | `stage` (`install`, `relaunch`), `to`, `error_message` |
 
 In an e2e build, without a real update:
 

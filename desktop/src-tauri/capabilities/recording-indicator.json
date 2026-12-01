@@ -1,0 +1,8 @@
+{
+	"$schema": "../gen/schemas/desktop-schema.json",
+	"identifier": "recording-indicator",
+	"description": "Minimal permissions for the floating recording indicator",
+	"local": true,
+	"windows": ["recording-indicator"],
+	"permissions": ["core:event:default", "core:path:default", "os:allow-locale"]
+}

@@ -1,13 +1,15 @@
 import { ReactNode, createContext, useContext, useEffect, useRef, useState, useCallback } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { notify } from '~/lib/notify'
-import { emit, listen } from '@tauri-apps/api/event'
+import { listen } from '@tauri-apps/api/event'
 import { register, unregister, isRegistered } from '@tauri-apps/plugin-global-shortcut'
 import * as clipboard from '@tauri-apps/plugin-clipboard-manager'
 import { errorCode, trackTranscribeFailed, trackTranscribeStarted, trackTranscribeSucceeded } from '~/lib/analytics'
 import { AudioDevice, selectInputDevice } from '~/lib/audio'
 import { CONFIG_KEYS } from '~/lib/config-keys'
-import { gpuOutOfMemoryBefore } from '~/lib/gpu-memory'
+import { runsOnCpuHere } from '~/lib/gpu-memory'
+import { dictationSession } from '~/lib/dictation-session'
+import { discardRecording, parseRecordError, RECORD_EVENTS, recordingState, stopRecording, type RecordFinishEvent } from '~/lib/recorder'
 import { readConfig, usePersisted } from '~/lib/config-store'
 import { createClient, fillPrompt } from '~/lib/ai'
 import { withoutUnsupportedOptions } from '~/lib/model'
@@ -17,10 +19,6 @@ import { usePreferenceProvider } from '~/providers/preference'
 import { m } from '~/paraglide/messages.js'
 import { hideDictationIndicator, showDictationIndicator } from '~/lib/dictation-indicator'
 import * as config from '~/lib/config'
-
-// Module-level flag used by home viewModel to skip processing
-// when hotkey-triggered recording finishes
-export let hotkeyRecordingActive = false
 
 // Lives in lib/config so modules without a React dependency (the agent skill) can read the default.
 export const getDefaultHotkeyShortcut = config.getDefaultHotkeyShortcut
@@ -86,6 +84,8 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 	const isHotkeyRecordingRef = useRef(false)
 	const isStartingRef = useRef(false)
 	const isStoppingRef = useRef(false)
+	/** Push-to-talk released before the capture had started: stop as soon as it has. */
+	const stopRequestedRef = useRef(false)
 	const shortcutPressedRef = useRef(false)
 	const hotkeyOutputModeRef = useRef(hotkeyOutputMode)
 	const hotkeyNormalizeOutputRef = useRef(hotkeyNormalizeOutput)
@@ -122,10 +122,37 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 		hotkeyNormalizeOutputRef.current = hotkeyNormalizeOutput
 	}, [hotkeyNormalizeOutput])
 
-	const handleHotkeyDown = useCallback(async () => {
-		if (isHotkeyRecordingRef.current || isStartingRef.current || isStoppingRef.current) return
-		isStartingRef.current = true
+	/** Every dictation state back to "nothing is going on". */
+	const releaseDictation = useCallback(() => {
+		dictationSession.end()
+		isStartingRef.current = false
+		isStoppingRef.current = false
+		stopRequestedRef.current = false
+		isHotkeyRecordingRef.current = false
+		setIsHotkeyRecording(false)
+	}, [])
+
+	const stopDictation = useCallback(async () => {
+		// Only a capture this dictation started itself is ever stopped: `stop_recording` stops whatever
+		// is live, and a key-up after a failed start must not end somebody's recording.
+		if (!isHotkeyRecordingRef.current || isStoppingRef.current) return
+		isStoppingRef.current = true
 		try {
+			await stopRecording()
+		} catch (error) {
+			isStoppingRef.current = false
+			throw error
+		}
+	}, [])
+
+	const handleHotkeyDown = useCallback(async () => {
+		if (isHotkeyRecordingRef.current || isStartingRef.current || isStoppingRef.current || dictationSession.isActive()) return
+		isStartingRef.current = true
+		stopRequestedRef.current = false
+		let begun = false
+		try {
+			// The recorder is busy with a recording: leave it, and every flag, exactly as they are.
+			if ((await recordingState()).state !== 'idle') return
 			const devices = await invoke<AudioDevice[]>('get_audio_devices')
 			const input = selectInputDevice(devices, readConfig<string | null>(CONFIG_KEYS.inputDeviceId, null))
 			if (!input) {
@@ -133,43 +160,50 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 				return
 			}
 
-			isHotkeyRecordingRef.current = true
-			hotkeyRecordingActive = true
+			begun = true
+			dictationSession.begin()
 			setIsHotkeyRecording(true)
 
 			await invoke('start_record', {
 				devices: [input],
 				recordingName: null,
+				// A dictation is not a recording to keep: no indicator, never offered for recovery.
+				ephemeral: true,
 			})
+			// The recorder runs one session at a time and this start succeeded, so the live one is ours.
+			const started = await recordingState()
+			if (started.state === 'idle' || !started.sessionId) throw new Error('the dictation capture ended as soon as it started')
+			dictationSession.claim(started.sessionId)
+			isHotkeyRecordingRef.current = true
 			indicatorSessionRef.current += 1
 			showIndicator('recording')
 		} catch (error) {
 			console.error('Hotkey start_record error:', error)
-			isHotkeyRecordingRef.current = false
-			hotkeyRecordingActive = false
-			setIsHotkeyRecording(false)
+			if (begun) releaseDictation()
 		} finally {
 			isStartingRef.current = false
 		}
-	}, [showIndicator])
+		if (stopRequestedRef.current) {
+			stopRequestedRef.current = false
+			await stopDictation()
+		}
+	}, [releaseDictation, showIndicator, stopDictation])
 
 	const handleHotkeyUp = useCallback(async () => {
-		if (!isHotkeyRecordingRef.current || isStoppingRef.current) return
-		isStoppingRef.current = true
-		try {
-			await emit('stop_record')
-		} catch (error) {
-			isStoppingRef.current = false
-			throw error
+		if (isStartingRef.current) {
+			stopRequestedRef.current = true
+			return
 		}
-	}, [])
+		await stopDictation()
+	}, [stopDictation])
 
 	// Listen for record_finish and process when hotkey-triggered
 	useEffect(() => {
-		const unlisten = listen<{ path: string; name: string }>('record_finish', async (event) => {
-			if (!isHotkeyRecordingRef.current) return
-
-			const { path } = event.payload
+		const unlisten = listen<RecordFinishEvent>(RECORD_EVENTS.finish, async (event) => {
+			const { path, sessionId, recovered } = event.payload
+			// Only this dictation's own capture: a recording (or a recovered one) that finishes while
+			// dictation is active belongs to the recording controller, and must never be discarded here.
+			if (recovered || !sessionId || sessionId !== dictationSession.current()) return
 
 			showIndicator('transcribing')
 
@@ -185,7 +219,7 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 				await invoke('load_model', {
 					modelPath,
 					gpuDevice: preferenceRef.current.gpuDevice,
-					noGpu: preferenceRef.current.noGpu || gpuOutOfMemoryBefore(modelPath),
+					noGpu: preferenceRef.current.noGpu || runsOnCpuHere(modelPath),
 					unloadTimeoutMinutes: preferenceRef.current.unloadTimeoutMinutes,
 				})
 				const requiresVad = preferenceRef.current.modelMetadata?.capabilities.requires_vad ?? false
@@ -241,38 +275,32 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 				finishIndicator('error', { message })
 				await notify('Vibe', message)
 			} finally {
-				isStoppingRef.current = false
-				isHotkeyRecordingRef.current = false
-				hotkeyRecordingActive = false
-				setIsHotkeyRecording(false)
+				releaseDictation()
+				// Dictated audio is not a project: once the text is out, nothing of the session is kept,
+				// so it can never come back later as an "interrupted recording".
+				void discardRecording(sessionId).catch((error) => console.error('could not discard the dictation capture:', error))
 			}
 		})
 
 		return () => {
 			unlisten.then((fn) => fn())
 		}
-	}, [finishIndicator, showIndicator])
+	}, [finishIndicator, releaseDictation, showIndicator])
 
 	useEffect(() => {
-		const unlisten = listen<string | { message?: string }>('record_error', ({ payload }) => {
-			if (!isHotkeyRecordingRef.current) return
-			const message = typeof payload === 'string' ? payload : payload?.message || m.error()
+		const unlisten = listen<unknown>(RECORD_EVENTS.error, ({ payload }) => {
+			const failure = parseRecordError(payload)
+			// Another session's failure (a recording, a recovery) is not this dictation's.
+			if (!failure.sessionId || failure.sessionId !== dictationSession.current()) return
+			const message = failure.message || m.error()
 			finishIndicator('error', { message })
 			void notify('Vibe', message)
-			// Keep the module flag true for the rest of this event dispatch so SessionProvider knows
-			// this was dictation, then release every dictation state before the next task.
-			queueMicrotask(() => {
-				isStartingRef.current = false
-				isStoppingRef.current = false
-				isHotkeyRecordingRef.current = false
-				hotkeyRecordingActive = false
-				setIsHotkeyRecording(false)
-			})
+			releaseDictation()
 		})
 		return () => {
 			unlisten.then((dispose) => dispose())
 		}
-	}, [finishIndicator])
+	}, [finishIndicator, releaseDictation])
 
 	useEffect(
 		() => () => {
@@ -311,7 +339,7 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 						}
 						if (shortcutPressedRef.current) return
 						shortcutPressedRef.current = true
-						if (isHotkeyRecordingRef.current) handleHotkeyUp()
+						if (isHotkeyRecordingRef.current || isStartingRef.current) handleHotkeyUp()
 						else handleHotkeyDown()
 					} else if (event.state === 'Pressed') {
 						handleHotkeyDown()

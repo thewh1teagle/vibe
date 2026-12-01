@@ -15,6 +15,7 @@ import { PLAYER_TOGGLE_EVENT, PLAYER_TIME_EVENT, type PlayerTimeDetail } from '.
 import PreparingState, { isPreparing } from './preparing-state'
 import { ProjectNameEditor } from './project-name-editor'
 import QuietRow from './quiet-row'
+import RecoveredRecordingCard from './recovered-recording'
 import type { CaretIntent } from './segment-editor'
 import SummaryView from './summary-view'
 import TranscriptRow, { CENTISECONDS_PER_SECOND, type EditTarget } from './transcript-row'
@@ -38,7 +39,8 @@ export default function TranscriptView({
 }) {
 	const preference = usePreferenceProvider()
 	const interfaceDirection = getTextDirection(getLocale())
-	const { queue } = useSession()
+	const { queue, recoveredRecordings } = useSession()
+	const recovered = recoveredRecordings[job.id]
 	const scrollRef = useRef<HTMLDivElement>(null)
 	const listRef = useRef<HTMLDivElement>(null)
 	const running = job.status === 'running'
@@ -309,22 +311,30 @@ export default function TranscriptView({
 
 					{canTranscribeSaved && !query ? (
 						<div className="flex min-h-[46vh] items-center justify-center py-10">
-							<div
-								dir={interfaceDirection}
-								className="flex w-full max-w-md flex-col items-center rounded-2xl border border-border/60 bg-card/55 px-8 py-10 text-center shadow-xs">
-								<div className="mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
-									<AudioLines className="h-5 w-5" />
+							{recovered ? (
+								<RecoveredRecordingCard job={job} info={recovered} dir={interfaceDirection} />
+							) : (
+								<div
+									dir={interfaceDirection}
+									className="flex w-full max-w-md flex-col items-center rounded-2xl border border-border/60 bg-card/55 px-8 py-10 text-center shadow-xs">
+									<div className="mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
+										<AudioLines className="h-5 w-5" />
+									</div>
+									<h2 className="text-base font-semibold text-foreground">{m.recordingReady()}</h2>
+									<p className="mt-1.5 max-w-sm text-sm leading-6 text-muted-foreground">{m.recordingReadyInfo()}</p>
+									<div className="mt-5">
+										<QuietRow />
+									</div>
+									<Button
+										type="button"
+										className="mt-3 min-w-32"
+										disabled={!preference.modelPath}
+										onClick={() => queue.transcribeJob(job.id)}>
+										<AudioLines className="h-4 w-4" />
+										{m.transcribe()}
+									</Button>
 								</div>
-								<h2 className="text-base font-semibold text-foreground">{m.recordingReady()}</h2>
-								<p className="mt-1.5 max-w-sm text-sm leading-6 text-muted-foreground">{m.recordingReadyInfo()}</p>
-								<div className="mt-5">
-									<QuietRow />
-								</div>
-								<Button type="button" className="mt-3 min-w-32" disabled={!preference.modelPath} onClick={() => queue.transcribeJob(job.id)}>
-									<AudioLines className="h-4 w-4" />
-									{m.transcribe()}
-								</Button>
-							</div>
+							)}
 						</div>
 					) : visible.length === 0 && !query && isPreparing(job) ? (
 						<PreparingState job={job} />

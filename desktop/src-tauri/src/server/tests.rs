@@ -105,3 +105,68 @@ fn stderr_tail_reports_a_read_failure_instead_of_looking_empty() {
     assert!(tail.is_finished());
     assert!(tail.snapshot().contains("stream did not contain valid UTF-8"));
 }
+
+#[test]
+fn audio_is_sent_as_an_absolute_path() {
+    let absolute = std::env::temp_dir().join("meeting recording.m4a");
+    assert_eq!(
+        super::local_path_field(&absolute).as_deref(),
+        Some(absolute.to_str().unwrap())
+    );
+    // A relative path is resolved against the working directory rather than uploaded.
+    let relative = super::local_path_field(std::path::Path::new("clip.wav")).unwrap();
+    assert!(std::path::Path::new(&relative).is_absolute(), "{relative}");
+    assert!(relative.ends_with("clip.wav"));
+    // Nothing to make absolute: the upload is the fallback.
+    assert_eq!(super::local_path_field(std::path::Path::new("")), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_path_that_is_not_utf8_falls_back_to_an_upload() {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::path::Path::new("/tmp").join(std::ffi::OsStr::from_bytes(b"rec-\xff.wav"));
+    assert_eq!(super::local_path_field(&path), None);
+}
+
+#[test]
+fn a_failed_load_keeps_the_servers_error_code() {
+    let error = super::LoadError::from_response_body(r#"{"error":{"code":"gpu_error","message":"vulkan device lost"}}"#);
+    assert_eq!((error.code.as_str(), error.died), ("gpu_error", false));
+    assert_eq!(error.message, "vulkan device lost");
+
+    let coded = super::LoadError::from_response_body(r#"{"error":{"message":"no code"}}"#);
+    assert_eq!(coded.code, "internal_error");
+
+    let plain = super::LoadError::from_response_body("<html>502</html>");
+    assert_eq!(plain.code, "internal_error");
+    assert!(plain.message.contains("<html>502</html>"));
+
+    let died = super::LoadError::died("vibe-server process died during model loading (exited with code 1)".into());
+    assert!(died.died);
+}
+
+#[test]
+fn only_a_server_from_before_local_paths_gets_an_upload() {
+    let error = |code: &str, message: &str| super::ServerApiError {
+        code: code.to_string(),
+        message: message.to_string(),
+    };
+    // What vibe-server 0.6.17 answers a request without a `file` part.
+    assert!(super::predates_local_paths(&error(
+        "invalid_request",
+        "missing or invalid 'file' field"
+    )));
+    assert!(!super::predates_local_paths(&error(
+        "invalid_request",
+        "path is not an existing regular file"
+    )));
+    assert!(!super::predates_local_paths(&error(
+        "invalid_audio",
+        "missing or invalid 'file' field"
+    )));
+    assert!(!super::predates_local_paths(&error(
+        "busy",
+        "another transcription is running"
+    )));
+}

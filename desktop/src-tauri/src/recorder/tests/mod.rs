@@ -1,0 +1,12 @@
+//! Recorder tests that need no audio hardware: simulated sources on a fake clock, a crash at
+//! every write, random event sequences, and a real process killed mid-recording.
+
+mod crash;
+mod faults;
+mod kill;
+mod lifecycle;
+#[cfg(target_os = "linux")]
+mod linux_live;
+mod model;
+mod sim;
+mod support;

@@ -6,6 +6,7 @@ mod cli;
 mod cmd;
 mod config;
 mod config_watcher;
+mod crash;
 mod diagnostics;
 mod dictation_indicator;
 mod error;
@@ -14,6 +15,8 @@ mod handoff;
 mod keepawake;
 mod logging;
 mod meeting_prompt;
+mod recorder;
+mod recording_indicator;
 mod server;
 mod setup;
 mod startup_cleanup;
@@ -69,8 +72,11 @@ async fn main() -> Result<()> {
             app.emit("single-instance", argv).map_err(|e| eyre!("{:?}", e)).log_error();
         }))
         .setup(|app| {
-            setup::setup(app)?;
+            // Before `setup`: it reports what the updater finds at launch (`update_applied`,
+            // `update_failed`), and an event tracked before the client exists is dropped. `init`
+            // needs only the package version and a handle.
             analytics::init(app);
+            setup::setup(app)?;
             analytics::track_event(app, analytics::events::APP_STARTED);
 
             Ok(())
@@ -117,7 +123,8 @@ async fn main() -> Result<()> {
             cmd::keepawake_cmd::keepawake_start,
             cmd::keepawake_cmd::keepawake_stop,
             cmd::app::get_cargo_features,
-            cmd::config::write_config_atomically,
+            cmd::config_file::write_config_atomically,
+            cmd::config_file::save_app_config,
             cmd::config::get_config_path,
             cmd::skill::install_agent_skill,
             cmd::skill::get_agent_paths,
@@ -129,6 +136,7 @@ async fn main() -> Result<()> {
             cmd::download::check_model_files,
             cmd::download::cleanup_partial_downloads,
             cmd::server_cmd::load_model,
+            cmd::server_cmd::engine_status,
             cmd::server_cmd::get_gpu_devices,
             cmd::server_cmd::get_model_metadata,
             cmd::server_cmd::get_api_base_url,
@@ -137,6 +145,7 @@ async fn main() -> Result<()> {
             cmd::app::track_analytics_event,
             cmd::app::get_commit_hash,
             cmd::app::is_avx2_enabled,
+            cmd::app::is_rosetta,
             cmd::app::is_online,
             cmd::files::get_path_dst,
             cmd::app::get_logs,
@@ -146,6 +155,13 @@ async fn main() -> Result<()> {
             cmd::files::get_default_projects_path,
             cmd::audio::get_audio_devices,
             cmd::audio::start_record,
+            recorder::stop_recording,
+            recorder::recording_state,
+            recorder::complete_recording,
+            recorder::list_interrupted_recordings,
+            recorder::recover_recording,
+            recorder::discard_recording,
+            recording_indicator::hide_recording_indicator,
             cmd::app::get_models_folder,
             cmd::app::get_logs_folder,
             cmd::app::show_log_path,
@@ -200,30 +216,37 @@ async fn main() -> Result<()> {
                 tray::show_main_window(app);
             }
         }
-        tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
-            // Both events fire on a normal quit (and the tray's `app.exit(0)` bypasses the
-            // webview entirely), so report the clean exit exactly once, from whichever
-            // arrives first. Nothing here prevents the exit, so this is never a false signal.
-            if !EXIT_REPORTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                analytics::track_event_handle(app, analytics::events::APP_EXITED);
-                // Bounded: a slow or unreachable ingest host must not hold up quitting.
-                analytics::flush_events_bounded(std::time::Duration::from_secs(2));
-            }
-            // A base URL left in the config file would point an agent at a dead port.
-            cmd::config::set_api_base_url(app, None).log_error();
-            let mutex = app.state::<tokio::sync::Mutex<setup::ServerState>>();
-            if let Ok(mut guard) = mutex.try_lock() {
-                if let Some(ref mut process) = guard.process {
-                    process.kill();
-                }
-            };
-            // Drop the handoff router so the iroh endpoint closes cleanly.
-            let handoff = app.state::<tokio::sync::Mutex<Option<handoff::HandoffState>>>();
-            if let Ok(mut guard) = handoff.try_lock() {
-                guard.take();
-            };
-        }
+        tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => on_exit(app),
         _ => {}
     });
     Ok(())
+}
+
+/// The one place the app goes through on its way out, however the exit was asked for: the last
+/// window closing, the tray's Quit (`app.exit(0)`), the restart of an update. `ExitRequested` and
+/// `Exit` both fire on a quit, so everything that must happen once is behind `EXIT_REPORTED`.
+/// Nothing here prevents the exit.
+fn on_exit(app: &tauri::AppHandle) {
+    if !EXIT_REPORTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        // First, and once: a recording in progress is finalized on disk and left recoverable
+        // before anything below can take time or the process goes away.
+        recorder::flush_on_exit(app);
+
+        analytics::track_event_handle(app, analytics::events::APP_EXITED);
+        // Bounded: a slow or unreachable ingest host must not hold up quitting.
+        analytics::flush_events_bounded(std::time::Duration::from_secs(2));
+    }
+    // A base URL left in the config file would point an agent at a dead port.
+    cmd::config::set_api_base_url(app, None).log_error();
+    let mutex = app.state::<tokio::sync::Mutex<setup::ServerState>>();
+    if let Ok(mut guard) = mutex.try_lock() {
+        if let Some(ref mut process) = guard.process {
+            process.kill();
+        }
+    };
+    // Drop the handoff router so the iroh endpoint closes cleanly.
+    let handoff = app.state::<tokio::sync::Mutex<Option<handoff::HandoffState>>>();
+    if let Ok(mut guard) = handoff.try_lock() {
+        guard.take();
+    };
 }

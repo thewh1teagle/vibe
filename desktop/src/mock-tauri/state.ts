@@ -53,8 +53,18 @@ seedProject('podcast-episode', '20260818-174200', [
 
 // A long two-speaker recording cut the way engines cut them: blocks first, then a line per sentence.
 const interview: [number, number, number, string][] = [
-	[200, 1650, 0, 'Thanks for making the time today. I wanted to start with how the project began, because that explains most of what came later. Can you walk me through the first few months?'],
-	[1730, 3550, 1, 'Sure. We started in March with three people and no budget to speak of. The first version took about 3.5 weeks, and it was held together with tape. But people used it, which surprised all of us.'],
+	[
+		200,
+		1650,
+		0,
+		'Thanks for making the time today. I wanted to start with how the project began, because that explains most of what came later. Can you walk me through the first few months?',
+	],
+	[
+		1730,
+		3550,
+		1,
+		'Sure. We started in March with three people and no budget to speak of. The first version took about 3.5 weeks, and it was held together with tape. But people used it, which surprised all of us.',
+	],
 	[3810, 4180, 1, 'The second thing I should mention is the funding.'],
 	[4210, 4590, 1, 'Dr. Levi introduced us to the lab in June.'],
 	[4610, 4840, 1, 'That changed the pace completely.'],
@@ -113,7 +123,18 @@ export const TRANSCRIBE_STAGE_MS = 1500
 export const DOWNLOAD_TICKS = 20
 export const DOWNLOAD_TICK_MS = 150
 
-export const mockPlatform = 'macos'
+type MockPlatform = 'macos' | 'linux' | 'windows'
+
+/** `localStorage['mock-platform'] = 'linux' | 'windows'` to see another platform's UI. */
+function storedPlatform(): MockPlatform {
+	try {
+		const stored = localStorage.getItem('mock-platform')
+		return stored === 'linux' || stored === 'windows' ? stored : 'macos'
+	} catch {
+		return 'macos'
+	}
+}
+export const mockPlatform: MockPlatform = storedPlatform()
 export const mockArch = 'aarch64'
 export const appVersion = '9.9.9-mock'
 export const appName = 'vibe'

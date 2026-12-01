@@ -17,18 +17,21 @@ export type { UpdateChannel, UpdateState } from '~/lib/updater'
 export const FAKE_UPDATE_KEY = 'vibe_fake_update'
 export const devToolsEnabled = import.meta.env.DEV
 
+/** Which control asked for the install; telemetry only. */
+export type UpdateInstallSource = 'dot' | 'banner' | 'settings' | 'notice' | 'menu'
+
 type UpdaterContextType = {
 	/** Rust's view of the update lifecycle, kept live by the `update-state` event. */
 	state: UpdateState
 	/** A newer version is known and not installed yet (or the dev fake flag is on). */
 	availableUpdate: boolean
 	/** Confirm, then install now; the app relaunches itself when it succeeds. */
-	updateApp: () => Promise<void>
+	updateApp: (source?: UpdateInstallSource) => Promise<void>
 	checkNow: () => Promise<void>
 	channel: UpdateChannel
 	setChannel: (value: UpdateChannel) => Promise<void>
 	/** Install now without asking: for the reminder banner, which is itself the question. */
-	installNow: () => Promise<void>
+	installNow: (source?: UpdateInstallSource) => Promise<void>
 	/** Snooze the reminder banner for 5 days. */
 	remindLater: () => Promise<void>
 	autoUpdate: boolean
@@ -123,10 +126,10 @@ export function UpdaterProvider({ children }: { children: React.ReactNode }) {
 		}
 	}
 
-	async function installNow() {
+	async function installNow(source?: UpdateInstallSource) {
 		try {
 			// Resolves only if nothing was installed; on success the app relaunches before it returns.
-			await invoke('update_install_now')
+			await invoke('update_install_now', source ? { source } : undefined)
 		} catch (error) {
 			console.error(error)
 			setErrorModal?.({ open: true, log: String(error) })
@@ -142,7 +145,7 @@ export function UpdaterProvider({ children }: { children: React.ReactNode }) {
 		}
 	}
 
-	async function updateApp() {
+	async function updateApp(source?: UpdateInstallSource) {
 		if (fakeUpdate && !hasAvailableUpdate(state)) {
 			await dialog.message('This is a faked update (dev mode). No download will happen.', { title: m.updateVersion(), kind: 'info' })
 			return
@@ -153,7 +156,7 @@ export function UpdaterProvider({ children }: { children: React.ReactNode }) {
 			cancelLabel: m.cancelUpdate(),
 			okLabel: m.confirmUpdate(),
 		})
-		if (shouldUpdate) await installNow()
+		if (shouldUpdate) await installNow(source)
 	}
 
 	return (

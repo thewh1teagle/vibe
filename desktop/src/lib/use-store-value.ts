@@ -1,14 +1,14 @@
 import { load } from '@tauri-apps/plugin-store'
 import { useEffect, useState } from 'react'
 import * as config from '~/lib/config'
+import { writeConfigNow } from '~/lib/config-store'
 
 export function useStoreValue<T>(key: string) {
 	const [value, setValue] = useState<T | null>(null)
 
 	const setValueWrapper = async (newValue: T) => {
-		const store = await load(config.storeFilename)
-		await store.set(key, newValue)
-		await store.save()
+		// The atomic save (temp file + rename), never the plugin's in-place write.
+		await writeConfigNow(key, newValue)
 		// Optimistic
 		setValue(newValue)
 	}

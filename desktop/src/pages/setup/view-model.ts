@@ -11,33 +11,46 @@ import { ask } from '@tauri-apps/plugin-dialog'
 import { join } from '@tauri-apps/api/path'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
-import { catalogDownloads, catalogFilename, defaultModelsFor, type CatalogModel } from '~/lib/model-catalog'
+import { catalogFilename, defaultModelsFor, type CatalogModel } from '~/lib/model-catalog'
+import { STALL_MS } from '~/lib/model-install'
+import { isDownloadInterrupted } from '~/lib/server-errors'
 import { bundledHelperModel, bundledCatalog } from '~/lib/model-catalog-source'
 import type { SetupState } from './state'
 
-/** One address to try, where to save it, and the catalog model it installs, if any. */
+/** One file to download (with its mirrors), where to save it, and the catalog model it installs, if any. */
 interface Attempt {
 	source: config.ModelDownload
+	/** Other addresses of the same file; the backend switches between them and resumes. */
+	mirrors?: string[]
 	path?: string
 	model?: CatalogModel
 }
+
 
 export function viewModel() {
 	const location = useLocation()
 	const state = (location?.state ?? {}) as SetupState
 	const [downloadProgress, setDownloadProgress] = useState(0)
 	const [isOnline, setIsOnline] = useState<boolean | null>(null)
+	/** The download gave up after its own retries: "Connection lost." with Retry, not a bug report. */
+	const [interrupted, setInterrupted] = useState(false)
+	/** The backend is between retries; the bar stays where it was. */
+	const [stalled, setStalled] = useState(false)
 	const downloadProgressRef = useRef(0)
+	const downloadingRef = useRef(false)
+	const lastProgressAtRef = useRef(0)
 	const { setState: setErrorModal } = useContext(ErrorModalContext)
 	const navigate = useNavigate()
 	const preference = usePreferenceProvider()
 
-	function handleProgressEvenets() {
-		listen('download_progress', (event) => {
-			// event.event is the event name (useful if you want to use a single callback fn for multiple event types)
-			// event.payload is the payload object
-			const [current, total] = event.payload as [number, number]
+	// One listener for the page's lifetime: a retry must not add a second one.
+	useEffect(() => {
+		const unlisten = listen<[number, number]>('download_progress', (event) => {
+			// Absolute bytes: a resumed download reports from where it left off, not from zero.
+			const [current, total] = event.payload
 			const newDownloadProgress = Number(current / total) * 100
+			lastProgressAtRef.current = Date.now()
+			setStalled(false)
 
 			if (newDownloadProgress > downloadProgressRef.current) {
 				// for some reason it jumps if not
@@ -45,7 +58,15 @@ export function viewModel() {
 				downloadProgressRef.current = newDownloadProgress
 			}
 		})
-	}
+		const timer = window.setInterval(() => {
+			const progress = downloadProgressRef.current
+			setStalled(downloadingRef.current && progress > 0 && progress < 100 && Date.now() - lastProgressAtRef.current > STALL_MS)
+		}, 1000)
+		return () => {
+			window.clearInterval(timer)
+			void unlisten.then((dispose) => dispose())
+		}
+	}, [])
 
 	async function readModelMetadata(modelPath: string) {
 		return invoke<utils.ModelMetadata>('get_model_metadata', { modelPath }).catch((error) => {
@@ -79,15 +100,16 @@ export function viewModel() {
 	}
 
 	/**
-	 * A catalog model is saved as `<id>.<ext>` with its size and hash pinned, trying its mirrors in
-	 * turn; the hashes come from the catalog bundled with the app, never from the fetched one.
+	 * A catalog model is saved as `<id>.<ext>` with its size and hash pinned. Its mirrors go to the
+	 * backend with it, which moves between them without starting over; the hashes come from the
+	 * catalog bundled with the app, never from the fetched one.
 	 */
 	async function catalogAttempts(models: CatalogModel[]): Promise<Attempt[]> {
 		const modelsFolder = await invoke<string>('get_models_folder')
 		const attempts: Attempt[] = []
 		for (const model of models) {
 			const path = state.replacePath ?? (await join(modelsFolder, catalogFilename(model)))
-			attempts.push(...catalogDownloads(model).map((source) => ({ source, path, model })))
+			attempts.push({ source: { url: model.url, size: model.size, sha256: model.sha256 }, mirrors: model.mirrors, path, model })
 		}
 		return attempts
 	}
@@ -109,19 +131,21 @@ export function viewModel() {
 	}
 
 	async function downloadModel() {
-		handleProgressEvenets()
-
 		let lastError = null
+		setInterrupted(false)
+		setStalled(false)
+		downloadingRef.current = true
+		lastProgressAtRef.current = Date.now()
 
 		try {
 			const attempts = await planAttempts()
 
-			for (const { source, path: target, model } of attempts) {
+			for (const { source, mirrors, path: target, model } of attempts) {
 				try {
 					console.log(`[model] Attempting to download from: ${source.url}`)
 					// Re-downloading a corrupt model overwrites it in place instead of dropping a
 					// second, randomly named copy next to the broken one.
-					const path = await utils.downloadModel(source, { replacePath: target })
+					const path = await utils.downloadModel(source, { replacePath: target, mirrors })
 					if (!path) {
 						console.log('[model] Download cancelled')
 						return
@@ -142,6 +166,12 @@ export function viewModel() {
 					return
 				} catch (err) {
 					console.error(`[model] Failed to download from ${source.url}:`, err)
+					// The connection is gone, so the next model would fail the same way. What was
+					// downloaded is kept; Retry carries on from it.
+					if (isDownloadInterrupted(err)) {
+						setInterrupted(true)
+						return
+					}
 					lastError = err
 				}
 			}
@@ -150,6 +180,9 @@ export function viewModel() {
 		} catch (err) {
 			console.error(`[model] Unhandled error:`, err)
 			setErrorModal?.({ open: true, log: String(err) })
+		} finally {
+			downloadingRef.current = false
+			setStalled(false)
 		}
 	}
 
@@ -181,6 +214,8 @@ export function viewModel() {
 		setErrorModal,
 		downloadProgress,
 		downloadIfOnline,
+		interrupted,
+		stalled,
 		setDownloadProgress,
 		downloadProgressRef,
 		isOnline,

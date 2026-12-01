@@ -13,6 +13,7 @@ mod memory;
 mod policy;
 mod relaunch;
 mod stage;
+mod telemetry;
 
 use std::time::Instant;
 
@@ -24,6 +25,7 @@ use tokio::sync::Mutex;
 use channel::Settings;
 use memory::{now_secs, Memory};
 use relaunch::Marker;
+use telemetry::{LaunchOutcome, Prompt};
 
 const STATE_EVENT: &str = "update-state";
 
@@ -130,9 +132,41 @@ fn snapshot(app: &AppHandle, inner: &Inner) -> Snapshot {
     }
 }
 
+/// The state for the webview, noting what it is about to put on screen: the dot as soon as a
+/// version waits, the banner once `remind` is set. Each is reported once per version, and only
+/// when the main window is actually there to show it.
+fn observe(app: &AppHandle, inner: &mut Inner) -> Snapshot {
+    let state = snapshot(app, inner);
+    let waiting = matches!(inner.phase, Phase::Available | Phase::Ready | Phase::Failed);
+    let (Some(version), true) = (state.version.as_deref(), waiting) else {
+        return state;
+    };
+    let on_screen = app
+        .get_webview_window("main")
+        .is_some_and(|window| window.is_visible().unwrap_or(false));
+    if !on_screen {
+        return state;
+    }
+    let now = now_secs();
+    let mut changed = false;
+    for prompt in [Some(Prompt::Dot), state.remind.then_some(Prompt::Banner)]
+        .into_iter()
+        .flatten()
+    {
+        if telemetry::prompt_is_new(&mut inner.memory, prompt) {
+            telemetry::prompt_shown(app, &inner.memory, version, prompt, now);
+            changed = true;
+        }
+    }
+    if changed {
+        inner.memory.save(app);
+    }
+    state
+}
+
 async fn publish(app: &AppHandle) -> Snapshot {
     let updater = app.state::<Updater>();
-    let state = snapshot(app, &*updater.inner.lock().await);
+    let state = observe(app, &mut *updater.inner.lock().await);
     let _ = app.emit(STATE_EVENT, state.clone());
     state
 }
@@ -163,26 +197,32 @@ pub fn begin(app: &AppHandle) -> bool {
         inner.memory.save(app);
     }
 
-    let Some(marker) = marker else {
-        return false;
-    };
-    if marker.to == current {
-        tracing::info!("updated {} -> {}", marker.from, marker.to);
-        crate::analytics::track_event_handle(app, crate::analytics::events::UPDATE_APPLIED);
-        inner.notice = Some(Notice {
-            from: marker.from.clone(),
-            to: marker.to.clone(),
-        });
-    } else {
-        // The install reported success and the old version is still here.
-        tracing::error!("update to {} did not take; still on {current}", marker.to);
-        crate::analytics::track_event_handle_with_props(
-            app,
-            crate::analytics::events::UPDATE_FAILED,
-            Some(serde_json::json!({ "stage": "relaunch" })),
-        );
+    match telemetry::launch_outcome(marker.as_ref(), inner.memory.last_run_version.as_deref(), &current) {
+        LaunchOutcome::Applied { from, to, via } => {
+            tracing::info!("updated {from} -> {to} ({via})");
+            telemetry::applied(app, &from, &to, via);
+            // The "updated to" toast is for an install the user just asked for.
+            if marker.is_some() {
+                inner.notice = Some(Notice { from, to });
+            }
+        }
+        LaunchOutcome::Failed { expected } => {
+            // The install reported success and the old version is still here.
+            tracing::error!("update to {expected} did not take; still on {current}");
+            telemetry::failed(
+                app,
+                "relaunch",
+                &expected,
+                &format!("still on {current} after restarting into {expected}"),
+            );
+        }
+        LaunchOutcome::Nothing => {}
     }
-    marker.is_fresh(now_secs())
+    if inner.memory.last_run_version.as_deref() != Some(current.as_str()) {
+        inner.memory.last_run_version = Some(current);
+        inner.memory.save(app);
+    }
+    marker.is_some_and(|marker| marker.is_fresh(now_secs()))
 }
 
 /// Start the scheduler. Returns at once; everything it does happens in the background.
@@ -240,7 +280,9 @@ async fn check(app: &AppHandle) {
         Ok(Some(update)) => {
             let version = update.version.clone();
             let same_as_before = inner.version().as_deref() == Some(version.as_str());
-            inner.memory.note_seen(&version, now_secs());
+            if inner.memory.note_seen(&version, now_secs()) {
+                telemetry::found(app, &update.current_version, &version, settings.channel.name());
+            }
             inner.found = Some(update);
             // A package on disk for exactly this release needs no second download.
             let on_disk = inner
@@ -282,6 +324,10 @@ async fn check(app: &AppHandle) {
         }
         Err(error) => {
             tracing::debug!("update check failed: {error}");
+            if telemetry::check_failure_due(&mut inner.memory, now_secs()) {
+                telemetry::check_failed(app, &error);
+                inner.memory.save(app);
+            }
             // Put back what was there: `Checking` was only for show.
             if inner.phase == Phase::Checking {
                 inner.phase = if before == Phase::Failed && inner.found.is_some() {
@@ -315,6 +361,7 @@ async fn download(app: &AppHandle, watched: bool) -> Result<(), String> {
     })
     .await;
 
+    let started = Instant::now();
     let progress_app = app.clone();
     let mut downloaded = 0u64;
     let mut last_percent = None;
@@ -343,6 +390,7 @@ async fn download(app: &AppHandle, watched: bool) -> Result<(), String> {
 
     match fetched {
         Ok(staged) => {
+            telemetry::downloaded(app, &update.version, !watched, started.elapsed().as_secs());
             set(app, |inner| {
                 inner.memory.staged = Some(staged);
                 inner.memory.save(app);
@@ -355,6 +403,7 @@ async fn download(app: &AppHandle, watched: bool) -> Result<(), String> {
         }
         Err(message) => {
             tracing::warn!("update download failed: {message}");
+            telemetry::download_failed(app, &update.version, !watched, &message);
             set(app, |inner| {
                 inner.percent = None;
                 if watched {
@@ -408,6 +457,7 @@ async fn install(app: &AppHandle) -> Result<(), String> {
     tracing::info!("installing update {}", update.version);
 
     stop_server(app).await;
+    let target = update.version.clone();
     if let Err(error) = relaunch::write(app, &Marker::new(&update.current_version, &update.version)) {
         tracing::warn!("could not write the relaunch marker: {error}");
     }
@@ -426,11 +476,7 @@ async fn install(app: &AppHandle) -> Result<(), String> {
         Err(message) => {
             tracing::error!("update install failed: {message}");
             relaunch::discard(app);
-            crate::analytics::track_event_handle_with_props(
-                app,
-                crate::analytics::events::UPDATE_FAILED,
-                Some(serde_json::json!({ "stage": "install" })),
-            );
+            telemetry::failed(app, "install", &target, &message);
             set(app, |inner| {
                 inner.phase = Phase::Failed;
                 inner.error = Some(message.clone());
@@ -443,7 +489,7 @@ async fn install(app: &AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn update_state(app: AppHandle, updater: State<'_, Updater>) -> Result<Snapshot, String> {
-    Ok(snapshot(&app, &*updater.inner.lock().await))
+    Ok(observe(&app, &mut *updater.inner.lock().await))
 }
 
 /// Check right now, whatever the schedule says. Also how a changed setting takes effect.
@@ -453,10 +499,19 @@ pub async fn update_check_now(app: AppHandle) -> Result<Snapshot, String> {
     Ok(publish(&app).await)
 }
 
-/// The user asked to update: download if needed, install, restart in front.
+/// The user asked to update: download if needed, install, restart in front. `source` is where
+/// they clicked (`dot`, `banner`, `settings`, `notice`, `menu`), for telemetry only.
 #[tauri::command]
-pub async fn update_install_now(app: AppHandle, updater: State<'_, Updater>) -> Result<(), String> {
-    set(&app, |inner| inner.interactive = true).await;
+pub async fn update_install_now(app: AppHandle, updater: State<'_, Updater>, source: Option<String>) -> Result<(), String> {
+    let (to, staged) = set(&app, |inner| {
+        inner.interactive = true;
+        (
+            inner.version().unwrap_or_default(),
+            inner.phase == Phase::Ready && inner.staged_for_found().is_some(),
+        )
+    })
+    .await;
+    telemetry::install_clicked(&app, &to, staged, telemetry::install_source(source.as_deref()));
     let result = async {
         if updater.inner.lock().await.found.is_none() {
             check(&app).await;
@@ -480,7 +535,9 @@ pub async fn update_install_now(app: AppHandle, updater: State<'_, Updater>) -> 
 #[tauri::command]
 pub async fn update_remind_later(app: AppHandle) -> Result<Snapshot, String> {
     set(&app, |inner| {
-        inner.memory.snoozed_until = Some(now_secs() + policy::SNOOZE_FOR.as_secs());
+        let now = now_secs();
+        telemetry::snoozed(&app, &inner.memory, &inner.version().unwrap_or_default(), now);
+        inner.memory.snoozed_until = Some(now + policy::SNOOZE_FOR.as_secs());
         inner.memory.save(&app);
     })
     .await;

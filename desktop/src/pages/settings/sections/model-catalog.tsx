@@ -184,7 +184,7 @@ function InstallAction({ model, catalog, primary }: Omit<RowProps, 'locale'> & {
 			className={cn(actionClass, !primary && secondaryActionClass)}
 			disabled={catalog.active !== null}
 			onClick={() => catalog.install(model)}>
-			{catalog.unverified === model.id ? m.tryAgain() : m.modelCatalogInstall()}
+			{catalog.interrupted === model.id ? m.downloadRetry() : catalog.unverified === model.id ? m.tryAgain() : m.modelCatalogInstall()}
 		</Button>
 	)
 }
@@ -207,7 +207,23 @@ function InstallStatus({ model, catalog }: Omit<RowProps, 'locale'>) {
 	const active = catalog.active?.id === model.id ? catalog.active : null
 	return (
 		<>
-			{active && <Progress className="progress-aurora mt-3 h-1 bg-foreground/10 rtl:-scale-x-100" value={active.progress ?? 0} aria-label={m.downloadingModel()} />}
+			{active && (
+				<Progress
+					className="progress-aurora mt-3 h-1 bg-foreground/10 rtl:-scale-x-100"
+					value={active.progress ?? 0}
+					aria-label={m.downloadingModel()}
+				/>
+			)}
+			{active?.stalled && (
+				<p role="status" className="mt-2 text-xs text-muted-foreground">
+					{m.downloadResuming({ percent: String(Math.round(active.progress ?? 0)) })}
+				</p>
+			)}
+			{catalog.interrupted === model.id && !active && (
+				<p role="alert" className="mt-2 text-xs text-destructive">
+					{m.downloadConnectionLost()}
+				</p>
+			)}
 			{catalog.unverified === model.id && <p className="mt-2 text-xs text-destructive">{m.modelCatalogVerificationFailed()}</p>}
 		</>
 	)
@@ -232,8 +248,7 @@ function Row({ model, catalog, locale }: RowProps) {
 					</div>
 					{/* One run of text that may wrap; the description keeps the direction of its own language. */}
 					<p className="mt-0.5 text-xs text-muted-foreground">
-						<bdi dir={description.dir}>{description.text}</bdi>
-						{' '}
+						<bdi dir={description.dir}>{description.text}</bdi>{' '}
 						<span className="whitespace-nowrap">
 							<span aria-hidden="true">· </span>
 							<Publisher model={model} quiet />

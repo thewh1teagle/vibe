@@ -169,7 +169,7 @@ pub async fn download_ytdlp(app_handle: AppHandle, version: String) -> CommandRe
     };
     match download_to_partial(
         &app_handle,
-        &format!("{base}/{asset}"),
+        &[format!("{base}/{asset}")],
         &folder.join(asset),
         &integrity,
         false,

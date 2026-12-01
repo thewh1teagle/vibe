@@ -27,6 +27,11 @@ export const CONFIG_KEYS = {
 	noGpu: 'model.noGpu',
 	/** Models that ran out of GPU memory here, loaded on the CPU from then on. */
 	gpuOutOfMemoryModels: 'model.gpuOutOfMemoryModels',
+	/**
+	 * Models whose GPU run failed for another reason and whose CPU retry worked, with the app version
+	 * that saw it: `{ version, models }`. Forgotten when the version changes; a fix may have shipped.
+	 */
+	gpuFailedModels: 'model.gpuFailedModels',
 	unloadTimeoutMinutes: 'model.unloadTimeoutMinutes',
 	// Which build of the engine's CPU backend to run: auto, avx2, baseline, or sse. Read by Rust at spawn.
 	cpuVariant: 'server.cpuVariant',
@@ -56,6 +61,13 @@ export const CONFIG_KEYS = {
 	recordingShortcut: 'recording.shortcut',
 	meetingDetectionEnabled: 'recording.meetingDetectionEnabled',
 	autoTranscribeAfterRecording: 'recording.autoTranscribeAfterRecording',
+	/**
+	 * Recorder sessions whose raw captures were left in place after a failed merge. Their project is
+	 * saved, so the launch recovery skips them; the folders stay until the user removes them.
+	 */
+	keptRecordingSessions: 'recording.keptSessions',
+	/** Show the floating level indicator while recording with the main window hidden. Read by Rust, which owns the window; default on. */
+	recordingIndicatorEnabled: 'recording_indicator_enabled',
 
 	// Reading the transcript
 	textAreaDirection: 'transcript.textDirection',
@@ -98,6 +110,8 @@ export const CONFIG_KEYS = {
 
 	// UI state that is remembered but not really a setting
 	homeTab: 'ui.homeTab',
+	/** The one-time "you are running the Intel build on Apple silicon" notice was shown. */
+	rosettaNoticeShown: 'ui.rosettaNoticeShown',
 } as const
 
 export type ConfigKey = (typeof CONFIG_KEYS)[keyof typeof CONFIG_KEYS]

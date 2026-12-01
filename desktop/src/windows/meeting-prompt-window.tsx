@@ -69,17 +69,32 @@ function SourceChoice({
 	)
 }
 
+/** What the Record tab would record right now: a source set to "None" there is not offered. */
+export function availableSources(): MeetingRecordingOptions {
+	return {
+		microphone: readConfig<string | null>(CONFIG_KEYS.inputDeviceId, null) !== '',
+		systemAudio: readConfig<string | null>(CONFIG_KEYS.outputDeviceId, null) !== '',
+	}
+}
+
 export default function MeetingPromptWindow() {
-	const configuredLocale = readConfig(CONFIG_KEYS.displayLanguage, 'en-US')
-	if (supportedLanguages[configuredLocale] && configuredLocale !== getLocale()) {
+	// The locale is shared by every window (`localStorage`), so it is only written from a language
+	// the settings really hold: a store that failed to load must not turn the whole app English.
+	const configuredLocale = readConfig<string | null>(CONFIG_KEYS.displayLanguage, null)
+	if (configuredLocale && supportedLanguages[configuredLocale] && configuredLocale !== getLocale()) {
 		setLocale(configuredLocale as never, { reload: false })
 	}
 
 	const [state, setState] = useState<MeetingPromptState | null>(null)
 	const [busy, setBusy] = useState(false)
-	const [sources, setSources] = useState<MeetingRecordingOptions>({ microphone: true, systemAudio: true })
+	// The prompt records what the Record tab would: a source set to "None" there is not offered here,
+	// and a ticked one uses the tab's saved device. Unticking only leaves a source out of this recording.
+	// The window lives for the whole app run, so this is read again for every prompt: a device chosen
+	// (or set to "None") since the last meeting counts.
+	const [available, setAvailable] = useState<MeetingRecordingOptions>(availableSources)
+	const [sources, setSources] = useState<MeetingRecordingOptions>(available)
 	const theme = readConfig<'light' | 'dark'>(CONFIG_KEYS.theme, window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-	const direction = getTextDirection(configuredLocale)
+	const direction = getTextDirection(getLocale())
 
 	useLayoutEffect(() => {
 		document.title = m.appTitle()
@@ -100,13 +115,19 @@ export default function MeetingPromptWindow() {
 
 	useEffect(() => {
 		let cancelled = false
-		const unlisten = listen<MeetingPromptState>('meeting-prompt-state', ({ payload }) => {
-			if (!cancelled) setState(payload)
-		})
+		const show = (next: MeetingPromptState | null) => {
+			if (cancelled) return
+			if (next) {
+				const current = availableSources()
+				setAvailable(current)
+				setSources(current)
+			}
+			setState(next)
+		}
+		const unlisten = listen<MeetingPromptState>('meeting-prompt-state', ({ payload }) => show(payload))
 		void (async () => {
 			try {
-				const initialState = await getMeetingPromptState()
-				if (!cancelled) setState(initialState)
+				show(await getMeetingPromptState())
 			} catch (error) {
 				console.error('Failed to initialize meeting prompt:', error)
 			}
@@ -192,12 +213,18 @@ export default function MeetingPromptWindow() {
 					</div>
 				</div>
 				<div className="flex gap-1.5" aria-label={m.recordingControls()}>
-					<SourceChoice checked={sources.microphone} icon={Mic} label={m.microphone()} disabled={busy} onClick={() => toggleSource('microphone')} />
+					<SourceChoice
+						checked={sources.microphone}
+						icon={Mic}
+						label={m.microphone()}
+						disabled={busy || !available.microphone}
+						onClick={() => toggleSource('microphone')}
+					/>
 					<SourceChoice
 						checked={sources.systemAudio}
 						icon={Volume2}
-						label={m.systemAudioPermission()}
-						disabled={busy}
+						label={m.systemAudio()}
+						disabled={busy || !available.systemAudio}
 						onClick={() => toggleSource('systemAudio')}
 					/>
 				</div>

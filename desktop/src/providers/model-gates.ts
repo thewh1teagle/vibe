@@ -7,7 +7,7 @@ import { m } from '~/paraglide/messages.js'
 import * as config from '~/lib/config'
 import type { ModelIntegrity } from '~/lib/config'
 import { bundledHelperModel } from '~/lib/model-catalog-source'
-import { isModelFileUsable } from '~/lib/model'
+import { downloadErrorMessage, isModelFileUsable } from '~/lib/model'
 import { usePreferenceProvider } from '~/providers/preference'
 import { useToastProvider } from '~/providers/toast'
 
@@ -76,7 +76,7 @@ export function useModelGates() {
 				if (ready) preference.setDiarizeEnabled(true)
 			} catch (error) {
 				console.error('diarization setup failed:', error)
-				toast.error(String(error))
+				toast.error(downloadErrorMessage(error))
 			}
 		},
 		[ensureDiarizeModel, preference],
@@ -99,7 +99,7 @@ export function useModelGates() {
 				if (ready) preference.setStableTimestampsEnabled(true)
 			} catch (error) {
 				console.error('stable timestamps setup failed:', error)
-				toast.error(String(error))
+				toast.error(downloadErrorMessage(error))
 			}
 		},
 		[ensureModel, preference],

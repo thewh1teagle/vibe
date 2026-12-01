@@ -17,10 +17,10 @@ import { useToastProvider } from '~/providers/toast'
 import { testConnection } from '~/lib/ai'
 import { UnlistenFn, listen } from '@tauri-apps/api/event'
 import { useNavigate } from 'react-router-dom'
-import { load } from '@tauri-apps/plugin-store'
+import { writeConfigNow } from '~/lib/config-store'
 import { useStoreValue } from '~/lib/use-store-value'
 import { collectLogs, getPrettyVersion, getVersionNumber } from '~/lib/logs'
-import { cleanupPartialDownloads, isModelFileUsable, listInstalledModels, type InstalledModel, type ModelMetadata } from '~/lib/model'
+import { isModelFileUsable, listInstalledModels, type InstalledModel, type ModelMetadata } from '~/lib/model'
 import { buildSkill, installSkill, type SkillTarget } from '~/lib/skill'
 
 export interface GpuDevice {
@@ -113,6 +113,8 @@ export function viewModel() {
 	const [isStartingApiServer, setIsStartingApiServer] = useState(false)
 	const [isStoppingApiServer, setIsStoppingApiServer] = useState(false)
 	const [gpuDevices, setGpuDevices] = useState<GpuDevice[]>([])
+	/** False until the list is known: an empty list that is merely not loaded yet must hide nothing. */
+	const [gpuDevicesLoaded, setGpuDevicesLoaded] = useState(false)
 	const isMacOS = platform() === 'macos'
 	const navigate = useNavigate()
 	const progressToast = useToastProvider()
@@ -268,9 +270,7 @@ export function viewModel() {
 	async function changeModelsFolder() {
 		const path = await open({ directory: true, multiple: false })
 		if (path) {
-			const store = await load(config.storeFilename)
-			await store.set('models_folder', path)
-			await store.save()
+			await writeConfigNow('models_folder', path)
 			await loadModels()
 			await getDefaultModel()
 		}
@@ -285,6 +285,7 @@ export function viewModel() {
 		try {
 			const devices = await invoke<GpuDevice[]>('get_gpu_devices')
 			setGpuDevices(devices)
+			setGpuDevicesLoaded(true)
 		} catch (error) {
 			console.error(error)
 			setGpuDevices([])
@@ -361,8 +362,8 @@ export function viewModel() {
 
 	useEffect(() => {
 		loadMeta()
-		// Unresumable leftovers from an interrupted download only take up space.
-		cleanupPartialDownloads().then(loadModels).catch(console.error)
+		// Partial downloads are left alone: one may be running right now, and the rest resume.
+		loadModels().catch(console.error)
 		getDefaultModel()
 		refreshApiServerStatus()
 		loadGpuDevices()
@@ -428,6 +429,7 @@ export function viewModel() {
 		resetProjectsPath,
 		defaultProjectsPath,
 		gpuDevices,
+		gpuDevicesLoaded,
 		isMacOS,
 		aiTest,
 		aiErrorCopied,

@@ -24,12 +24,15 @@ pub enum Channel {
 }
 
 impl Channel {
-    fn url(self) -> String {
-        let name = match self {
+    pub fn name(self) -> &'static str {
+        match self {
             Channel::Stable => "stable",
             Channel::Beta => "beta",
-        };
-        format!("{CHANNELS_URL}/{name}.json")
+        }
+    }
+
+    fn url(self) -> String {
+        format!("{CHANNELS_URL}/{}.json", self.name())
     }
 }
 
