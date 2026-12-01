@@ -50,8 +50,9 @@ url = "2.5.8"
 showfile = "0.1.1"
 futures = "0.3.31"
 futures-util = "0.3"
-cpal = "0.18.2"
-hound = "3.5.1"
+# pulseaudio: PulseAudio and PipeWire (pipewire-pulse) on Linux, where system audio is a sink monitor.
+# Pure Rust and Linux-only; without a sound server cpal falls back to ALSA by itself.
+cpal = { version = "0.18.2", features = ["pulseaudio"] }
 rand = "0.9.2"
 # Anonymous, locally generated analytics install id
 uuid = { version = "1", features = ["v4"] }
@@ -85,9 +86,16 @@ hex = "0.4"
 minisign-verify = "0.2"
 base64 = "0.22"
 
+[dev-dependencies]
+# Reads the recorder's WAV files back in tests, as an independent check of its own headers
+hound = "3.5.1"
+
 # Linux
 [target.'cfg(target_os = "linux")'.dependencies]
 openssl = { version = "0.10.75", features = ["vendored"] }
+# The crate cpal's pulseaudio host is built on, used directly only to ask the sound server its
+# name: PulseAudio and PipeWire need different capture buffers (recorder/linux.rs)
+pulseaudio = "0.3.2"
 
 # Windows
 [target.'cfg(windows)'.dependencies]

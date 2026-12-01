@@ -141,6 +141,8 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 			await invoke('start_record', {
 				devices: [input],
 				recordingName: null,
+				// A dictation is not a recording to keep: no indicator, never offered for recovery.
+				ephemeral: true,
 			})
 			indicatorSessionRef.current += 1
 			showIndicator('recording')

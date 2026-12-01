@@ -2,8 +2,7 @@ use chrono::Local;
 use eyre::{bail, ContextCompat, Result};
 use rand::distr::Alphanumeric;
 use rand::Rng;
-use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use which::which;
@@ -115,19 +114,19 @@ fn emergency_dir() -> PathBuf {
 }
 
 #[cfg(unix)]
-fn create_private_dir(dir: &std::path::Path) -> std::io::Result<()> {
+fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     std::fs::DirBuilder::new().mode(0o700).create(dir)
 }
 
 #[cfg(not(unix))]
-fn create_private_dir(dir: &std::path::Path) -> std::io::Result<()> {
+fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir(dir)
 }
 
 /// Create the folder if needed and make sure it is a real directory (not a symlink) that only
 /// the current user can enter.
-fn ensure_private_dir(dir: &std::path::Path) -> std::io::Result<()> {
+fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
     use std::io::{Error, ErrorKind};
     if let Some(parent) = dir.parent() {
         std::fs::create_dir_all(parent)?;
@@ -185,81 +184,221 @@ pub fn find_ffmpeg_path() -> Option<PathBuf> {
     None
 }
 
-pub fn normalize(input: PathBuf, output: PathBuf, additional_ffmpeg_args: Option<Vec<String>>) -> Result<()> {
-    let ffmpeg_path = find_ffmpeg_path().context("ffmpeg not found")?;
-    tracing::debug!("ffmpeg path is {}", ffmpeg_path.display());
-
-    let mut cmd = Command::new(ffmpeg_path);
-    let cmd = cmd.stderr(Stdio::piped()).args([
-        "-i",
-        input.to_str().context("tostr")?,
-        "-ar",
-        "16000",
-        "-ac",
-        "1",
-        "-c:a",
-        "pcm_s16le",
-    ]);
-
-    cmd.args(additional_ffmpeg_args.unwrap_or_default());
-
-    cmd.args([output.to_str().context("tostr")?, "-hide_banner", "-y", "-loglevel", "error"]);
-
-    tracing::debug!("cmd: {:?}", cmd);
-
-    let cmd = cmd.stdin(Stdio::null());
-
-    #[cfg(windows)]
-    let cmd = cmd.creation_flags(CREATE_NO_WINDOW);
-
-    let mut pid = cmd.spawn()?;
-    if !pid.wait()?.success() {
-        let mut stderr_output = String::new();
-        if let Some(ref mut stderr) = pid.stderr {
-            stderr.take(1000).read_to_string(&mut stderr_output)?;
-        }
-        bail!("unable to convert file: {:?} args: {:?}", stderr_output, cmd.get_args());
-    }
-
-    if !output.exists() {
-        bail!("seems like ffmpeg failed for some reason. output not exists")
-    }
-    Ok(())
+/// The ffmpeg the recorder uses: the bundled one first (the same file the engine is given), then
+/// whatever `find_ffmpeg_path` turns up. A recording must not depend on the user's PATH.
+pub fn recording_ffmpeg_path(app: &tauri::AppHandle) -> Option<PathBuf> {
+    crate::cmd::server_cmd::resolve_ffmpeg_path(app).or_else(find_ffmpeg_path)
 }
 
-pub fn merge_wav_files(a: PathBuf, b: PathBuf, dst: PathBuf) -> Result<()> {
-    let ffmpeg_path = find_ffmpeg_path().context("ffmpeg not found")?;
-    let output = dst.to_str().context("tostr")?;
+/// One recorded source for [`render_mix`]: its segment files in order, and how long after the
+/// session start its first sample was captured.
+pub struct MixSource {
+    pub segments: Vec<PathBuf>,
+    pub delay_ms: u64,
+}
 
+/// The ffmpeg arguments that turn recorded sources into one 16 kHz mono 16-bit WAV at `out`.
+///
+/// Each source's segments are concatenated, the source is delayed to its place on the session
+/// clock, and the sources are summed. amix averages by default, which costs 6 dB on a two-input
+/// mix; sum instead (`normalize=0`) and cap the peaks, since a loud microphone over a loud
+/// meeting can clip. Any number of sources works; one source is only converted.
+fn mix_args(sources: &[MixSource], out: &Path) -> Result<Vec<String>> {
+    if sources.is_empty() || sources.iter().any(|source| source.segments.is_empty()) {
+        bail!("nothing to mix");
+    }
+    let mut args: Vec<String> = ["-hide_banner", "-nostdin", "-y", "-loglevel", "error"]
+        .map(String::from)
+        .to_vec();
+    let mut graph = Vec::new();
+    let mut mixed_inputs = String::new();
+    let mut input = 0usize;
+    for (index, source) in sources.iter().enumerate() {
+        let mut label = String::new();
+        for segment in &source.segments {
+            args.extend(["-i".to_string(), segment.to_str().context("tostr")?.to_string()]);
+            label.push_str(&format!("[{input}:a]"));
+            input += 1;
+        }
+        if source.segments.len() > 1 {
+            graph.push(format!("{label}concat=n={}:v=0:a=1[c{index}]", source.segments.len()));
+            label = format!("[c{index}]");
+        }
+        if source.delay_ms > 0 {
+            graph.push(format!("{label}adelay=delays={}:all=1[d{index}]", source.delay_ms));
+            label = format!("[d{index}]");
+        }
+        mixed_inputs.push_str(&label);
+    }
+    graph.push(if sources.len() > 1 {
+        format!(
+            "{mixed_inputs}amix=inputs={}:duration=longest:dropout_transition=0:normalize=0,alimiter=limit=0.97[out]",
+            sources.len()
+        )
+    } else {
+        format!("{mixed_inputs}anull[out]")
+    });
+    args.extend([
+        "-filter_complex".to_string(),
+        graph.join(";"),
+        "-map".to_string(),
+        "[out]".to_string(),
+    ]);
+    args.extend(["-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", "-f", "wav"].map(String::from));
+    args.push(out.to_str().context("tostr")?.to_string());
+    Ok(args)
+}
+
+/// The end of ffmpeg's stderr: with `-loglevel error` that is the reason it failed.
+fn stderr_tail(stderr: &[u8]) -> String {
+    let text = String::from_utf8_lossy(stderr);
+    let text = text.trim();
+    let start = text.char_indices().rev().nth(1499).map_or(0, |(index, _)| index);
+    text[start..].to_string()
+}
+
+/// Mix (or just convert) recorded sources into `out`. stderr is drained while ffmpeg runs, so a
+/// chatty failure cannot fill the pipe and hang; its tail is logged and returned on failure.
+pub fn render_mix(ffmpeg_path: &Path, sources: &[MixSource], out: &Path) -> Result<()> {
     let mut cmd = Command::new(ffmpeg_path);
-    cmd.args([
-        "-i",
-        a.to_str().context("tostr")?,
-        "-i",
-        b.to_str().context("tostr")?,
-        "-filter_complex",
-        // amix averages by default, which costs 6 dB on a two-input mix, and `-ac 2` used to
-        // add another 3 dB of mono->stereo rematrix on top -- 9 dB thrown away on every
-        // recording that had system audio selected. Sum instead, and let normalize() do the
-        // single downmix to mono rather than producing stereo here just to collapse it later.
-        // Summing can clip when the mic and the meeting are both loud, so cap the peaks.
-        "amix=inputs=2:duration=longest:dropout_transition=0:normalize=0,alimiter=limit=0.97",
-        output,
-        "-hide_banner",
-        "-y",
-        "-loglevel",
-        "error",
-    ])
-    .stdin(Stdio::null());
+    cmd.args(mix_args(sources, out)?)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    tracing::debug!("cmd: {:?}", cmd);
 
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
-    let mut pid = cmd.spawn()?;
-    if !pid.wait()?.success() {
-        bail!("unable to merge files");
+    // `output` reads the pipe to the end concurrently with the child, then waits for it.
+    let output = cmd.output()?;
+    if !output.status.success() {
+        let tail = stderr_tail(&output.stderr);
+        tracing::error!("ffmpeg failed ({}): {tail}", output.status);
+        bail!("ffmpeg failed ({}): {tail}", output.status);
+    }
+    if !out.exists() {
+        bail!("ffmpeg reported success but wrote no output");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod mix_tests {
+    use super::*;
+
+    fn source(segments: &[&str], delay_ms: u64) -> MixSource {
+        MixSource {
+            segments: segments.iter().map(PathBuf::from).collect(),
+            delay_ms,
+        }
+    }
+
+    fn graph(sources: &[MixSource]) -> String {
+        let args = mix_args(sources, Path::new("out.wav.part")).unwrap();
+        let at = args.iter().position(|arg| arg == "-filter_complex").unwrap();
+        args[at + 1].clone()
+    }
+
+    #[test]
+    fn two_sources_are_summed_and_limited() {
+        let mixed = graph(&[source(&["mic-0001.wav"], 0), source(&["system-0001.wav"], 240)]);
+        assert_eq!(
+            mixed,
+            "[1:a]adelay=delays=240:all=1[d1];[0:a][d1]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0,alimiter=limit=0.97[out]"
+        );
+    }
+
+    #[test]
+    fn segments_are_joined_per_source() {
+        let mixed = graph(&[
+            source(&["mic-0001.wav", "mic-0002.wav", "mic-0003.wav"], 0),
+            source(&["system-0001.wav"], 0),
+        ]);
+        assert!(mixed.starts_with("[0:a][1:a][2:a]concat=n=3:v=0:a=1[c0];"), "{mixed}");
+        assert!(mixed.contains("[c0][3:a]amix=inputs=2"), "{mixed}");
+    }
+
+    #[test]
+    fn one_source_is_only_converted_and_many_do_not_panic() {
+        assert_eq!(graph(&[source(&["mic-0001.wav"], 0)]), "[0:a]anull[out]");
+        let many: Vec<MixSource> = (0..5).map(|_| source(&["a.wav", "b.wav"], 10)).collect();
+        assert!(graph(&many).contains("amix=inputs=5"));
+        assert!(mix_args(&[], Path::new("out")).is_err());
+        assert!(mix_args(&[source(&[], 0)], Path::new("out")).is_err());
+    }
+
+    #[test]
+    fn the_output_is_what_the_engine_expects() {
+        let args = mix_args(&[source(&["mic-0001.wav"], 0)], Path::new("mixed.wav.part")).unwrap();
+        let tail: Vec<&str> = args.iter().rev().take(9).rev().map(String::as_str).collect();
+        assert_eq!(
+            tail,
+            ["-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", "-f", "wav", "mixed.wav.part"]
+        );
+    }
+
+    #[test]
+    fn only_the_end_of_a_long_error_is_kept() {
+        let long = format!("{}the real reason", "x".repeat(5000));
+        let tail = stderr_tail(long.as_bytes());
+        assert_eq!(tail.chars().count(), 1500);
+        assert!(tail.ends_with("the real reason"));
+        assert_eq!(stderr_tail(b"  short \n"), "short");
+    }
+
+    /// The real thing, when an ffmpeg is installed: two sources at different rates, one delayed.
+    #[test]
+    fn ffmpeg_mixes_real_files() {
+        let Some(ffmpeg) = find_ffmpeg_path() else {
+            eprintln!("skipped: no ffmpeg on this machine");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("vibe-mix-test-{}", random_string(12)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str, rate: u32, seconds: u32| {
+            let spec = hound::WavSpec {
+                channels: 1,
+                sample_rate: rate,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            };
+            let path = dir.join(name);
+            let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+            for i in 0..rate * seconds {
+                writer.write_sample(((i as f32 * 0.05).sin() * 8000.0) as i16).unwrap();
+            }
+            writer.finalize().unwrap();
+            path
+        };
+        let mic = vec![write("mic-0001.wav", 44_100, 1), write("mic-0002.wav", 44_100, 1)];
+        let system = vec![write("system-0001.wav", 48_000, 1)];
+        let out = dir.join("mixed.wav.part");
+        let sources = [
+            MixSource {
+                segments: mic,
+                delay_ms: 0,
+            },
+            MixSource {
+                segments: system,
+                delay_ms: 1500,
+            },
+        ];
+        render_mix(&ffmpeg, &sources, &out).unwrap();
+        let reader = hound::WavReader::open(&out).unwrap();
+        assert_eq!((reader.spec().sample_rate, reader.spec().channels), (16_000, 1));
+        // The delayed second-long source ends at 2.5 s, past the two-second microphone.
+        let seconds = reader.duration() as f32 / 16_000.0;
+        assert!((seconds - 2.5).abs() < 0.1, "{seconds}");
+
+        let missing = [MixSource {
+            segments: vec![dir.join("absent.wav")],
+            delay_ms: 0,
+        }];
+        let error = render_mix(&ffmpeg, &missing, &out).unwrap_err().to_string();
+        assert!(error.contains("absent.wav"), "{error}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
 
 #[cfg(test)]

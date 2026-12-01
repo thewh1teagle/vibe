@@ -15,6 +15,8 @@ mod handoff;
 mod keepawake;
 mod logging;
 mod meeting_prompt;
+mod recorder;
+mod recording_indicator;
 mod server;
 mod setup;
 mod startup_cleanup;
@@ -153,6 +155,13 @@ async fn main() -> Result<()> {
             cmd::files::get_default_projects_path,
             cmd::audio::get_audio_devices,
             cmd::audio::start_record,
+            recorder::stop_recording,
+            recorder::recording_state,
+            recorder::complete_recording,
+            recorder::list_interrupted_recordings,
+            recorder::recover_recording,
+            recorder::discard_recording,
+            recording_indicator::hide_recording_indicator,
             cmd::app::get_models_folder,
             cmd::app::get_logs_folder,
             cmd::app::show_log_path,
@@ -219,9 +228,9 @@ async fn main() -> Result<()> {
 /// Nothing here prevents the exit.
 fn on_exit(app: &tauri::AppHandle) {
     if !EXIT_REPORTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
-        // RECORDER HOOK: call `recorder::flush_on_exit(app);` here, as the first thing the exit
-        // does and exactly once, so a recording in progress is finalized (and left recoverable)
+        // First, and once: a recording in progress is finalized on disk and left recoverable
         // before anything below can take time or the process goes away.
+        recorder::flush_on_exit(app);
 
         analytics::track_event_handle(app, analytics::events::APP_EXITED);
         // Bounded: a slow or unreachable ingest host must not hold up quitting.
