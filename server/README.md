@@ -31,7 +31,7 @@ vibe-server ships prebuilt binaries for:
 
 GPU acceleration is enabled by default:
 
-- macOS: CoreML / Metal
+- macOS: Metal on Apple silicon; Intel Macs run on the CPU
 - Linux: Vulkan
 - Windows: Vulkan
 

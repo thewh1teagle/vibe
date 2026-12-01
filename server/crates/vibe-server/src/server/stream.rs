@@ -11,14 +11,14 @@ use whisper_rs::StreamCallbacks;
 use crate::audio;
 use crate::cli::AppConfig;
 use crate::server::diarization;
-use crate::server::transcription::{audio_error, build_options};
+use crate::server::transcription::{audio_error, build_options, AudioSource};
 use crate::server::unload_timeout::ModelLease;
 use crate::server::{error, format, speakers};
 
 /// What a streamed request still has to turn into samples and speaker turns.
 pub(super) struct StreamInput {
-    /// The uploaded file on disk; deleted when this drops.
-    pub file: tempfile::TempPath,
+    /// The audio on disk; an upload is deleted when this drops.
+    pub file: AudioSource,
     pub audio_options: audio::ReadOptions,
     pub diarize_model: Option<String>,
 }
@@ -57,6 +57,7 @@ pub(super) fn stream_transcription(
     let final_tx = tx.clone();
 
     tokio::task::spawn_blocking(move || {
+        let no_gpu = model.no_gpu;
         let Some(ctx) = model.ctx.as_mut() else {
             let _ = send_event(
                 &final_tx,
@@ -76,8 +77,13 @@ pub(super) fn stream_transcription(
             diarize_model,
         } = input;
         let _ = send_stage(&final_tx, "preparing");
-        let samples = match audio::read_file_with_options(&file, audio_options) {
+        // The receiver going away is the cancel signal: the client hung up, or cancelled
+        // and is already waiting for the model with its next request. Every step below
+        // stops on it, so the lock is released in moments rather than after the file.
+        let gone = || final_tx.is_closed();
+        let samples = match audio::read_file_cancellable(file.path(), audio_options, &gone) {
             Ok(samples) => samples,
+            Err(err) if err.is::<audio::Cancelled>() => return,
             Err(err) => {
                 let (_, code, message) = audio_error(&err);
                 let _ = send_event(
@@ -92,13 +98,19 @@ pub(super) fn stream_transcription(
             }
         };
         drop(file);
+        if gone() {
+            return;
+        }
         let segment_diar_segments = match diarize_model.as_deref() {
-            Some(model_path) if !final_tx.is_closed() => {
+            Some(model_path) => {
                 let _ = send_stage(&final_tx, "speakers");
-                diarization::diarize(model_path, &samples)
+                diarization::diarize(model_path, &samples, no_gpu)
             }
-            _ => Vec::new(),
+            None => Vec::new(),
         };
+        if gone() {
+            return;
+        }
         let _ = send_stage(&final_tx, "transcribing");
         let opts = build_options(
             &form,
@@ -108,6 +120,7 @@ pub(super) fn stream_transcription(
             !segment_diar_segments.is_empty(),
         );
 
+        let on_gpu = ctx.on_gpu();
         let result = ctx.transcribe_stream(
             &samples,
             opts,
@@ -159,8 +172,8 @@ pub(super) fn stream_transcription(
                     &tx,
                     serde_json::json!({
                         "type": "error",
-                        "code": crate::server::engine_error_code(&err),
-                        "message": err.to_string(),
+                        "code": crate::failure::failure_code(&err, on_gpu),
+                        "message": format!("{err:#}"),
                     }),
                 );
             }

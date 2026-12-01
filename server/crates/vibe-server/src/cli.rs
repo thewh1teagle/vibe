@@ -56,6 +56,9 @@ enum Command {
         beam_size: i32,
         #[arg(long, default_value_t = -1)]
         gpu_device: i32,
+        /// Run on the CPU even when a GPU is available.
+        #[arg(long)]
+        no_gpu: bool,
     },
     Serve {
         model: Option<String>,
@@ -123,6 +126,7 @@ pub async fn run() -> anyhow::Result<()> {
             best_of,
             beam_size,
             gpu_device,
+            no_gpu,
         } => {
             transcribe_command(
                 TranscribeArgs {
@@ -142,6 +146,7 @@ pub async fn run() -> anyhow::Result<()> {
                     best_of,
                     beam_size,
                     gpu_device,
+                    no_gpu,
                 },
                 config,
             )
@@ -177,7 +182,7 @@ async fn transcribe_command(args: TranscribeArgs, config: AppConfig) -> anyhow::
         &args.model,
         ContextOptions {
             gpu_device: args.gpu_device,
-            no_gpu: false,
+            no_gpu: args.no_gpu,
         },
     )
     .inspect_err(|err| tracing::error!(model = args.model, "failed to load model: {err:#}"))?;
@@ -264,4 +269,5 @@ struct TranscribeArgs {
     best_of: i32,
     beam_size: i32,
     gpu_device: i32,
+    no_gpu: bool,
 }

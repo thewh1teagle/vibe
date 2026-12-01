@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 use std::{ops::Deref, ops::DerefMut};
 
-use tokio::sync::{watch, Mutex, OwnedMutexGuard, TryLockError};
+use tokio::sync::{watch, Mutex, OwnedMutexGuard};
 use tokio::time::Instant;
 
 use super::ServerState;
@@ -45,7 +45,9 @@ struct ActivityState {
     deadline: Option<Instant>,
 }
 
-struct DeadlineArm {
+/// A request in progress. While one is alive the model is not unloaded for
+/// idleness; the timeout starts afresh when the last one drops.
+pub(super) struct DeadlineArm {
     runtime: UnloadTimeoutRuntime,
 }
 
@@ -95,7 +97,10 @@ impl UnloadTimeoutRuntime {
         runtime
     }
 
-    fn begin_request(&self) -> DeadlineArm {
+    /// Marks a request as started. Taken when a transcription request arrives,
+    /// before its upload and conversion: those can outlast the timeout, and the
+    /// model the client loaded for this very request must still be there after.
+    pub(super) fn begin_request(&self) -> DeadlineArm {
         if self.timeout.is_some() {
             if let Ok(mut state) = self.state.lock() {
                 state.active_requests += 1;
@@ -115,10 +120,19 @@ impl UnloadTimeoutRuntime {
         }
     }
 
-    pub(super) fn try_acquire(&self, state: Arc<Mutex<ServerState>>) -> Result<ModelLease, TryLockError> {
-        let guard = state.try_lock_owned()?;
-        let activity = self.begin_request();
-        Ok(ModelLease {
+    /// Exclusive model access for a request that already holds `activity`,
+    /// waiting up to `wait` for whoever has it now. A cancelled transcription
+    /// keeps the model for the moment it takes to notice, and the request that
+    /// replaces it arrives in that moment: turning it away at once as busy
+    /// failed every cancel-and-retry. `None` when the wait runs out.
+    pub(super) async fn acquire_within(
+        &self,
+        state: Arc<Mutex<ServerState>>,
+        activity: DeadlineArm,
+        wait: Duration,
+    ) -> Option<ModelLease> {
+        let guard = tokio::time::timeout(wait, state.lock_owned()).await.ok()?;
+        Some(ModelLease {
             guard,
             _deadline_arm: activity,
         })
@@ -236,6 +250,95 @@ mod tests {
         drop(request);
         tokio::time::advance(Duration::from_secs(300)).await;
         assert!(wait.await);
+    }
+
+    fn runtime(timeout: Duration) -> UnloadTimeoutRuntime {
+        let deadline = Some(Instant::now() + timeout);
+        let (deadline_tx, _) = watch::channel(deadline);
+        UnloadTimeoutRuntime {
+            timeout: Some(timeout),
+            deadline: deadline_tx,
+            state: Arc::new(StdMutex::new(ActivityState {
+                active_requests: 0,
+                deadline,
+            })),
+        }
+    }
+
+    const LOCK_WAIT: Duration = Duration::from_secs(15);
+
+    /// The request that follows a cancel finds the model still held; it gets it
+    /// as soon as the cancelled one lets go.
+    #[tokio::test(start_paused = true)]
+    async fn a_request_waits_for_the_model_instead_of_failing_as_busy() {
+        let runtime = runtime(Duration::from_secs(300));
+        let server_state = Arc::new(Mutex::new(ServerState::new()));
+        let unwinding = runtime.acquire(Arc::clone(&server_state)).await;
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(14)).await;
+            drop(unwinding);
+        });
+
+        let started = Instant::now();
+        let activity = runtime.begin_request();
+        let lease = runtime.acquire_within(Arc::clone(&server_state), activity, LOCK_WAIT).await;
+        assert!(lease.is_some(), "turned away while the model was being released");
+        assert_eq!(started.elapsed(), Duration::from_secs(14));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_model_held_past_the_wait_is_busy() {
+        let runtime = runtime(Duration::from_secs(300));
+        let server_state = Arc::new(Mutex::new(ServerState::new()));
+        let _transcribing = runtime.acquire(Arc::clone(&server_state)).await;
+
+        let started = Instant::now();
+        let activity = runtime.begin_request();
+        let lease = runtime.acquire_within(Arc::clone(&server_state), activity, LOCK_WAIT).await;
+        assert!(lease.is_none());
+        assert_eq!(started.elapsed(), LOCK_WAIT);
+        // The request that gave up no longer counts as activity; the one transcribing does.
+        assert_eq!(runtime.state.lock().unwrap().active_requests, 1);
+    }
+
+    /// An upload or a conversion longer than the timeout: the model must not be
+    /// unloaded under the request that is about to use it.
+    #[tokio::test(start_paused = true)]
+    async fn a_request_holds_off_unloading_from_the_moment_it_arrives() {
+        let runtime = runtime(Duration::from_secs(300));
+        let server_state = Arc::new(Mutex::new(ServerState::new()));
+
+        tokio::time::advance(Duration::from_secs(299)).await;
+        let activity = runtime.begin_request();
+        // Still uploading, nothing locked, long past the original deadline.
+        tokio::time::advance(Duration::from_secs(3600)).await;
+        assert!(!runtime.can_unload());
+
+        let lease = runtime
+            .acquire_within(Arc::clone(&server_state), activity, LOCK_WAIT)
+            .await
+            .expect("the model is free");
+        tokio::time::advance(Duration::from_secs(3600)).await;
+        assert!(!runtime.can_unload());
+
+        drop(lease);
+        tokio::time::advance(Duration::from_secs(299)).await;
+        assert!(!runtime.can_unload());
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert!(runtime.can_unload());
+    }
+
+    /// A request that never reaches the model (a rejected form, a client that
+    /// went away mid-upload) gives the timer back.
+    #[tokio::test(start_paused = true)]
+    async fn an_abandoned_request_rearms_the_timeout() {
+        let runtime = runtime(Duration::from_secs(300));
+        let activity = runtime.begin_request();
+        tokio::time::advance(Duration::from_secs(1000)).await;
+        assert!(!runtime.can_unload());
+        drop(activity);
+        tokio::time::advance(Duration::from_secs(300)).await;
+        assert!(runtime.can_unload());
     }
 
     #[tokio::test(start_paused = true)]
