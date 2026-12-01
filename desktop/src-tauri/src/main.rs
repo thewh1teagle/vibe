@@ -14,6 +14,8 @@ mod handoff;
 mod keepawake;
 mod logging;
 mod meeting_prompt;
+mod recorder;
+mod recording_indicator;
 mod server;
 mod setup;
 mod startup_cleanup;
@@ -146,6 +148,13 @@ async fn main() -> Result<()> {
             cmd::files::get_default_projects_path,
             cmd::audio::get_audio_devices,
             cmd::audio::start_record,
+            recorder::stop_recording,
+            recorder::recording_state,
+            recorder::complete_recording,
+            recorder::list_interrupted_recordings,
+            recorder::recover_recording,
+            recorder::discard_recording,
+            recording_indicator::hide_recording_indicator,
             cmd::app::get_models_folder,
             cmd::app::get_logs_folder,
             cmd::app::show_log_path,
@@ -201,6 +210,8 @@ async fn main() -> Result<()> {
             }
         }
         tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
+            // First: a recording in progress is finalised on disk before anything else goes away.
+            recorder::flush_on_exit(app);
             // Both events fire on a normal quit (and the tray's `app.exit(0)` bypasses the
             // webview entirely), so report the clean exit exactly once, from whichever
             // arrives first. Nothing here prevents the exit, so this is never a false signal.

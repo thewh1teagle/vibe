@@ -50,8 +50,9 @@ url = "2.5.8"
 showfile = "0.1.1"
 futures = "0.3.31"
 futures-util = "0.3"
-cpal = "0.18.2"
-hound = "3.5.1"
+# pulseaudio: PulseAudio and PipeWire (pipewire-pulse) on Linux, where system audio is a sink monitor.
+# Pure Rust and Linux-only; without a sound server cpal falls back to ALSA by itself.
+cpal = { version = "0.18.2", features = ["pulseaudio"] }
 rand = "0.9.2"
 # Anonymous, locally generated analytics install id
 uuid = { version = "1", features = ["v4"] }
@@ -84,6 +85,10 @@ hex = "0.4"
 # The updater keeps a downloaded package on disk between runs and checks its signature again before use
 minisign-verify = "0.2"
 base64 = "0.22"
+
+[dev-dependencies]
+# Reads the recorder's WAV files back in tests, as an independent check of its own headers
+hound = "3.5.1"
 
 # Linux
 [target.'cfg(target_os = "linux")'.dependencies]
