@@ -1,8 +1,7 @@
-import { listen } from '@tauri-apps/api/event'
 import { AnimatePresence, motion } from 'framer-motion'
-import { FolderOpen, Link2, Mic, Plus, Square, Upload, X } from 'lucide-react'
+import { FolderOpen, Link2, Mic, Plus, Upload, X } from 'lucide-react'
 import { siFacebook, siInstagram, siTiktok, siX, siYoutube } from 'simple-icons'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect } from 'react'
 import { m } from '~/paraglide/messages.js'
 import AudioDeviceInput from '~/components/audio-device-input'
 import { Button } from '~/components/ui/button'
@@ -11,74 +10,10 @@ import { Spinner } from '~/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
 import { cn } from '~/lib/style'
 import { parseMediaLinks } from '~/lib/ytdlp'
+import { useRecordingController } from '~/providers/recording'
 import { useSession, type IdlePanel } from '../session'
 import QuietRow from './quiet-row'
-
-function formatElapsed(seconds: number) {
-	const minutes = Math.floor(seconds / 60)
-	return `${String(minutes).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
-}
-
-// Live capture meter — five hairline bars driven by the backend's `record_level` event
-// (a 0..1 peak, throttled to ~10/s). Center bars react hardest so the shape reads as a voice.
-const BAR_WEIGHTS = [0.5, 0.78, 1, 0.78, 0.5]
-const BAR_MIN_HEIGHT = 6
-const BAR_MAX_HEIGHT = 18
-/** Below this the capture counts as silence. */
-const SILENCE_LEVEL = 0.03
-/** How long silence must hold before the meter drops to dim stubs. */
-const SILENCE_HOLD_MS = 1000
-const METER_TICK_MS = 60
-/** No event for this long means the stream stalled — let the target fall back to zero. */
-const LEVEL_STALE_MS = 160
-
-function LevelMeter() {
-	const [level, setLevel] = useState(0)
-	const [silent, setSilent] = useState(false)
-	// Refs keep the audio-rate values out of the render path; only the smoothed level is state.
-	const targetRef = useRef(0)
-	const lastEventRef = useRef(Date.now())
-	const lastSoundRef = useRef(Date.now())
-
-	useEffect(() => {
-		const unlisten = listen<number>('record_level', ({ payload }) => {
-			const next = typeof payload === 'number' && Number.isFinite(payload) ? Math.min(Math.max(payload, 0), 1) : 0
-			targetRef.current = next
-			lastEventRef.current = Date.now()
-			if (next > SILENCE_LEVEL) lastSoundRef.current = Date.now()
-		})
-
-		const timer = window.setInterval(() => {
-			const now = Date.now()
-			// A dead device emits nothing at all — decay so it can't freeze mid-bar.
-			if (now - lastEventRef.current > LEVEL_STALE_MS) targetRef.current *= 0.6
-			// Fast attack, slower release: peaks stay legible, the fall stays calm.
-			setLevel((prev) => {
-				const target = targetRef.current
-				const eased = prev + (target - prev) * (target > prev ? 0.7 : 0.3)
-				return Math.abs(eased - target) < 0.004 ? target : eased
-			})
-			setSilent(now - lastSoundRef.current > SILENCE_HOLD_MS)
-		}, METER_TICK_MS)
-
-		return () => {
-			window.clearInterval(timer)
-			unlisten.then((fn) => fn())
-		}
-	}, [])
-
-	return (
-		<span aria-hidden className={cn('flex h-[18px] items-center gap-[3px]', silent && 'opacity-40')}>
-			{BAR_WEIGHTS.map((weight, index) => (
-				<span
-					key={index}
-					className="w-[2px] rounded-full bg-foreground transition-[height] duration-75 ease-out"
-					style={{ height: silent ? BAR_MIN_HEIGHT : BAR_MIN_HEIGHT + level * weight * (BAR_MAX_HEIGHT - BAR_MIN_HEIGHT) }}
-				/>
-			))}
-		</span>
-	)
-}
+import RecordLive from './record-live'
 
 /** One segment of the joined source switcher: icon-only keys, the active one reads as raised. */
 function Segment({ active, label, onClick, children }: { active?: boolean; label: string; onClick: () => void; children: React.ReactNode }) {
@@ -103,27 +38,18 @@ function Segment({ active, label, onClick, children }: { active?: boolean; label
 }
 
 function RecordPanel() {
-	const { recording, recordElapsed, preference } = useSession()
+	const { recording, preference } = useSession()
+	const controller = useRecordingController()
 
 	useEffect(() => {
 		// The recording hook loads audio devices for this tab only.
 		preference.setHomeTab('record')
+		// While this panel is on screen it is the recording's controls; elsewhere the compact bar is.
+		controller.setPanelVisible(true)
+		return () => controller.setPanelVisible(false)
 	}, [])
 
-	if (recording.isRecording) {
-		return (
-			<div className="flex flex-col items-center gap-4 py-2.5">
-				<div className="flex items-center gap-3">
-					<LevelMeter />
-					<span className="font-mono text-2xl tracking-tight tabular-nums">{formatElapsed(recordElapsed)}</span>
-				</div>
-				<Button onClick={() => recording.stopRecord()} className="h-10 w-full rounded-xl">
-					<Square className="h-3.5 w-3.5 fill-current" />
-					{m.stopRecording()}
-				</Button>
-			</div>
-		)
-	}
+	if (recording.phase === 'recording' || recording.phase === 'saving') return <RecordLive />
 
 	return (
 		// Device labels become eyebrows and the triggers drop to h-10 so the panel stays a compact
@@ -135,13 +61,20 @@ function RecordPanel() {
 			)}>
 			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 [&>div]:space-y-1.5 [&_button]:h-10 [&_button]:rounded-xl">
 				<AudioDeviceInput type="input" devices={recording.devices} device={recording.inputDevice} setDevice={recording.setInputDevice} />
-				<AudioDeviceInput type="output" devices={recording.devices} device={recording.outputDevice} setDevice={recording.setOutputDevice} />
+				<AudioDeviceInput
+					type="output"
+					devices={recording.devices}
+					device={recording.outputDevice}
+					setDevice={recording.setOutputDevice}
+					disabled={recording.systemAudioUnavailable}
+					hint={recording.systemAudioUnavailable ? m.recordingSystemAudioNeedsSoundServer() : undefined}
+				/>
 			</div>
 			<Button
-				onClick={() => recording.startRecord()}
-				disabled={!preference.modelPath || (!recording.inputDevice && !recording.outputDevice)}
+				onClick={() => void recording.startRecord()}
+				disabled={!preference.modelPath || recording.phase === 'starting' || (!recording.inputDevice && !recording.outputDevice)}
 				className="h-10 w-full rounded-xl disabled:opacity-40">
-				<Mic className="h-4 w-4" />
+				{recording.phase === 'starting' ? <Spinner className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
 				{m.startRecord()}
 			</Button>
 		</div>
@@ -319,10 +252,11 @@ function LinkPanel() {
 }
 
 export default function IdleHero() {
-	const { dragging, browse, collectingFolder, panel, setPanel, link, recording } = useSession()
+	const { dragging, browse, collectingFolder, panel, setPanel, link } = useSession()
 
 	function selectPanel(next: IdlePanel) {
-		if (recording.isRecording || next === panel) return
+		// A live recording no longer pins this tab: Stop follows the user in the recording bar (#1772).
+		if (next === panel) return
 		setPanel(next)
 		if (next === 'link') void link.switchToLinkTab()
 	}

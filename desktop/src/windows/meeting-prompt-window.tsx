@@ -77,7 +77,13 @@ export default function MeetingPromptWindow() {
 
 	const [state, setState] = useState<MeetingPromptState | null>(null)
 	const [busy, setBusy] = useState(false)
-	const [sources, setSources] = useState<MeetingRecordingOptions>({ microphone: true, systemAudio: true })
+	// The prompt records what the Record tab would: a source set to "None" there is not offered here,
+	// and a ticked one uses the tab's saved device. Unticking only leaves a source out of this recording.
+	const [available] = useState<MeetingRecordingOptions>(() => ({
+		microphone: readConfig<string | null>(CONFIG_KEYS.inputDeviceId, null) !== '',
+		systemAudio: readConfig<string | null>(CONFIG_KEYS.outputDeviceId, null) !== '',
+	}))
+	const [sources, setSources] = useState<MeetingRecordingOptions>(available)
 	const theme = readConfig<'light' | 'dark'>(CONFIG_KEYS.theme, window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
 	const direction = getTextDirection(configuredLocale)
 
@@ -192,12 +198,18 @@ export default function MeetingPromptWindow() {
 					</div>
 				</div>
 				<div className="flex gap-1.5" aria-label={m.recordingControls()}>
-					<SourceChoice checked={sources.microphone} icon={Mic} label={m.microphone()} disabled={busy} onClick={() => toggleSource('microphone')} />
+					<SourceChoice
+						checked={sources.microphone}
+						icon={Mic}
+						label={m.microphone()}
+						disabled={busy || !available.microphone}
+						onClick={() => toggleSource('microphone')}
+					/>
 					<SourceChoice
 						checked={sources.systemAudio}
 						icon={Volume2}
-						label={m.systemAudioPermission()}
-						disabled={busy}
+						label={m.systemAudio()}
+						disabled={busy || !available.systemAudio}
 						onClick={() => toggleSource('systemAudio')}
 					/>
 				</div>

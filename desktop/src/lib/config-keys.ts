@@ -56,6 +56,8 @@ export const CONFIG_KEYS = {
 	recordingShortcut: 'recording.shortcut',
 	meetingDetectionEnabled: 'recording.meetingDetectionEnabled',
 	autoTranscribeAfterRecording: 'recording.autoTranscribeAfterRecording',
+	/** Show the floating level indicator while recording with the main window hidden. Read by Rust, which owns the window; default on. */
+	recordingIndicatorEnabled: 'recording_indicator_enabled',
 
 	// Reading the transcript
 	textAreaDirection: 'transcript.textDirection',
@@ -98,6 +100,8 @@ export const CONFIG_KEYS = {
 
 	// UI state that is remembered but not really a setting
 	homeTab: 'ui.homeTab',
+	/** The one-time "you are running the Intel build on Apple silicon" notice was shown. */
+	rosettaNoticeShown: 'ui.rosettaNoticeShown',
 } as const
 
 export type ConfigKey = (typeof CONFIG_KEYS)[keyof typeof CONFIG_KEYS]

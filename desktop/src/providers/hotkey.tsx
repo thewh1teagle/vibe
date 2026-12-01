@@ -1,13 +1,14 @@
 import { ReactNode, createContext, useContext, useEffect, useRef, useState, useCallback } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { notify } from '~/lib/notify'
-import { emit, listen } from '@tauri-apps/api/event'
+import { listen } from '@tauri-apps/api/event'
 import { register, unregister, isRegistered } from '@tauri-apps/plugin-global-shortcut'
 import * as clipboard from '@tauri-apps/plugin-clipboard-manager'
 import { errorCode, trackTranscribeFailed, trackTranscribeStarted, trackTranscribeSucceeded } from '~/lib/analytics'
 import { AudioDevice, selectInputDevice } from '~/lib/audio'
 import { CONFIG_KEYS } from '~/lib/config-keys'
 import { gpuOutOfMemoryBefore } from '~/lib/gpu-memory'
+import { discardRecording, RECORD_EVENTS, stopRecording, type RecordFinishEvent } from '~/lib/recorder'
 import { readConfig, usePersisted } from '~/lib/config-store'
 import { createClient, fillPrompt } from '~/lib/ai'
 import { withoutUnsupportedOptions } from '~/lib/model'
@@ -157,7 +158,7 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 		if (!isHotkeyRecordingRef.current || isStoppingRef.current) return
 		isStoppingRef.current = true
 		try {
-			await emit('stop_record')
+			await stopRecording()
 		} catch (error) {
 			isStoppingRef.current = false
 			throw error
@@ -166,10 +167,10 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 
 	// Listen for record_finish and process when hotkey-triggered
 	useEffect(() => {
-		const unlisten = listen<{ path: string; name: string }>('record_finish', async (event) => {
+		const unlisten = listen<RecordFinishEvent>(RECORD_EVENTS.finish, async (event) => {
 			if (!isHotkeyRecordingRef.current) return
 
-			const { path } = event.payload
+			const { path, sessionId } = event.payload
 
 			showIndicator('transcribing')
 
@@ -245,6 +246,9 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 				isHotkeyRecordingRef.current = false
 				hotkeyRecordingActive = false
 				setIsHotkeyRecording(false)
+				// Dictated audio is not a project: once the text is out, nothing of the session is kept,
+				// so it can never come back later as an "interrupted recording".
+				if (sessionId) void discardRecording(sessionId).catch((error) => console.error('could not discard the dictation capture:', error))
 			}
 		})
 

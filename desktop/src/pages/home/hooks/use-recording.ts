@@ -1,17 +1,21 @@
-import { emit } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
-import { type SetStateAction, useContext, useEffect, useState } from 'react'
-import { resolveSavedDevice, warnDeviceFallback, type AudioDevice, type StartRecordOutcome } from '~/lib/audio'
+import { platform } from '@tauri-apps/plugin-os'
+import { type SetStateAction, useEffect, useState } from 'react'
+import { isLegacyLinuxDeviceId, resolveRecordingSources, warnDeviceFallback, type AudioDevice } from '~/lib/audio'
 import { CONFIG_KEYS } from '~/lib/config-keys'
 import { usePersisted } from '~/lib/config-store'
-import { KEEP_AWAKE, startKeepAwake, stopKeepAwake } from '~/lib/keep-awake'
-import { ensureSystemAudioPermission } from '~/lib/permissions'
-import { ErrorModalContext } from '~/providers/error-modal'
 import { usePreferenceProvider } from '~/providers/preference'
+import { useRecordingController, useRecordingState } from '~/providers/recording'
 
+/**
+ * The Record tab: which devices are picked, and the buttons. The recording itself belongs to the
+ * app-level recording provider; the saved picks written here are what it (and so the shortcut and
+ * the meeting prompt) resolves when a recording starts.
+ */
 export function useRecording(onBeforeStart: () => void) {
 	const preference = usePreferenceProvider()
-	const { setState: setErrorModal } = useContext(ErrorModalContext)
+	const controller = useRecordingController()
+	const state = useRecordingState()
 	const [devices, setDevices] = useState<AudioDevice[]>([])
 	const [savedInputDeviceId, setSavedInputDeviceId] = usePersisted<string | null>(CONFIG_KEYS.inputDeviceId, null)
 	const [savedOutputDeviceId, setSavedOutputDeviceId] = usePersisted<string | null>(CONFIG_KEYS.outputDeviceId, null)
@@ -19,7 +23,7 @@ export function useRecording(onBeforeStart: () => void) {
 	const [savedOutputDeviceName, setSavedOutputDeviceName] = usePersisted<string | null>(CONFIG_KEYS.outputDeviceName, null)
 	const [inputDevice, setInputDevice] = useState<AudioDevice | null>(null)
 	const [outputDevice, setOutputDevice] = useState<AudioDevice | null>(null)
-	const [isRecording, setIsRecording] = useState(false)
+	const [systemAudioAvailable, setSystemAudioAvailable] = useState(true)
 	const [recordingName, setRecordingName] = useState('')
 
 	function setInputDeviceAndSave(value: SetStateAction<AudioDevice | null>) {
@@ -38,51 +42,31 @@ export function useRecording(onBeforeStart: () => void) {
 
 	async function loadAudioDevices() {
 		const newDevices = await invoke<AudioDevice[]>('get_audio_devices')
+		const os = platform()
 		// A saved device that is not connected shows the default in its place, with a warning. The
 		// saved choice itself is left alone, so the device comes back once it reconnects.
-		const input = resolveSavedDevice(newDevices, true, savedInputDeviceId)
-		const output = resolveSavedDevice(newDevices, false, savedOutputDeviceId)
-		if (input.missing) warnDeviceFallback(savedInputDeviceName ?? String(savedInputDeviceId), input.device?.name ?? null, `in:${savedInputDeviceId}`)
-		if (output.missing) warnDeviceFallback(savedOutputDeviceName ?? String(savedOutputDeviceId), output.device?.name ?? null, `out:${savedOutputDeviceId}`)
-		setInputDevice(input.device)
-		setOutputDevice(output.device)
+		const resolved = resolveRecordingSources(
+			newDevices,
+			{ inputId: savedInputDeviceId, outputId: savedOutputDeviceId, inputName: savedInputDeviceName, outputName: savedOutputDeviceName },
+			{ platform: os },
+		)
+		for (const device of resolved.missing) warnDeviceFallback(device.name, device.fallback, `${device.isInput ? 'in' : 'out'}:${device.savedId}`)
+		// An `alsa:` id from before 3.4 can never match again: forget it, so this is the last fallback.
+		if (isLegacyLinuxDeviceId(savedInputDeviceId, os)) setSavedInputDeviceId(null)
+		if (isLegacyLinuxDeviceId(savedOutputDeviceId, os)) setSavedOutputDeviceId(null)
+		setInputDevice(resolved.microphone)
+		setOutputDevice(resolved.systemAudio)
+		setSystemAudioAvailable(resolved.systemAudioAvailable)
 		setDevices(newDevices)
 	}
 
 	useEffect(() => {
-		if (preference.homeTab === 'record') loadAudioDevices()
+		if (preference.homeTab === 'record') void loadAudioDevices().catch((error) => console.error('could not list audio devices:', error))
 	}, [preference.homeTab])
 
 	async function startRecord() {
-		if (outputDevice && !(await ensureSystemAudioPermission())) return
-		startKeepAwake(KEEP_AWAKE.record)
 		onBeforeStart()
-		setIsRecording(true)
-		const selectedDevices = [inputDevice, outputDevice].filter((device): device is AudioDevice => device !== null)
-		try {
-			const outcome = await invoke<StartRecordOutcome | null>('start_record', {
-				devices: selectedDevices,
-				recordingName: recordingName.trim() || null,
-			})
-			// Unplugged between loading the list and pressing record: Rust recorded from the default.
-			for (const fallback of outcome?.deviceFallbacks ?? []) warnDeviceFallback(fallback.requested, fallback.used)
-		} catch (error) {
-			stopKeepAwake(KEEP_AWAKE.record)
-			setIsRecording(false)
-			console.error('startRecord error: ', error)
-			setErrorModal?.({ log: String(error), open: true })
-		}
-	}
-
-	async function stopRecord() {
-		try {
-			await emit('stop_record')
-		} catch (error) {
-			stopKeepAwake(KEEP_AWAKE.record)
-			setIsRecording(false)
-			console.error('stopRecord error: ', error)
-			setErrorModal?.({ log: String(error), open: true })
-		}
+		await controller.start('button', { name: recordingName })
 	}
 
 	return {
@@ -90,13 +74,16 @@ export function useRecording(onBeforeStart: () => void) {
 		setDevices,
 		inputDevice,
 		outputDevice,
-		isRecording,
-		setIsRecording,
+		/** Linux without PipeWire or PulseAudio lists no system-audio device at all. */
+		systemAudioUnavailable: platform() === 'linux' && !systemAudioAvailable,
+		isRecording: state.live,
+		phase: state.phase,
+		sources: state.sources,
 		recordingName,
 		setRecordingName,
 		setInputDevice: setInputDeviceAndSave,
 		setOutputDevice: setOutputDeviceAndSave,
 		startRecord,
-		stopRecord,
+		stopRecord: controller.stop,
 	}
 }

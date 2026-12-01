@@ -39,17 +39,25 @@ export function isLegacyDeviceId(id: string) {
 }
 
 /**
+ * Linux ids were `alsa:<name>` until 3.4 and are `pulseaudio:<name>` since, so an `alsa:` id can
+ * never match again. It is not a disconnected device: no warning, just the default from now on.
+ */
+export function isLegacyLinuxDeviceId(id: string | null, platform: string) {
+	return platform === 'linux' && typeof id === 'string' && id.startsWith('alsa:')
+}
+
+/**
  * The saved device of one direction, or the system default when there is none.
  *
  * `''` is the user's explicit "don't record" choice. A saved device that is not connected resolves
  * to the default with `missing` set, so the caller tells the user rather than switching silently,
  * and keeps the saved id so the device comes back when it reconnects.
  */
-export function resolveSavedDevice(devices: AudioDevice[], isInput: boolean, savedId: string | null): SavedDeviceResolution {
+export function resolveSavedDevice(devices: AudioDevice[], isInput: boolean, savedId: string | null, platform = ''): SavedDeviceResolution {
 	const candidates = devices.filter((device) => device.isInput === isInput)
 	if (savedId === '') return { device: null, missing: false }
 	const fallback = candidates.find((device) => device.isDefault) ?? null
-	if (savedId === null || isLegacyDeviceId(savedId)) return { device: fallback, missing: false }
+	if (savedId === null || isLegacyDeviceId(savedId) || isLegacyLinuxDeviceId(savedId, platform)) return { device: fallback, missing: false }
 	const saved = candidates.find((device) => device.id === savedId)
 	return saved ? { device: saved, missing: false } : { device: fallback, missing: true }
 }
@@ -57,6 +65,69 @@ export function resolveSavedDevice(devices: AudioDevice[], isInput: boolean, sav
 /** The microphone picked on the home page, or the system default when none was picked or it is gone. */
 export function selectInputDevice(devices: AudioDevice[], savedId: string | null): AudioDevice | null {
 	return resolveSavedDevice(devices, true, savedId).device
+}
+
+/** What the Record tab has saved: `null` = system default, `''` = "None", else a device id. */
+export interface SavedRecordingDevices {
+	inputId: string | null
+	outputId: string | null
+	inputName?: string | null
+	outputName?: string | null
+}
+
+/** Which sources one recording may use. The meeting prompt unticks one; everything else takes both. */
+export interface RecordingSourceChoice {
+	microphone: boolean
+	systemAudio: boolean
+}
+
+/** A saved device that is not connected, and the default standing in for it. */
+export interface MissingRecordingDevice {
+	isInput: boolean
+	savedId: string
+	/** The saved display name, or the id when no name was kept. */
+	name: string
+	fallback: string | null
+}
+
+export interface ResolvedRecordingSources {
+	microphone: AudioDevice | null
+	systemAudio: AudioDevice | null
+	/** Exactly what goes to `start_record`, microphone first. */
+	devices: AudioDevice[]
+	/** Saved devices that are not connected, among the sources that will be recorded. */
+	missing: MissingRecordingDevice[]
+	/** False when the device list has no system-audio entry at all (Linux without a sound server). */
+	systemAudioAvailable: boolean
+}
+
+/**
+ * The devices a recording starts with. One resolver for the Record button, the global shortcut and
+ * the meeting prompt, so all three record exactly what the Record tab shows: the saved device of
+ * each direction, the system default when none was saved, nothing for an explicit "None".
+ * `choice` can only remove a source for this one recording, never add one the tab excludes.
+ */
+export function resolveRecordingSources(
+	devices: AudioDevice[],
+	saved: SavedRecordingDevices,
+	options: { platform?: string; choice?: RecordingSourceChoice } = {},
+): ResolvedRecordingSources {
+	const platform = options.platform ?? ''
+	const choice = options.choice ?? { microphone: true, systemAudio: true }
+	const input = choice.microphone ? resolveSavedDevice(devices, true, saved.inputId, platform) : { device: null, missing: false }
+	const output = choice.systemAudio ? resolveSavedDevice(devices, false, saved.outputId, platform) : { device: null, missing: false }
+	const missing: MissingRecordingDevice[] = []
+	if (input.missing) missing.push({ isInput: true, savedId: String(saved.inputId), name: saved.inputName ?? String(saved.inputId), fallback: input.device?.name ?? null })
+	if (output.missing) {
+		missing.push({ isInput: false, savedId: String(saved.outputId), name: saved.outputName ?? String(saved.outputId), fallback: output.device?.name ?? null })
+	}
+	return {
+		microphone: input.device,
+		systemAudio: output.device,
+		devices: [input.device, output.device].filter((device): device is AudioDevice => device !== null),
+		missing,
+		systemAudioAvailable: devices.some((device) => !device.isInput),
+	}
 }
 
 /**

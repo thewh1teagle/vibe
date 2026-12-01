@@ -1,16 +1,14 @@
-import { invoke } from '@tauri-apps/api/core'
 import { emit, listen } from '@tauri-apps/api/event'
 import { isRegistered, register, unregister } from '@tauri-apps/plugin-global-shortcut'
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { resolveSavedDevice, warnDeviceFallback, type AudioDevice, type StartRecordOutcome } from '~/lib/audio'
 import { CONFIG_KEYS } from '~/lib/config-keys'
-import { readConfig, usePersisted } from '~/lib/config-store'
+import { usePersisted } from '~/lib/config-store'
 import { getDefaultRecordingShortcut } from '~/lib/config'
 import type { MeetingRecordingOptions } from '~/lib/meeting-prompt'
-import { ensureSystemAudioPermission } from '~/lib/permissions'
 import { m } from '~/paraglide/messages.js'
 import { useHotkeyProvider } from './hotkey'
+import { useRecordingController } from './recording'
 
 interface RecordingShortcutContextValue {
 	recordingShortcutEnabled: boolean
@@ -19,9 +17,6 @@ interface RecordingShortcutContextValue {
 	setRecordingShortcut: (shortcut: string) => void
 	/** Suspend the registered shortcut while ShortcutRecorder captures a replacement. */
 	setRecordingShortcutCapturing: (capturing: boolean) => void
-	/** Keep the global toggle synchronized with recordings started from the regular UI. */
-	setNormalRecordingActive: (active: boolean) => void
-	isShortcutRecording: boolean
 }
 
 const RecordingShortcutContext = createContext<RecordingShortcutContextValue | null>(null)
@@ -38,98 +33,34 @@ function errorDescription(error: unknown) {
 
 export function RecordingShortcutProvider({ children }: { children: ReactNode }) {
 	const dictation = useHotkeyProvider()
-	const dictationRecordingRef = useRef(dictation.isHotkeyRecording)
+	const controller = useRecordingController()
 	const [recordingShortcutEnabled, setRecordingShortcutEnabled] = usePersisted(CONFIG_KEYS.recordingShortcutEnabled, false)
 	const [recordingShortcut, setRecordingShortcut] = usePersisted(CONFIG_KEYS.recordingShortcut, getDefaultRecordingShortcut())
 	const [capturing, setCapturing] = useState(false)
-	const [isShortcutRecording, setIsShortcutRecording] = useState(false)
-	const recordingRef = useRef(false)
-	const normalRecordingActiveRef = useRef(false)
-	const startingRef = useRef(false)
-	const stoppingRef = useRef(false)
 	const pressedRef = useRef(false)
 	const registeredRef = useRef<string | null>(null)
 	const registrationQueueRef = useRef<Promise<void>>(Promise.resolve())
 
-	useEffect(() => {
-		dictationRecordingRef.current = dictation.isHotkeyRecording
-	}, [dictation.isHotkeyRecording])
+	/**
+	 * One key, one recording: it stops whatever is recording (however it was started) and otherwise
+	 * starts exactly what the Record tab would, through the same resolver as its button.
+	 */
+	const toggleRecording = useCallback(() => {
+		const { phase } = controller.getSnapshot()
+		if (phase === 'recording') void controller.stop()
+		else if (phase === 'idle') void controller.start('shortcut')
+	}, [controller])
 
-	const startRecording = useCallback(async (options: MeetingRecordingOptions = { microphone: true, systemAudio: false }) => {
-		if (normalRecordingActiveRef.current || startingRef.current || stoppingRef.current) return false
-		if (dictationRecordingRef.current) {
-			toast.error(m.recordingAlreadyInProgress())
-			return false
-		}
-		startingRef.current = true
-		try {
-			const devices = await invoke<AudioDevice[]>('get_audio_devices')
-			const savedMicrophoneId = readConfig<string | null>(CONFIG_KEYS.inputDeviceId, null)
-			const { device: microphone, missing: microphoneMissing } = resolveSavedDevice(devices, true, savedMicrophoneId)
-			const systemAudio = devices.find((device) => device.isDefault && !device.isInput)
-			if (options.microphone && !microphone) throw new Error(m.noDefaultMicrophone())
-			if (options.systemAudio && !systemAudio) throw new Error(m.systemAudioPermissionInfo())
-			if (options.systemAudio && !(await ensureSystemAudioPermission())) return false
-			const selectedDevices = [options.microphone ? microphone : null, options.systemAudio ? systemAudio : null].filter(
-				(device): device is AudioDevice => device != null,
-			)
-			if (selectedDevices.length === 0) throw new Error(m.noDefaultMicrophone())
-			const outcome = await invoke<StartRecordOutcome | null>('start_record', { devices: selectedDevices, recordingName: null })
-			if (options.microphone && microphoneMissing) {
-				const savedName = readConfig<string | null>(CONFIG_KEYS.inputDeviceName, null)
-				warnDeviceFallback(savedName ?? String(savedMicrophoneId), microphone?.name ?? null)
-			}
-			for (const fallback of outcome?.deviceFallbacks ?? []) warnDeviceFallback(fallback.requested, fallback.used)
-			recordingRef.current = true
-			normalRecordingActiveRef.current = true
-			setIsShortcutRecording(true)
-			return true
-		} catch (error) {
-			console.error('Recording shortcut failed to start:', error)
-			toast.error(m.recordingShortcutStartFailed(), { description: errorDescription(error) })
-			return false
-		} finally {
-			startingRef.current = false
-		}
-	}, [])
-
-	const stopRecording = useCallback(async () => {
-		if (!normalRecordingActiveRef.current || stoppingRef.current) return
-		stoppingRef.current = true
-		try {
-			await emit('stop_record')
-		} catch (error) {
-			stoppingRef.current = false
-			console.error('Recording shortcut failed to stop:', error)
-			toast.error(m.recordingShortcutStopFailed(), { description: errorDescription(error) })
-		}
-	}, [])
-
+	// The meeting prompt lives in its own window; it asks this one to record, with its ticked sources.
 	useEffect(() => {
 		const unlisten = listen<MeetingRecordingOptions>('meeting-prompt-start-recording', async ({ payload }) => {
-			const started = await startRecording(payload)
+			const started = await controller.start('meeting', { choice: payload })
 			await emit('meeting-prompt-recording-result', { started })
 		})
 		return () => {
 			unlisten.then((dispose) => dispose())
 		}
-	}, [startRecording])
-
-	useEffect(() => {
-		function resetRecording() {
-			normalRecordingActiveRef.current = false
-			stoppingRef.current = false
-			if (!recordingRef.current) return
-			recordingRef.current = false
-			setIsShortcutRecording(false)
-		}
-		const unlistenFinish = listen('record_finish', resetRecording)
-		const unlistenError = listen('record_error', resetRecording)
-		return () => {
-			unlistenFinish.then((dispose) => dispose())
-			unlistenError.then((dispose) => dispose())
-		}
-	}, [])
+	}, [controller])
 
 	useEffect(() => {
 		let cancelled = false
@@ -158,8 +89,7 @@ export function RecordingShortcutProvider({ children }: { children: ReactNode })
 					}
 					if (pressedRef.current) return
 					pressedRef.current = true
-					if (normalRecordingActiveRef.current) void stopRecording()
-					else void startRecording()
+					toggleRecording()
 				})
 				if (cancelled) {
 					await unregister(recordingShortcut)
@@ -177,7 +107,7 @@ export function RecordingShortcutProvider({ children }: { children: ReactNode })
 			cancelled = true
 			registrationQueueRef.current = registrationQueueRef.current.then(releaseRegisteredShortcut)
 		}
-	}, [capturing, dictation.isHotkeyRecording, recordingShortcut, recordingShortcutEnabled, startRecording, stopRecording])
+	}, [capturing, dictation.isHotkeyRecording, recordingShortcut, recordingShortcutEnabled, toggleRecording])
 
 	const setRecordingShortcutCapturing = useCallback((next: boolean) => {
 		setCapturing(next)
@@ -195,10 +125,6 @@ export function RecordingShortcutProvider({ children }: { children: ReactNode })
 		})
 	}, [])
 
-	const setNormalRecordingActive = useCallback((active: boolean) => {
-		normalRecordingActiveRef.current = active
-	}, [])
-
 	return (
 		<RecordingShortcutContext.Provider
 			value={{
@@ -207,8 +133,6 @@ export function RecordingShortcutProvider({ children }: { children: ReactNode })
 				recordingShortcut,
 				setRecordingShortcut,
 				setRecordingShortcutCapturing,
-				setNormalRecordingActive,
-				isShortcutRecording,
 			}}>
 			{children}
 		</RecordingShortcutContext.Provider>
