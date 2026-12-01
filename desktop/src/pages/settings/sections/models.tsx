@@ -39,7 +39,11 @@ function CatalogRow({ onOpen }: { onOpen: () => void }) {
 								</span>
 							)}
 						</div>
-						<Progress className="progress-aurora mt-1.5 h-1 bg-muted rtl:-scale-x-100" value={active.progress ?? 0} aria-label={m.downloadingModel()} />
+						<Progress
+							className="progress-aurora mt-1.5 h-1 bg-muted rtl:-scale-x-100"
+							value={active.progress ?? 0}
+							aria-label={m.downloadingModel()}
+						/>
 					</>
 				) : (
 					<p className="line-clamp-1 text-xs text-muted-foreground">{m.modelCatalogHint()}</p>
@@ -155,45 +159,48 @@ export function ModelsSection({ vm, onOpenCatalog, focusDownload, onDownloadFocu
 				<CatalogRow onOpen={onOpenCatalog} />
 			</SettingsGroup>
 
-			<SettingsGroup title={m.settingsHardware()}>
-				<SettingsRow label={m.transcribeOnCpu()} description={m.transcribeOnCpuInfo()}>
-					<Switch checked={vm.preference.noGpu} onCheckedChange={vm.preference.setNoGpu} aria-label={m.transcribeOnCpu()} />
-				</SettingsRow>
-
-				{!vm.isMacOS && !vm.preference.noGpu && (
-					<SettingsRow label={m.gpuDevice()}>
-						{vm.gpuDevices.length > 0 ? (
-							<Select
-								value={vm.preference.gpuDevice != null ? String(vm.preference.gpuDevice) : 'auto'}
-								onValueChange={(value) => {
-									vm.preference.setGpuDevice(value === 'auto' ? null : parseInt(value, 10))
-								}}>
-								<SelectTrigger className={`w-56 ${rowControlClass}`}>
-									<SelectValue placeholder={m.gpuDevice()} />
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="auto">{m.auto()}</SelectItem>
-									{vm.gpuDevices.map((device) => (
-										<SelectItem key={device.index} value={String(device.index)}>
-											{device.description}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-						) : (
-							<NumberField
-								aria-label={m.gpuDevice()}
-								value={vm.preference.gpuDevice ?? -1}
-								min={-1}
-								max={16}
-								// Below zero means "no device pinned" — the placeholder the empty field used to show.
-								format={(device) => (device < 0 ? m.auto() : undefined)}
-								onChange={(value) => vm.preference.setGpuDevice(value < 0 ? null : value)}
-							/>
-						)}
+			{/* An Intel Mac has no GPU backend (the engine lists no device): there is nothing to switch off. */}
+			{!(vm.isMacOS && vm.gpuDevicesLoaded && vm.gpuDevices.length === 0) && (
+				<SettingsGroup title={m.settingsHardware()}>
+					<SettingsRow label={m.transcribeOnCpu()} description={m.transcribeOnCpuInfo()}>
+						<Switch checked={vm.preference.noGpu} onCheckedChange={vm.preference.setNoGpu} aria-label={m.transcribeOnCpu()} />
 					</SettingsRow>
-				)}
-			</SettingsGroup>
+
+					{!vm.isMacOS && !vm.preference.noGpu && (
+						<SettingsRow label={m.gpuDevice()}>
+							{vm.gpuDevices.length > 0 ? (
+								<Select
+									value={vm.preference.gpuDevice != null ? String(vm.preference.gpuDevice) : 'auto'}
+									onValueChange={(value) => {
+										vm.preference.setGpuDevice(value === 'auto' ? null : parseInt(value, 10))
+									}}>
+									<SelectTrigger className={`w-56 ${rowControlClass}`}>
+										<SelectValue placeholder={m.gpuDevice()} />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="auto">{m.auto()}</SelectItem>
+										{vm.gpuDevices.map((device) => (
+											<SelectItem key={device.index} value={String(device.index)}>
+												{device.description}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							) : (
+								<NumberField
+									aria-label={m.gpuDevice()}
+									value={vm.preference.gpuDevice ?? -1}
+									min={-1}
+									max={16}
+									// Below zero means "no device pinned" — the placeholder the empty field used to show.
+									format={(device) => (device < 0 ? m.auto() : undefined)}
+									onChange={(value) => vm.preference.setGpuDevice(value < 0 ? null : value)}
+								/>
+							)}
+						</SettingsRow>
+					)}
+				</SettingsGroup>
+			)}
 
 			{vm.corruptModels.length > 0 && (
 				<SettingsGroup title={m.modelFileCorrupt()}>

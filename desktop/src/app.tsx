@@ -16,7 +16,11 @@ import ErrorModalWithContext from './components/error-modal-with-context'
 import HandoffTranscriptSaver from './components/handoff-transcript-saver'
 import { FilesProvider } from './providers/files-provider'
 import { HotkeyProvider } from './providers/hotkey'
+import { RecordingProvider } from './providers/recording'
 import { RecordingShortcutProvider } from './providers/recording-shortcut'
+import EngineMissingDialog from './components/engine-missing-dialog'
+import LaunchNotices from './components/launch-notices'
+import RecordingBar from './components/recording-bar'
 import { ToastProvider } from './providers/toast'
 import { Toaster } from '~/components/ui/sonner'
 import { TooltipProvider } from '~/components/ui/tooltip'
@@ -52,19 +56,25 @@ function AppContent() {
 						<TooltipProvider>
 							<ToastProvider>
 								<HotkeyProvider>
-									<RecordingShortcutProvider>
-										<ErrorModalWithContext />
-										<UpdateProgress />
-										{/* Phone transcriptions arrive while the user is elsewhere, so this must outlive any page. */}
-										<HandoffTranscriptSaver />
-										<FilesProvider>
-											<Routes>
-												<Route path="/" element={<MainPage />} />
-												<Route path="/setup" element={<SetupPage />} />
-											</Routes>
-										</FilesProvider>
-										<Toaster position="bottom-right" />
-									</RecordingShortcutProvider>
+									{/* Above the routes: a recording outlives the page it was started from. */}
+									<RecordingProvider>
+										<RecordingShortcutProvider>
+											<ErrorModalWithContext />
+											<EngineMissingDialog />
+											<LaunchNotices />
+											<UpdateProgress />
+											{/* Phone transcriptions arrive while the user is elsewhere, so this must outlive any page. */}
+											<HandoffTranscriptSaver />
+											<FilesProvider>
+												<Routes>
+													<Route path="/" element={<MainPage />} />
+													<Route path="/setup" element={<SetupPage />} />
+												</Routes>
+											</FilesProvider>
+											<RecordingBar />
+											<Toaster position="bottom-right" />
+										</RecordingShortcutProvider>
+									</RecordingProvider>
 								</HotkeyProvider>
 							</ToastProvider>
 						</TooltipProvider>

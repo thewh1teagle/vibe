@@ -7,6 +7,8 @@ import { MeetingServiceIcons } from '~/components/meeting-service-icons'
 import { Button } from '~/components/ui/button'
 import { Switch } from '~/components/ui/switch'
 import { getDefaultRecordingShortcut } from '~/lib/config'
+import { CONFIG_KEYS } from '~/lib/config-keys'
+import { usePersisted } from '~/lib/config-store'
 import type { PermissionStatus } from '~/lib/permissions'
 import { m } from '~/paraglide/messages.js'
 import { useRecordingShortcut } from '~/providers/recording-shortcut'
@@ -150,6 +152,8 @@ export function RecordingSection() {
 	const shortcut = useRecordingShortcut()
 	const { meetingDetectionEnabled, setMeetingDetectionEnabled, autoTranscribeAfterRecording, setAutoTranscribeAfterRecording } = usePreferenceProvider()
 	const isMacOS = platform() === 'macos'
+	// Rust owns the indicator window and reads this key when a recording starts.
+	const [indicatorEnabled, setIndicatorEnabled] = usePersisted(CONFIG_KEYS.recordingIndicatorEnabled, true)
 
 	return (
 		<div className="space-y-6">
@@ -169,7 +173,11 @@ export function RecordingSection() {
 					/>
 				</SettingsRow>
 				<SettingsRow label={m.recordingShortcutEnabled()} description={m.recordingShortcutEnabledInfo()}>
-					<Switch checked={shortcut.recordingShortcutEnabled} onCheckedChange={shortcut.setRecordingShortcutEnabled} />
+					<Switch
+						checked={shortcut.recordingShortcutEnabled}
+						onCheckedChange={shortcut.setRecordingShortcutEnabled}
+						aria-label={m.recordingShortcutEnabled()}
+					/>
 				</SettingsRow>
 				{shortcut.recordingShortcutEnabled && (
 					<SettingsRow label={m.recordingShortcut()} description={m.recordingShortcutInfo()}>
@@ -181,6 +189,9 @@ export function RecordingSection() {
 						/>
 					</SettingsRow>
 				)}
+				<SettingsRow label={m.recordingIndicatorSetting()} description={m.recordingIndicatorSettingInfo()}>
+					<Switch checked={indicatorEnabled} onCheckedChange={setIndicatorEnabled} aria-label={m.recordingIndicatorSetting()} />
+				</SettingsRow>
 			</SettingsGroup>
 
 			{isMacOS && (

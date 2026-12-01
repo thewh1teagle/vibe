@@ -25,8 +25,10 @@ function App() {
 						<>
 							<Progress className="progress-aurora h-1.5 w-full max-w-sm bg-muted" value={vm.downloadProgress} />
 							<div className="flex items-center gap-3 text-[13px] text-muted-foreground">
-								<span className="tabular-nums">{Math.round(vm.downloadProgress)}%</span>
-								{!vm?.location?.state?.downloadURL && (
+								<span dir="ltr" className="tabular-nums">
+									{Math.round(vm.downloadProgress)}%
+								</span>
+								{!vm?.location?.state?.downloadURL && !vm.interrupted && !vm.stalled && (
 									<>
 										<span className="h-1 w-1 rounded-full bg-border" />
 										<span>{m.thisHappensOnce()}</span>
@@ -35,7 +37,21 @@ function App() {
 							</div>
 						</>
 					)}
-					{(vm.downloadProgress === 0 || vm.isOnline === null) && <Spinner className="h-6 w-6 text-muted-foreground" />}
+					{(vm.downloadProgress === 0 || vm.isOnline === null) && !vm.interrupted && <Spinner className="h-6 w-6 text-muted-foreground" />}
+					{/* The backend is retrying by itself: the bar stays where it was. */}
+					{vm.stalled && !vm.interrupted && (
+						<p role="status" className="text-[13px] text-muted-foreground">
+							{m.downloadResuming({ percent: String(Math.round(vm.downloadProgress)) })}
+						</p>
+					)}
+					{vm.interrupted && (
+						<div role="alert" className="flex items-center gap-3 text-[13px] text-foreground">
+							<span>{m.downloadConnectionLost()}</span>
+							<Button size="sm" className="rounded-full px-4" onClick={vm.downloadIfOnline}>
+								{m.downloadRetry()}
+							</Button>
+						</div>
+					)}
 				</div>
 
 				<Tooltip>

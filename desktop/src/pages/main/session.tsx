@@ -1,5 +1,4 @@
 import { invoke } from '@tauri-apps/api/core'
-import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import * as dialog from '@tauri-apps/plugin-dialog'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -7,14 +6,12 @@ import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
 import * as config from '~/lib/config'
 import { pathToNamedPath } from '~/lib/fs'
-import { cleanupPartialDownloads, listInstalledModels, type InstalledModel } from '~/lib/model'
-import { autoProjectName } from '~/lib/project-name'
-import { notifyTranscriptsChanged, saveTranscript, TRANSCRIPT_VERSION, type TranscriptRecord } from '~/lib/transcripts-store'
+import { listInstalledModels, type InstalledModel } from '~/lib/model'
+import { notifyTranscriptsChanged } from '~/lib/transcripts-store'
 import type { NamedPath, ProjectSource } from '~/lib/types'
 import { useConfirmExit } from '~/lib/use-confirm-exit'
-import { hotkeyRecordingActive } from '~/providers/hotkey'
-import { useRecordingShortcut } from '~/providers/recording-shortcut'
-import { ErrorModalContext } from '~/providers/error-modal'
+import { isLive } from '~/lib/recording-controller'
+import { useRecordingController } from '~/providers/recording'
 import { usePreferenceProvider, type Preference } from '~/providers/preference'
 import { useAudioDownload } from '~/pages/home/hooks/use-audio-download'
 import { useRecording } from '~/pages/home/hooks/use-recording'
@@ -26,6 +23,11 @@ export type SessionMode = 'idle' | 'working' | 'done'
 export type IdlePanel = 'none' | 'record' | 'link'
 
 type Recording = ReturnType<typeof useRecording>
+
+export interface RecoveredRecording {
+	startedAt: string | null
+	durationMs: number
+}
 type AudioDownload = ReturnType<typeof useAudioDownload>
 
 export interface Session {
@@ -38,7 +40,9 @@ export interface Session {
 	panel: IdlePanel
 	setPanel: (panel: IdlePanel) => void
 	recording: Recording
-	recordElapsed: number
+	/** Jobs opened from an interrupted recording, by job id: they carry the "was interrupted" banner. */
+	recoveredRecordings: Record<string, RecoveredRecording>
+	dismissRecoveredRecording: (jobId: string) => void
 	link: AudioDownload
 	collectingFolder: boolean
 	browse: () => Promise<void>
@@ -58,13 +62,13 @@ const mediaExtensions = [...config.audioExtensions, ...config.videoExtensions]
 export function SessionProvider({ children }: { children: ReactNode }) {
 	const navigate = useNavigate()
 	const preference = usePreferenceProvider()
-	const recordingShortcut = useRecordingShortcut()
-	const { setState: setErrorModal } = useContext(ErrorModalContext)
+	const recordingController = useRecordingController()
 	const queue = useTranscribeQueue()
 	const summaries = useSummaries(queue)
 	const [panel, setPanel] = useState<IdlePanel>('none')
 	const [collectingFolder, setCollectingFolder] = useState(false)
-	const [recordElapsed, setRecordElapsed] = useState(0)
+	const recoveryRef = useRef<Promise<number>>(Promise.resolve(0))
+	const [recoveredRecordings, setRecoveredRecordings] = useState<Record<string, RecoveredRecording>>({})
 
 	const enqueueRef = useRef(queue.enqueue)
 	useEffect(() => {
@@ -126,93 +130,40 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		[enqueuePaths],
 	)
 
-	const manualRecording = useRecording(() => setPanel('record'))
-	const recording = useMemo(
-		() => ({ ...manualRecording, isRecording: manualRecording.isRecording || recordingShortcut.isShortcutRecording }),
-		[manualRecording, recordingShortcut.isShortcutRecording],
-	)
+	const recording = useRecording(() => setPanel('record'))
 	const link = useAudioDownload(transcribeDownloads)
 
+	// A recording becomes a durable project first (the recording provider saves it, on any page).
+	// This page only shows it: the project opens, and transcription is an optional second step on
+	// that same project, so a failed or disabled transcription never costs the user the audio.
 	useEffect(() => {
-		recordingShortcut.setNormalRecordingActive(recording.isRecording)
-		return () => recordingShortcut.setNormalRecordingActive(false)
-	}, [recording.isRecording, recordingShortcut.setNormalRecordingActive])
-
-	useEffect(() => {
-		if (recordingShortcut.isShortcutRecording) setPanel('record')
-	}, [recordingShortcut.isShortcutRecording])
-
-	useEffect(() => {
-		if (!recording.isRecording) {
-			setRecordElapsed(0)
-			return
-		}
-		setRecordElapsed(0)
-		const startedAt = Date.now()
-		const timer = window.setInterval(() => setRecordElapsed(Math.floor((Date.now() - startedAt) / 1000)), 500)
-		return () => window.clearInterval(timer)
-	}, [recording.isRecording])
-
-	// A recording becomes a durable project first. Transcription is an optional second step which
-	// updates that same project, so a failed/disabled transcription never costs the user the audio.
-	useEffect(() => {
-		const unlisten: Promise<UnlistenFn> = listen<{ path: string; name: string; warning?: string }>('record_finish', async ({ payload }) => {
-			if (hotkeyRecordingActive) return
-			recording.setIsRecording(false)
-			setPanel('none')
-			if (payload.warning) toast.warning(m.recordingRecoveredWarning(), { description: payload.warning, position: 'bottom-center' })
-
+		recordingController.setSavedHandler((saved) => {
 			const { preference: current, hydrate, transcribeJob } = recordingCompletionRef.current
-			const name = autoProjectName(payload.name, 'record')
-			const createdAt = new Date()
-			const saved = await saveTranscript({
-				name,
-				sourcePath: payload.path,
-				projectsPath: current.projectsPath,
-				moveSourceMedia: true,
-				segments: [],
-				language: current.modelOptions.lang,
-				modelPath: current.modelPath,
-				createdAt,
-			})
-			if (!saved) {
-				const message = `Failed to save recording project; the recording remains at ${payload.path}`
-				console.error(message)
-				toast.error(m.error(), { description: message, position: 'bottom-center' })
-				return
-			}
-
-			const record: TranscriptRecord = {
-				version: TRANSCRIPT_VERSION,
-				name,
-				sourcePath: saved.mediaPath,
-				createdAt: createdAt.toISOString(),
-				language: current.modelOptions.lang,
-				modelPath: current.modelPath,
-				segments: [],
-			}
-			const jobId = hydrate(record, saved.recordPath, saved.mediaPath, 'record')
 			notifyTranscriptsChanged()
-			if (current.autoTranscribeAfterRecording && jobId) transcribeJob(jobId)
-		})
-		return () => {
-			unlisten.then((fn) => fn())
-		}
-	}, [recording.setIsRecording])
-
-	useEffect(() => {
-		const unlisten: Promise<UnlistenFn> = listen<string | { message?: string }>('record_error', ({ payload }) => {
-			if (hotkeyRecordingActive) return
-			const message = typeof payload === 'string' ? payload : payload?.message || m.error()
-			recording.setIsRecording(false)
+			if (!saved.open) return
 			setPanel('none')
-			toast.error(m.error(), { description: message, position: 'bottom-center' })
-			setErrorModal?.({ log: message, open: true })
+			const jobId = hydrate(saved.record, saved.recordPath, saved.mediaPath, 'record')
+			if (!jobId) return
+			if (saved.recovered) {
+				// An interrupted recording opens by itself with its banner; it is never transcribed unasked.
+				setRecoveredRecordings((previous) => ({ ...previous, [jobId]: { startedAt: saved.startedAt, durationMs: saved.durationMs } }))
+			} else if (current.autoTranscribeAfterRecording) {
+				transcribeJob(jobId)
+			}
 		})
-		return () => {
-			unlisten.then((fn) => fn())
-		}
-	}, [recording.setIsRecording, setErrorModal])
+		// After the handler exists, so the recovered recording has somewhere to open.
+		recoveryRef.current = recordingController.recoverInterrupted().catch(() => 0)
+		return () => recordingController.setSavedHandler(null)
+	}, [recordingController])
+
+	const dismissRecoveredRecording = useCallback((jobId: string) => {
+		setRecoveredRecordings((previous) => {
+			if (!(jobId in previous)) return previous
+			const next = { ...previous }
+			delete next[jobId]
+			return next
+		})
+	}, [])
 
 	const browse = useCallback(async () => {
 		/**
@@ -246,7 +197,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		async function checkIfCrashedRecently() {
 			try {
 				if (await invoke<boolean>('is_crashed_recently')) {
-					dialog.message(m.crashedRecently())
+					// The recovered recording, open with its own banner, already says what the crash
+					// cost. A second dialog on top of it would only alarm; the marker is cleared either way.
+					const recovered = await recoveryRef.current
+					if (recovered === 0) dialog.message(m.crashedRecently())
 					await invoke('rename_crash_file')
 				}
 			} catch (error) {
@@ -272,8 +226,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		async function checkModelExists() {
 			try {
 				const modelsFolder = await invoke<string>('get_models_folder')
-				// Partial downloads cannot be resumed, so a leftover `.part` is only wasted space.
-				await cleanupPartialDownloads(modelsFolder)
+				// Leftover `.part` files are left alone: downloads resume from them, and one may be live.
 				const installed = await listInstalledModels(modelsFolder)
 				const models = installed.filter((model) => model.valid)
 				reportCorruptModels(installed.filter((model) => !model.valid))
@@ -301,7 +254,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	// actually be lost: a run in flight, or finished results that never reached disk
 	// (saving disabled or failed).
 	const hasUnsavedResults = queue.jobs.some((job) => job.status === 'done' && !job.hydrated && !job.savedPath)
-	useConfirmExit(preference.closeToTray, queue.running || hasUnsavedResults)
+	const recordingGuard = useMemo(
+		() => ({ isLive: () => isLive(recordingController.getSnapshot().phase), stopAndSave: recordingController.stopAndSave }),
+		[recordingController],
+	)
+	useConfirmExit(preference.closeToTray, queue.running || hasUnsavedResults, recordingGuard)
 
 	const mode: SessionMode = queue.jobs.length === 0 ? 'idle' : queue.running || queue.jobs.some((job) => job.status === 'queued') ? 'working' : 'done'
 
@@ -315,13 +272,28 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			panel,
 			setPanel,
 			recording,
-			recordElapsed,
+			recoveredRecordings,
+			dismissRecoveredRecording,
 			link,
 			collectingFolder,
 			browse,
 			startNew,
 		}),
-		[mode, queue, summaries, preference, dragging, panel, recording, recordElapsed, link, collectingFolder, browse, startNew],
+		[
+			mode,
+			queue,
+			summaries,
+			preference,
+			dragging,
+			panel,
+			recording,
+			recoveredRecordings,
+			dismissRecoveredRecording,
+			link,
+			collectingFolder,
+			browse,
+			startNew,
+		],
 	)
 
 	return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

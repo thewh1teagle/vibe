@@ -108,7 +108,7 @@ describe('UpdaterProvider', () => {
 		emit({ ...idle, phase: 'ready', version: '3.4.0', remind: true })
 		expect(screen.getByText(m.updateReadyBanner({ version: '3.4.0' }))).toBeTruthy()
 		await act(async () => fireEvent.click(screen.getByRole('button', { name: m.restartToUpdate() })))
-		expect(mocks.invoke).toHaveBeenCalledWith('update_install_now')
+		expect(mocks.invoke).toHaveBeenCalledWith('update_install_now', { source: 'banner' })
 	})
 
 	it('offers an update for a known version and snoozes on Later', async () => {

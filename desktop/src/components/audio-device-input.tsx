@@ -9,9 +9,12 @@ interface AudioDeviceInputProps {
 	devices: AudioDevice[]
 	device: AudioDevice | null
 	setDevice: ModifyState<AudioDevice | null>
+	/** Nothing to pick from, e.g. system audio on Linux without a sound server; `hint` says why. */
+	disabled?: boolean
+	hint?: string
 }
 
-export default function AudioDeviceInput({ type, devices, device, setDevice }: AudioDeviceInputProps) {
+export default function AudioDeviceInput({ type, devices, device, setDevice, disabled, hint }: AudioDeviceInputProps) {
 	const filtered = devices.filter((d) => (d.isInput && type === 'input') || (!d.isInput && type === 'output'))
 
 	return (
@@ -19,6 +22,7 @@ export default function AudioDeviceInput({ type, devices, device, setDevice }: A
 			<Label>{type === 'input' ? m.microphone() : m.speakers()}</Label>
 			<Select
 				value={device?.id ?? 'none'}
+				disabled={disabled}
 				onValueChange={(value) => {
 					if (value === 'none') {
 						setDevice(null)
@@ -39,6 +43,7 @@ export default function AudioDeviceInput({ type, devices, device, setDevice }: A
 					))}
 				</SelectContent>
 			</Select>
+			{hint && <p className="text-[11px] leading-4 text-muted-foreground">{hint}</p>}
 		</div>
 	)
 }
