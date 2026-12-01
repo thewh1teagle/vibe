@@ -132,31 +132,37 @@ fn other_ggml_model(buffer: &[u8]) -> Option<String> {
         .then(|| name.to_string())
 }
 
-/// Warns, or fails when the model obviously cannot fit in memory.
-///
-/// whisper.cpp reads the weights into a single backend buffer, so the model
-/// file size is a good estimate of the load. Available memory is only a
-/// snapshot and the OS may still page or swap, so this only rejects a load when
-/// the shortfall leaves no doubt.
-pub(crate) fn check_available_memory(path: &Path, size: u64) -> Result<()> {
+/// How a model of `size` bytes compares with the memory that is free.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MemoryOutlook {
+    Fits,
+    /// Larger than what is free right now. Loading may still work.
+    Tight,
+}
+
+/// The weights are read into a single backend buffer, so the file size is a
+/// good estimate of the load. `available` is a system-wide snapshot: the OS can
+/// still page, compress or swap, and a figure of 0 means it could not be read.
+/// So this never refuses a load (it used to, at half the size, and turned away
+/// machines that load the model fine, #1568); the allocation itself decides.
+pub(crate) fn memory_outlook(size: u64, available: u64) -> MemoryOutlook {
+    if available != 0 && size > available {
+        MemoryOutlook::Tight
+    } else {
+        MemoryOutlook::Fits
+    }
+}
+
+/// Says so on stderr when a CPU load looks tight. Only called for CPU loads:
+/// a model on a GPU takes the device's memory, not the system's.
+pub(crate) fn warn_if_memory_is_tight(path: &Path, size: u64) {
     let available = available_memory();
-    if available == 0 {
-        return Ok(());
-    }
-    if size / 2 > available {
-        return Err(Error::InsufficientMemory {
-            path: path.to_path_buf(),
-            required: size,
-            available,
-        });
-    }
-    if size > available {
+    if memory_outlook(size, available) == MemoryOutlook::Tight {
         eprintln!(
             "whisper: model {} needs about {size} bytes but only {available} bytes are available; loading may fail",
             path.display()
         );
     }
-    Ok(())
 }
 
 fn available_memory() -> u64 {
@@ -261,14 +267,18 @@ mod tests {
     }
 
     #[test]
-    fn accepts_a_model_that_fits_in_memory() {
-        assert!(check_available_memory(Path::new("model.bin"), 1 << 20).is_ok());
-    }
-
-    #[test]
-    fn rejects_a_model_far_larger_than_memory() {
-        let error = check_available_memory(Path::new("model.bin"), u64::MAX / 2);
-        assert!(matches!(error, Err(Error::InsufficientMemory { .. })));
+    fn a_tight_load_is_a_warning_and_never_a_refusal() {
+        const GB: u64 = 1 << 30;
+        assert_eq!(memory_outlook(GB, 8 * GB), MemoryOutlook::Fits);
+        assert_eq!(memory_outlook(GB, GB), MemoryOutlook::Fits);
+        assert_eq!(memory_outlook(3 * GB, 2 * GB), MemoryOutlook::Tight);
+        // Twice what is free used to be refused outright (#1568).
+        assert_eq!(memory_outlook(3 * GB, GB), MemoryOutlook::Tight);
+        assert_eq!(memory_outlook(u64::MAX, 1), MemoryOutlook::Tight);
+        // No figure from the OS is not "no memory".
+        assert_eq!(memory_outlook(3 * GB, 0), MemoryOutlook::Fits);
+        // The real probe only prints.
+        warn_if_memory_is_tight(Path::new("model.bin"), u64::MAX / 2);
     }
 
     #[test]
