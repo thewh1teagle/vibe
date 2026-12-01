@@ -18,7 +18,7 @@ export default function AppMenu({ availableUpdate, updateApp, onClickSettings }:
 			{availableUpdate && (
 				<Tooltip>
 					<TooltipTrigger asChild>
-						<Button variant="ghost" size="icon" className={`${iconButtonClassName} relative`} aria-label={m.updateVersion()} onClick={updateApp}>
+						<Button variant="ghost" size="icon" className={`${iconButtonClassName} relative`} aria-label={m.updateVersion()} onClick={() => updateApp()}>
 							<RefreshCcw strokeWidth={1.75} />
 							<IndicatorIcon className="absolute right-1.5 top-1.5 h-2 w-2" />
 						</Button>

@@ -67,6 +67,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	const summaries = useSummaries(queue)
 	const [panel, setPanel] = useState<IdlePanel>('none')
 	const [collectingFolder, setCollectingFolder] = useState(false)
+	const recoveryRef = useRef<Promise<number>>(Promise.resolve(0))
 	const [recoveredRecordings, setRecoveredRecordings] = useState<Record<string, RecoveredRecording>>({})
 
 	const enqueueRef = useRef(queue.enqueue)
@@ -151,7 +152,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			}
 		})
 		// After the handler exists, so the recovered recording has somewhere to open.
-		void recordingController.recoverInterrupted()
+		recoveryRef.current = recordingController.recoverInterrupted().catch(() => 0)
 		return () => recordingController.setSavedHandler(null)
 	}, [recordingController])
 
@@ -196,7 +197,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		async function checkIfCrashedRecently() {
 			try {
 				if (await invoke<boolean>('is_crashed_recently')) {
-					dialog.message(m.crashedRecently())
+					// The recovered recording, open with its own banner, already says what the crash
+					// cost. A second dialog on top of it would only alarm; the marker is cleared either way.
+					const recovered = await recoveryRef.current
+					if (recovered === 0) dialog.message(m.crashedRecently())
 					await invoke('rename_crash_file')
 				}
 			} catch (error) {

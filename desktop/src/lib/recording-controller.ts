@@ -382,15 +382,15 @@ export function createRecordingController(deps: RecordingDeps) {
 	 * Once per launch: finish every recording a crash or a forced quit left behind, newest first, so
 	 * that one is what the user sees. Nothing is asked and nothing is ever deleted here.
 	 */
-	async function recoverInterrupted(): Promise<void> {
-		if (recoveryRan) return
+	async function recoverInterrupted(): Promise<number> {
+		if (recoveryRan) return 0
 		recoveryRan = true
 		let interrupted: InterruptedRecording[]
 		try {
 			interrupted = await deps.recorder.listInterrupted()
 		} catch (error) {
 			console.error('could not list interrupted recordings:', error)
-			return
+			return 0
 		}
 		const newestFirst = [...interrupted].sort((a, b) => b.startedAt.localeCompare(a.startedAt))
 		for (const recording of newestFirst) {
@@ -405,6 +405,7 @@ export function createRecordingController(deps: RecordingDeps) {
 				recovering.delete(recording.sessionId)
 			}
 		}
+		return interrupted.length
 	}
 
 	function adopt(state: RecorderState) {

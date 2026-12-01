@@ -513,7 +513,7 @@ export default function RecentsSidebar() {
 								<button
 									type="button"
 									aria-label={m.updateVersion()}
-									onClick={updateApp}
+									onClick={() => void updateApp('dot')}
 									className="relative me-1 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity duration-150 hover:opacity-90">
 									<Download className="h-3.5 w-3.5" />
 									{downloadingUpdate && <UpdateDownloadRing percent={updateState.percent ?? 0} />}

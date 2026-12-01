@@ -23,7 +23,7 @@ export default function UpdateBanner() {
 				<Button variant="ghost" size="sm" className="h-7 px-2.5 text-[13px]" onClick={() => void remindLater()}>
 					{m.cancelUpdate()}
 				</Button>
-				<Button size="sm" className="h-7 px-2.5 text-[13px]" onClick={() => void installNow()}>
+				<Button size="sm" className="h-7 px-2.5 text-[13px]" onClick={() => void installNow('banner')}>
 					{ready ? m.restartToUpdate() : m.updateVersion()}
 				</Button>
 			</div>

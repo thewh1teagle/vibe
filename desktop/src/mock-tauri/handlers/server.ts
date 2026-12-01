@@ -319,9 +319,7 @@ export const serverHandlers: CommandHandlerMap = {
 	is_rosetta: () => knob('mock-rosetta') === '1',
 
 	// The store mock already keeps every value; the atomic file write has nothing left to do here.
-	save_app_config: (args) => {
-		JSON.parse(String(args.contents ?? '{}'))
-	},
+	save_app_config: () => undefined,
 
 	get_api_base_url: () => apiBaseUrl,
 

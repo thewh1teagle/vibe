@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const tauri = vi.hoisted(() => ({
-	invokes: [] as [string, Record<string, unknown>][],
+	invokes: [] as [string, unknown][],
 	failAtomic: false,
 	failLoad: false,
 	pluginSaves: 0,
@@ -9,7 +9,7 @@ const tauri = vi.hoisted(() => ({
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({
-	invoke: vi.fn(async (command: string, args: Record<string, unknown>) => {
+	invoke: vi.fn(async (command: string, args?: unknown) => {
 		tauri.invokes.push([command, args])
 		if (tauri.failAtomic) throw new Error('command not found')
 	}),
@@ -18,7 +18,7 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => undefi
 vi.mock('@tauri-apps/plugin-store', () => ({
 	load: vi.fn(async (_file: string, options: { autoSave?: unknown }) => {
 		if (tauri.failLoad) throw new Error('unreadable')
-		// The plugin must not write the file itself any more.
+		// The plugin must not write the file in place; Rust saves it atomically on every change.
 		expect(options.autoSave).toBe(false)
 		return {
 			entries: async () => [...tauri.values.entries()],
@@ -35,65 +35,55 @@ async function freshStore() {
 	return import('./config-store')
 }
 
-const saved = () => tauri.invokes.filter(([command]) => command === 'save_app_config').map(([, args]) => JSON.parse(String(args.contents)))
-
 describe('settings are saved atomically', () => {
 	beforeEach(() => {
-		vi.useFakeTimers()
 		tauri.invokes.length = 0
 		tauri.failAtomic = false
 		tauri.failLoad = false
 		tauri.pluginSaves = 0
 		tauri.values = new Map<string, unknown>([['general.theme', 'dark']])
 	})
-	afterEach(() => vi.useRealTimers())
 
-	it('writes the whole file through the Rust command, once per burst of changes', async () => {
+	it('leaves ordinary writes to the backend, which saves on every change', async () => {
 		const store = await freshStore()
 		await store.loadConfigStore()
-		store.writeConfig('player.playbackRate', 1.25)
 		store.writeConfig('player.playbackRate', 1.5)
 		store.deleteConfig('general.theme')
-		store.writeConfig('recording_indicator_enabled', false)
-		await vi.advanceTimersByTimeAsync(299)
-		expect(saved()).toEqual([])
-		await vi.advanceTimersByTimeAsync(1)
-		expect(saved()).toEqual([{ 'player.playbackRate': 1.5, recording_indicator_enabled: false }])
+		await Promise.resolve()
+		expect(tauri.values.get('player.playbackRate')).toBe(1.5)
+		expect(tauri.invokes).toEqual([])
 		expect(tauri.pluginSaves).toBe(0)
 	})
 
-	it('saves at once when Rust reads the value right after', async () => {
+	it('asks for the atomic save, with no arguments, when Rust reads the value right after', async () => {
 		const store = await freshStore()
 		await store.loadConfigStore()
-		store.writeConfig('a', 1)
-		await store.writeConfigNow('b', 2)
-		expect(saved()).toEqual([{ 'general.theme': 'dark', a: 1, b: 2 }])
-		// The pending debounce was folded into that save.
-		await vi.advanceTimersByTimeAsync(1000)
-		expect(saved()).toHaveLength(1)
+		await store.writeConfigNow('general.updateChannel', 'beta')
+		expect(tauri.values.get('general.updateChannel')).toBe('beta')
+		expect(tauri.invokes).toEqual([['save_app_config', undefined]])
+		expect(tauri.pluginSaves).toBe(0)
 	})
 
 	it('falls back to the plugin save when the atomic command fails', async () => {
 		tauri.failAtomic = true
+		const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
 		const store = await freshStore()
 		await store.loadConfigStore()
-		store.writeConfig('a', 1)
-		await vi.advanceTimersByTimeAsync(300)
+		await store.writeConfigNow('a', 1)
 		expect(tauri.pluginSaves).toBe(1)
+		error.mockRestore()
 	})
 
-	it('never writes over the file when it could not be loaded', async () => {
+	it('never saves when the file could not be loaded', async () => {
 		tauri.failLoad = true
 		const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
 		const store = await freshStore()
 		await store.loadConfigStore()
-		store.writeConfig('a', 1)
 		await store.writeConfigNow('b', 2)
-		await vi.advanceTimersByTimeAsync(1000)
 		expect(tauri.invokes).toEqual([])
 		expect(tauri.pluginSaves).toBe(0)
-		// The values still work for this session.
-		expect(store.readConfig('a', 0)).toBe(1)
+		// The value still works for this session.
+		expect(store.readConfig('b', 0)).toBe(2)
 		error.mockRestore()
 	})
 })

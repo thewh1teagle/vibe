@@ -22,10 +22,11 @@ export const rememberGpuOutOfMemory = rememberGpuFailure
 
 /** What the backend reports after it retried a failed GPU run on the CPU. */
 export interface GpuFallbackResult {
-	/** Path of the model that was loaded. */
-	model: string
-	/** Whether the CPU retry worked: only then was the GPU the problem. */
+	/** Path of the model that was loaded, when the backend knows it. */
+	model: string | null
+	/** Whether the CPU retry worked: only then was the GPU the problem. False also when the reload failed. */
 	succeeded: boolean
+	transcriptionId?: string | null
 }
 
 export function applyGpuFallbackResult(result: GpuFallbackResult | null | undefined) {
