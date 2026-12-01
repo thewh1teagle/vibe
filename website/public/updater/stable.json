@@ -1,55 +1,55 @@
 {
-  "version": "3.3.8",
-  "notes": "Release notes: https://thewh1teagle.github.io/vibe/changelog/3.3.8\n\nSigned and notarized on macOS and Windows.",
-  "pub_date": "2026-11-21T02:39:12.768Z",
+  "version": "3.4.0",
+  "notes": "Release notes: https://thewh1teagle.github.io/vibe/changelog/3.4.0\n\nSigned and notarized on macOS and Windows.",
+  "pub_date": "2026-12-01T23:18:49.808Z",
   "platforms": {
-    "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL29MeUFoU3UvTnNvd3A4VkhNWG1mU1ZKcWRGby9Ba3UxU3RNM1NuTnM4UTdLSkJic2lZMUhubEt2V0JoUzI0VTlFenZlOExhSHJSU0VNUjNMY1A1WXc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1MjI4MzY2CWZpbGU6dmliZS5hcHAudGFyLmd6CmZIZE1nSmlaNnBxN2NXUTNORVVid1EvUHVWTld1WUtnc3ZYSFJzMVVCd1Z5YVFHbnhFVjdneDZ5L1NWcWhlVDBOTG92dU0rL255MDdDbjltYk1Gc0RBPT0K",
-      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.3.8/vibe_aarch64.app.tar.gz"
-    },
-    "darwin-aarch64-app": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL29MeUFoU3UvTnNvd3A4VkhNWG1mU1ZKcWRGby9Ba3UxU3RNM1NuTnM4UTdLSkJic2lZMUhubEt2V0JoUzI0VTlFenZlOExhSHJSU0VNUjNMY1A1WXc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1MjI4MzY2CWZpbGU6dmliZS5hcHAudGFyLmd6CmZIZE1nSmlaNnBxN2NXUTNORVVid1EvUHVWTld1WUtnc3ZYSFJzMVVCd1Z5YVFHbnhFVjdneDZ5L1NWcWhlVDBOTG92dU0rL255MDdDbjltYk1Gc0RBPT0K",
-      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.3.8/vibe_aarch64.app.tar.gz"
-    },
     "linux-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL21aTVJyUlR6N2FyK3BvOTdsMWNNbUNpS1l4QjZYQXNobGRwYTg2VGNDajBMQ3Rqb2tEaVdGQ2ExRlk1YWZTVlJqVGFNdTNBNGJyNVJ3SmErRE5iRmdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1MjI4NDQ3CWZpbGU6dmliZV8zLjMuOF9hcm02NC5kZWIKVTMybkFTbGdUZFRwSUxlaWs1Q3U0a09Hc2Vya0FQb29hR244M2NYQXUxdXMxc0hFR3JIZ011dWEyVHBqdDdDZElRTThza2pzL0tmWVJPOEYvcWs5QlE9PQo=",
-      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.3.8/vibe_3.3.8_arm64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL21KVmJ2b3BmQm9TajRUY1FaTCtTTnI5YldDZkRFN3NudkpkL3MxNTNvSVZGT0I0ZHZjempZTEpscEtaeTZvNk5oTTNOVktqT2VId0hxTGVkQ2lyZUE4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MTY0MjY1CWZpbGU6dmliZV8zLjQuMF9hcm02NC5kZWIKOVl5N2xVYmV0L2RCbWVJUWxiN2pGdkdWOVhsOGVpU3doS1Z6ZzFPRHFjZGNRVG1mMnB3YkJ0VWY5aC9kSWEwWnJGTzh4OXFOUzl4cjQxVFhDdi9IQmc9PQo=",
+      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.4.0/vibe_3.4.0_arm64.deb"
     },
     "linux-aarch64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL21aTVJyUlR6N2FyK3BvOTdsMWNNbUNpS1l4QjZYQXNobGRwYTg2VGNDajBMQ3Rqb2tEaVdGQ2ExRlk1YWZTVlJqVGFNdTNBNGJyNVJ3SmErRE5iRmdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1MjI4NDQ3CWZpbGU6dmliZV8zLjMuOF9hcm02NC5kZWIKVTMybkFTbGdUZFRwSUxlaWs1Q3U0a09Hc2Vya0FQb29hR244M2NYQXUxdXMxc0hFR3JIZ011dWEyVHBqdDdDZElRTThza2pzL0tmWVJPOEYvcWs5QlE9PQo=",
-      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.3.8/vibe_3.3.8_arm64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL21KVmJ2b3BmQm9TajRUY1FaTCtTTnI5YldDZkRFN3NudkpkL3MxNTNvSVZGT0I0ZHZjempZTEpscEtaeTZvNk5oTTNOVktqT2VId0hxTGVkQ2lyZUE4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MTY0MjY1CWZpbGU6dmliZV8zLjQuMF9hcm02NC5kZWIKOVl5N2xVYmV0L2RCbWVJUWxiN2pGdkdWOVhsOGVpU3doS1Z6ZzFPRHFjZGNRVG1mMnB3YkJ0VWY5aC9kSWEwWnJGTzh4OXFOUzl4cjQxVFhDdi9IQmc9PQo=",
+      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.4.0/vibe_3.4.0_arm64.deb"
     },
     "linux-aarch64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL3VFRTRTR0svOURDOVVlMkhKTWs5VVhvWmRYak1tZnk0MFNxdmlZYjIyWTZua2l6bDgxMHRUeWVpSUZIQWNxWkNMclI1Mk1wTVNPa2tUcjNPOUZ2Y2dJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1MjI4NDQ3CWZpbGU6dmliZS0zLjMuOC0xLmFhcmNoNjQucnBtCjR2SndPeHV2Y3FMWTZhR2FqZTcrM0JTRUhzcllMRGtzTTJyQTdiMmk0cXJKaElQZTZrWkx5U1JWcVkxUEhLYWF5eVFBeVBoN2dlMjFuQkNOWUFrdEFBPT0K",
-      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.3.8/vibe-3.3.8-1.aarch64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL2grS3p1ejY4cGViUUoxamFoam5YejhUQmhLd2MxTFFEbTIrZjRHbmZuN3MrN09qdE9iWDhpTGREalloK0JVcEZkcGdvUjNzUktORlBJZmFGUnVQclFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MTY0MjY1CWZpbGU6dmliZS0zLjQuMC0xLmFhcmNoNjQucnBtCmhUU0xZNUE1R1BtV04xZzBMK2w0ZEp0ekFWTGRLSHRSakhPb2ZkYnpjdksyU2d0WE5WOGc5a1Nnanl3aUxoM3N2Uk5yVHAwL2RLVUF6cDZoVkVBTURnPT0K",
+      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.4.0/vibe-3.4.0-1.aarch64.rpm"
     },
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL2dTMjgvRWtGRmZZbXd2VVVNWjlRTGtjWWdFS1UrcGZjV1BSS3ZOREtjWXJUaGRoSVpEWjBDdEthb2xwdVR4d1JqUjkzVDBjdVpvV2U3Y0w5ajhkZ2dNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1MjI4NTA2CWZpbGU6dmliZV8zLjMuOF9hbWQ2NC5kZWIKY0JRUFVxL3YxOEdKV0kxYy80ZnVsR09kVnZ4T2xjQlhMYVRBZnpJNUVoV0NpWTJyUXh6VC84Vy9WK1FWL1d3T1p1MHZ0blQxVFhzZUJFWnJSY0YrQ3c9PQo=",
-      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.3.8/vibe_3.3.8_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL29nY200QVVhakJuNzlmdHFjcnRHZnJFalh1Wmw4bVNJaE9tL3FhV1pFdEZWaEVKakRGRGh5VWdiUkdMeGZyMkhuL1k2ejdKZXJFWGdib1kreUNVb3dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MTY0MzM4CWZpbGU6dmliZV8zLjQuMF9hbWQ2NC5kZWIKbDVveFVtRmxtUm1za29GSlVZdlFVM2d1d2h3V2cwK0FmZ2QvSi82MkVTOHEwbkdaUzFBWGh2bitpdUc4TmxBNnc1a1QzZjJ5a04xMUxGVmVwVGlGQ0E9PQo=",
+      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.4.0/vibe_3.4.0_amd64.deb"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL2dTMjgvRWtGRmZZbXd2VVVNWjlRTGtjWWdFS1UrcGZjV1BSS3ZOREtjWXJUaGRoSVpEWjBDdEthb2xwdVR4d1JqUjkzVDBjdVpvV2U3Y0w5ajhkZ2dNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1MjI4NTA2CWZpbGU6dmliZV8zLjMuOF9hbWQ2NC5kZWIKY0JRUFVxL3YxOEdKV0kxYy80ZnVsR09kVnZ4T2xjQlhMYVRBZnpJNUVoV0NpWTJyUXh6VC84Vy9WK1FWL1d3T1p1MHZ0blQxVFhzZUJFWnJSY0YrQ3c9PQo=",
-      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.3.8/vibe_3.3.8_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL29nY200QVVhakJuNzlmdHFjcnRHZnJFalh1Wmw4bVNJaE9tL3FhV1pFdEZWaEVKakRGRGh5VWdiUkdMeGZyMkhuL1k2ejdKZXJFWGdib1kreUNVb3dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MTY0MzM4CWZpbGU6dmliZV8zLjQuMF9hbWQ2NC5kZWIKbDVveFVtRmxtUm1za29GSlVZdlFVM2d1d2h3V2cwK0FmZ2QvSi82MkVTOHEwbkdaUzFBWGh2bitpdUc4TmxBNnc1a1QzZjJ5a04xMUxGVmVwVGlGQ0E9PQo=",
+      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.4.0/vibe_3.4.0_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL202U0lFdFoyVnlVQmRyOGdibzBuNFBQZVdKblZ1Uk4yMHNjTm43dG9GMFZINWs1U1E1NjQ0ZDhPd0FnYVkrM2U2eDRjakxtbkJ3NXpwK0hTcEZSYXd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1MjI4NTA2CWZpbGU6dmliZS0zLjMuOC0xLng4Nl82NC5ycG0KVHdYWU9qdFNFRnd4U1lTcjRvczYxbm1McUxkK2FHVXIwK2ZEaFJ2VmlZR0dpUkdRc1lMVjRLb0Vzenk2c0VNakxnUElJbUR6V1NlZDIrQy9ZbkxwQ1E9PQo=",
-      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.3.8/vibe-3.3.8-1.x86_64.rpm"
-    },
-    "darwin-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL3Z2TldaYThRUk9sczhPMHVmeWxSY0ZBUWl2NlNSUnFaMld3YjZrZmxyRWlPSEtKNkZaenNTNyt0TllDc2NNMGx2YmRmRjRoMktpZSt3VEZiTXVkSFFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1MjI4NjY2CWZpbGU6dmliZS5hcHAudGFyLmd6Ck5icitPdFNUbWdoMjl2amlxOWQ5eTVoSFpXKzRFWHJ5ZU02Z2NFTUtMcnc1YkY3RStGb2lzTkZEVE53M1pWam5QWnY2VFBMbTJoWTMzN3JRM0UwdkJ3PT0K",
-      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.3.8/vibe_x64.app.tar.gz"
-    },
-    "darwin-x86_64-app": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL3Z2TldaYThRUk9sczhPMHVmeWxSY0ZBUWl2NlNSUnFaMld3YjZrZmxyRWlPSEtKNkZaenNTNyt0TllDc2NNMGx2YmRmRjRoMktpZSt3VEZiTXVkSFFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1MjI4NjY2CWZpbGU6dmliZS5hcHAudGFyLmd6Ck5icitPdFNUbWdoMjl2amlxOWQ5eTVoSFpXKzRFWHJ5ZU02Z2NFTUtMcnc1YkY3RStGb2lzTkZEVE53M1pWam5QWnY2VFBMbTJoWTMzN3JRM0UwdkJ3PT0K",
-      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.3.8/vibe_x64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL3ZQNzFpVnd3VDF3WkhjTnc1T3hrWGZPYUQwbVdiZ25LclhYSThFT3pRaitTc00zbVZVbk8vY2gxaElpNjZPNnREeW15L2RsWmovREpJUm5XeUV6Unc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MTY0MzM4CWZpbGU6dmliZS0zLjQuMC0xLng4Nl82NC5ycG0KSGFWMmk4QmxYVTRIcklBVzQxTytBOHFpcjZYcnZJOGVPdFNRQzY1SllCRXVacUJyZndDWmlrODNCSHdiTkZEUWNMY3pLVUVweTQwSU5QT1RHeGlXQVE9PQo=",
+      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.4.0/vibe-3.4.0-1.x86_64.rpm"
     },
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL2lDaXBGSG9CcDBpQlE1bWx5SitjK3pRVTJaSkNKNkZvOW9tU0ZoOVZ1NzJMOU53eVlKSUExQmF3M2xyZmV1UFhXbU1lZmtWQk1YQkxzRlg0Z0pEV0FBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1MjI4NzQ4CWZpbGU6dmliZV8zLjMuOF94NjQtc2V0dXAuZXhlCnRGcTl0dTNMMTB2akNzMWZVVSthemdXYzZ4QXZGS3V4S2Z5cSttclBuNTF4ZUlxbHVxclNxOXpEdTJnWkdweDlQbnhFRmtZMGdFemZQWGNnOCtwcEJnPT0K",
-      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.3.8/vibe_3.3.8_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL252TnRmT2lCazEzS2YxczZhd2tZMDVKUWVqN21nQm93Q25Edm8rRVZzeXUxbWl1QkQyQzZrelY4NkVDVlpqOHVhUEhYUmE3ZlltUkw2WFBvalpIWEF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MTY0Mzg2CWZpbGU6dmliZV8zLjQuMF94NjQtc2V0dXAuZXhlCnlIaE50V1dkSWR0d1B3ZVBjNjYyM1IwcmZaQmtreXp0S2lXQXBjNFdzQ2ZERUZkcDhQMmlUaEY5SVFjZUR5SXBGM2tiQXBycG13cm52bEh0ZlZ4d0JRPT0K",
+      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.4.0/vibe_3.4.0_x64-setup.exe"
     },
     "windows-x86_64-nsis": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL2lDaXBGSG9CcDBpQlE1bWx5SitjK3pRVTJaSkNKNkZvOW9tU0ZoOVZ1NzJMOU53eVlKSUExQmF3M2xyZmV1UFhXbU1lZmtWQk1YQkxzRlg0Z0pEV0FBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1MjI4NzQ4CWZpbGU6dmliZV8zLjMuOF94NjQtc2V0dXAuZXhlCnRGcTl0dTNMMTB2akNzMWZVVSthemdXYzZ4QXZGS3V4S2Z5cSttclBuNTF4ZUlxbHVxclNxOXpEdTJnWkdweDlQbnhFRmtZMGdFemZQWGNnOCtwcEJnPT0K",
-      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.3.8/vibe_3.3.8_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL252TnRmT2lCazEzS2YxczZhd2tZMDVKUWVqN21nQm93Q25Edm8rRVZzeXUxbWl1QkQyQzZrelY4NkVDVlpqOHVhUEhYUmE3ZlltUkw2WFBvalpIWEF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MTY0Mzg2CWZpbGU6dmliZV8zLjQuMF94NjQtc2V0dXAuZXhlCnlIaE50V1dkSWR0d1B3ZVBjNjYyM1IwcmZaQmtreXp0S2lXQXBjNFdzQ2ZERUZkcDhQMmlUaEY5SVFjZUR5SXBGM2tiQXBycG13cm52bEh0ZlZ4d0JRPT0K",
+      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.4.0/vibe_3.4.0_x64-setup.exe"
+    },
+    "darwin-aarch64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL3FFdFJ3S1I3WmdGZGszMXVVeEE3SGxoUXBNUDNaZ0NtYTZ4RFJkMEZ2RWU5TlZJRTZuOXZCempHb2tONDZDVXhWWExDbnhlczlnTnd1ZE1ockYramd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MTY0NjAyCWZpbGU6dmliZS5hcHAudGFyLmd6CkRaM1FVVmt3SXhGSi9ZM20rNlIzZVNZREFCemhmb3R0dE1qZlNXOUVJandOZTN2eE9ISGI3cHZEWVlGS3dtVjAyaEFsek9uMU82R2RwbnN6WkY1c0JnPT0K",
+      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.4.0/vibe_aarch64.app.tar.gz"
+    },
+    "darwin-aarch64-app": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL3FFdFJ3S1I3WmdGZGszMXVVeEE3SGxoUXBNUDNaZ0NtYTZ4RFJkMEZ2RWU5TlZJRTZuOXZCempHb2tONDZDVXhWWExDbnhlczlnTnd1ZE1ockYramd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MTY0NjAyCWZpbGU6dmliZS5hcHAudGFyLmd6CkRaM1FVVmt3SXhGSi9ZM20rNlIzZVNZREFCemhmb3R0dE1qZlNXOUVJandOZTN2eE9ISGI3cHZEWVlGS3dtVjAyaEFsek9uMU82R2RwbnN6WkY1c0JnPT0K",
+      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.4.0/vibe_aarch64.app.tar.gz"
+    },
+    "darwin-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL3ZRcmlqYmhwd3ZtS1k4aG9JcnhQUFIreTU2RW1mN0lIUHRnYzhPY21KbUUrYmxLenZnaHQyQTE5d0pjTXJyT0xPTzRaTGtLVTFMUFpkakJPanYvZFFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MTY3MTIxCWZpbGU6dmliZS5hcHAudGFyLmd6ClF5MzA1bmVHZjYyaEhZdW5SUEVONlZlWjRrOFo1VHdhWGRtM1FBMi9VekR5Q0Y4UGlPVTd4QVFPWndWMHgzNGp1dEFJYStOek5iWnB1QkY4MGhkbENnPT0K",
+      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.4.0/vibe_x64.app.tar.gz"
+    },
+    "darwin-x86_64-app": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTSVFZVlRzZFpTL3ZRcmlqYmhwd3ZtS1k4aG9JcnhQUFIreTU2RW1mN0lIUHRnYzhPY21KbUUrYmxLenZnaHQyQTE5d0pjTXJyT0xPTzRaTGtLVTFMUFpkakJPanYvZFFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MTY3MTIxCWZpbGU6dmliZS5hcHAudGFyLmd6ClF5MzA1bmVHZjYyaEhZdW5SUEVONlZlWjRrOFo1VHdhWGRtM1FBMi9VekR5Q0Y4UGlPVTd4QVFPWndWMHgzNGp1dEFJYStOek5iWnB1QkY4MGhkbENnPT0K",
+      "url": "https://github.com/thewh1teagle/vibe/releases/download/v3.4.0/vibe_x64.app.tar.gz"
     }
   }
 }
