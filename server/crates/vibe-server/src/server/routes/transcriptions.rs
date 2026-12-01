@@ -31,6 +31,27 @@ struct Limits {
     local_path: bool,
 }
 
+impl Limits {
+    /// `path` is for a client on this machine. A web page whose hostname was rebound to
+    /// 127.0.0.1 also reaches the server, but its requests carry that hostname: only a
+    /// loopback `Host` (or none, as HTTP/1.0 tools send) may name a local file.
+    fn for_host(mut self, headers: &axum::http::HeaderMap) -> Self {
+        self.local_path &= headers
+            .get(axum::http::header::HOST)
+            .is_none_or(|host| host.to_str().is_ok_and(is_loopback_host));
+        self
+    }
+}
+
+/// Whether a `Host` header names this machine by a loopback literal or `localhost`.
+fn is_loopback_host(host: &str) -> bool {
+    let name = match host.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or(""),
+        None => host.rsplit_once(':').map_or(host, |(name, _)| name),
+    };
+    name.eq_ignore_ascii_case("localhost") || name.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
 fn limits() -> Limits {
     Limits {
         file: MAX_UPLOAD_SIZE,
@@ -91,13 +112,17 @@ pub(in crate::server) struct TranscriptionForm {
         (status = 507, description = "`disk_full`: no room in the temporary folder for the upload or the converted audio", body = crate::server::ErrorResponse)
     )
 )]
-pub(in crate::server) async fn transcriptions(State(state): State<AppState>, multipart: Multipart) -> Response {
+pub(in crate::server) async fn transcriptions(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    multipart: Multipart,
+) -> Response {
     // From here until the response is done the model is in use, as far as the idle timer
     // is concerned: an upload or a conversion longer than the timeout must not find it gone.
     let activity = state.unload_timeout.begin_request();
     // The upload is read before the model is taken: a slow upload must not hold the lock
     // and keep every other request waiting while the bytes trickle in.
-    let request = match parse_multipart(multipart, limits(), &std::env::temp_dir()).await {
+    let request = match parse_multipart(multipart, limits().for_host(&headers), &std::env::temp_dir()).await {
         Ok(request) => request,
         Err(response) => return response,
     };
@@ -304,6 +329,33 @@ mod tests {
         assert_eq!(request.form.get("language").map(String::as_str), Some("en"));
         drop(request);
         assert!(audio.path().exists(), "the user's file was deleted with the request");
+    }
+
+    #[test]
+    fn only_a_loopback_host_may_name_a_local_file() {
+        for host in ["127.0.0.1:3022", "localhost:3022", "LOCALHOST", "[::1]:3022", "127.0.0.1"] {
+            assert!(is_loopback_host(host), "{host}");
+        }
+        for host in [
+            "evil.example:3022",
+            "127.0.0.1.evil.example",
+            "192.168.1.5:3022",
+            "",
+            "localhost.evil.example:80",
+        ] {
+            assert!(!is_loopback_host(host), "{host}");
+        }
+        let allowed = Limits {
+            file: 1,
+            field: 1,
+            local_path: true,
+        };
+        let mut headers = axum::http::HeaderMap::new();
+        assert!(allowed.for_host(&headers).local_path);
+        headers.insert(axum::http::header::HOST, "rebound.example:3022".parse().unwrap());
+        assert!(!allowed.for_host(&headers).local_path);
+        headers.insert(axum::http::header::HOST, "127.0.0.1:3022".parse().unwrap());
+        assert!(allowed.for_host(&headers).local_path);
     }
 
     #[tokio::test]

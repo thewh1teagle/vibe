@@ -61,7 +61,7 @@ impl Runtime {
             let sched_cross = new_sched();
             let sched_decode = new_sched();
             if sched_conv.is_null() || sched_encode.is_null() || sched_cross.is_null() || sched_decode.is_null() {
-                return Err(Error::Ggml("backend scheduler"));
+                return Err(Error::Backend("backend scheduler"));
             }
             Ok(Self {
                 meta_conv: vec![0u8; meta_size],

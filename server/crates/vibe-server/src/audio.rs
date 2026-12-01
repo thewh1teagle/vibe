@@ -231,8 +231,16 @@ fn run_ffmpeg(ffmpeg: &Path, args: &[String], cancel: &dyn Fn() -> bool) -> anyh
 
     let mut pause = Duration::from_millis(2);
     let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {}
+            Err(error) => {
+                // Not left running and unreaped behind the error.
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                return Err(error.into());
+            }
         }
         if cancel() {
             let _ = child.kill();
