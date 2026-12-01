@@ -181,29 +181,100 @@ fn request(app: &tauri::AppHandle, visible: bool) {
     }
 }
 
-/// Called by the recorder when a recording (not a dictation) has started.
-pub fn recording_started(app: &tauri::AppHandle) {
-    if !is_enabled(app) || main_window_is_in_front(app) {
+/// A recording (not a dictation) is being captured.
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// The user closed the indicator for this recording.
+static DISMISSED: AtomicBool = AtomicBool::new(false);
+/// The main window is being watched for focus changes.
+static WATCHING: AtomicBool = AtomicBool::new(false);
+
+/// The rule, in one place: on screen while a recording runs and its own controls in the main
+/// window are out of sight, unless the user closed it or turned it off.
+fn should_show(active: bool, dismissed: bool, enabled: bool, main_in_front: bool) -> bool {
+    active && !dismissed && enabled && !main_in_front
+}
+
+/// Re-decides whether the indicator is on screen. `focused` is the main window's focus when the
+/// caller knows it better than the window does (inside its own focus event).
+fn refresh(app: &tauri::AppHandle, focused: Option<bool>) {
+    let active = ACTIVE.load(Ordering::SeqCst);
+    let main_in_front = match focused {
+        Some(false) => false,
+        _ => main_window_is_in_front(app),
+    };
+    let visible = should_show(
+        active,
+        DISMISSED.load(Ordering::SeqCst),
+        active && is_enabled(app),
+        main_in_front,
+    );
+    if visible != WANTED.load(Ordering::SeqCst) {
+        tracing::debug!(visible, "recording indicator");
+        request(app, visible);
+    }
+}
+
+/// The indicator follows the main window: a recording started from the Record tab gets it the
+/// moment the user switches to another app, and loses it when they come back.
+fn watch_main_window(app: &tauri::AppHandle) {
+    if WATCHING.swap(true, Ordering::SeqCst) {
         return;
     }
-    tracing::debug!("showing the recording indicator");
-    request(app, true);
+    let Some(main) = app.get_webview_window("main") else {
+        WATCHING.store(false, Ordering::SeqCst);
+        return;
+    };
+    let handle = app.clone();
+    main.on_window_event(move |event| {
+        if !ACTIVE.load(Ordering::SeqCst) {
+            return;
+        }
+        match event {
+            tauri::WindowEvent::Focused(focused) => refresh(&handle, Some(*focused)),
+            tauri::WindowEvent::Resized(_) | tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed => {
+                refresh(&handle, None)
+            }
+            _ => {}
+        }
+    });
+}
+
+/// Called by the recorder when a recording (not a dictation) has started.
+pub fn recording_started(app: &tauri::AppHandle) {
+    DISMISSED.store(false, Ordering::SeqCst);
+    ACTIVE.store(true, Ordering::SeqCst);
+    watch_main_window(app);
+    refresh(app, None);
 }
 
 /// Called by the recorder when the capture has stopped.
 pub fn recording_finished(app: &tauri::AppHandle) {
+    ACTIVE.store(false, Ordering::SeqCst);
     request(app, false);
 }
 
 /// The close button: gone for the rest of this recording, back for the next one.
 #[tauri::command]
 pub fn hide_recording_indicator(app: tauri::AppHandle) {
+    DISMISSED.store(true, Ordering::SeqCst);
     request(&app, false);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_indicator_follows_the_main_window_while_a_recording_runs() {
+        // Recording, main window in front: the app's own controls are visible.
+        assert!(!should_show(true, false, true, true));
+        // The user switched to another app, or hid the window.
+        assert!(should_show(true, false, true, false));
+        // Closed with its X, turned off in Settings, or nothing being recorded.
+        assert!(!should_show(true, true, true, false));
+        assert!(!should_show(true, false, false, false));
+        assert!(!should_show(false, false, true, false));
+    }
 
     #[test]
     fn the_window_stays_on_the_monitor_under_the_pointer() {
