@@ -1,5 +1,5 @@
 import { m } from '~/paraglide/messages.js'
-import type { FinishedSource, RecordWarningEvent, SourceRole } from './recorder'
+import type { FinishedSource, RecordFinishEvent, RecordWarningEvent, SourceRole } from './recorder'
 
 /**
  * Every sentence the recorder says to the user, and the rules for when it says one. Kept apart from
@@ -40,7 +40,13 @@ export function warningNotification(warning: Pick<RecordWarningEvent, 'role' | '
 	const reason = warning.kind === 'device_lost' ? m.recordingWarnDeviceLostBody() : m.recordingWarnStreamErrorBody()
 	if (warning.role === null) return { title: m.recordingWarnSourceTitle(), body: warning.message || reason }
 	const title = warning.role === 'mic' ? m.recordingWarnMicTitle() : m.recordingWarnSystemTitle()
-	const stillRecording = others.includes('mic') ? m.recordingWarnMicStillRecording() : others.includes('system') ? m.recordingWarnSystemStillRecording() : ''
+	// Never "the microphone is still recording" about the microphone's own failure.
+	const stillRecording =
+		warning.role !== 'mic' && others.includes('mic')
+			? m.recordingWarnMicStillRecording()
+			: warning.role !== 'system' && others.includes('system')
+				? m.recordingWarnSystemStillRecording()
+				: ''
 	return { title, body: stillRecording ? `${reason} ${stillRecording}` : reason }
 }
 
@@ -50,10 +56,19 @@ export function durationLabel(durationMs: number) {
 	return m.recordingDurationMinutes({ minutes: String(Math.round(seconds / 60)) })
 }
 
+/** A system source that stayed silent is only worth a word after this long: shorter is a test. */
+export const SYSTEM_SILENT_NOTICE_MIN_MS = 30_000
+
+export interface FinishNotice extends RecordingMessage {
+	/** `info`: nothing is wrong (nothing played on the system side). `warning`: audio is missing. */
+	level: 'info' | 'warning'
+}
+
 export interface FinishSummary {
 	saved: RecordingMessage
-	/** One per source that captured nothing; a live microphone does not hide an empty system source. */
-	silent: RecordingMessage[]
+	/** No source captured anything: `notices` holds the one message to show, instead of `saved`. */
+	allSilent: boolean
+	notices: FinishNotice[]
 }
 
 export function finishSummary(durationMs: number | undefined, sources: FinishedSource[] | undefined): FinishSummary {
@@ -61,21 +76,46 @@ export function finishSummary(durationMs: number | undefined, sources: FinishedS
 	const parts = [durationMs != null ? durationLabel(durationMs) : '', sourcesLine(list, false)].filter(Boolean)
 	const saved = { title: m.recordingSavedTitle(), body: parts.join(' · ') }
 	const empty = list.filter((source) => !source.hadSignal)
-	if (empty.length === 0) return { saved, silent: [] }
+	if (empty.length === 0) return { saved, allSilent: false, notices: [] }
 	if (empty.length === list.length) {
-		return { saved, silent: empty.map((source) => ({ title: silentTitle(source.role), body: m.recordingAllSilentBody() })) }
+		return { saved, allSilent: true, notices: [{ level: 'warning', title: m.recordingSavedTitle(), body: m.recordingAllSilentBody() }] }
 	}
-	return {
-		saved,
-		silent: empty.map((source) => ({
-			title: silentTitle(source.role),
-			body: source.role === 'system' ? m.recordingSystemSilentBody() : m.recordingMicSilentBody(),
-		})),
+	const notices: FinishNotice[] = []
+	// One per role: two silent devices of a role say the same thing.
+	if (empty.some((source) => source.role === 'mic')) {
+		notices.push({ level: 'warning', title: m.recordingMicSilentTitle(), body: m.recordingMicSilentBody() })
 	}
+	// Recording both is a common default, and nothing playing is the normal case: a quiet note, and
+	// only for a recording long enough that the user may have expected the other side on it.
+	if (empty.some((source) => source.role === 'system') && (durationMs ?? 0) > SYSTEM_SILENT_NOTICE_MIN_MS) {
+		notices.push({ level: 'info', title: m.recordingSystemSilentTitle(), body: m.recordingSystemSilentBody() })
+	}
+	return { saved, allSilent: false, notices }
 }
 
-function silentTitle(role: SourceRole) {
-	return role === 'system' ? m.recordingSystemSilentTitle() : m.recordingMicSilentTitle()
+/**
+ * Whether the finish left the raw captures in the session folder on purpose (the merge failed and
+ * the file holds one source). The recorder says so with `sourcesKept`; a build without that field
+ * is read from the shape of the payload: a warning, several sources, at least one with signal.
+ */
+export function sourcesWereKept(finish: Pick<RecordFinishEvent, 'warning' | 'sources' | 'sourcesKept'>): boolean {
+	if (typeof finish.sourcesKept === 'boolean') return finish.sourcesKept
+	const sources = finish.sources ?? []
+	return Boolean(finish.warning) && sources.length > 1 && sources.some((source) => source.hadSignal)
+}
+
+/**
+ * The part of `record_finish.warning` worth showing as it is. The recorder's "the recording is
+ * silent" sentence is English only and has a localized twin here, so it is cut off; what follows
+ * it (a failed merge or conversion, which names the folder) stays.
+ */
+export function processingWarning(warning: string | null | undefined): string | null {
+	const text = warning?.trim()
+	if (!text) return null
+	if (!text.startsWith('The recording is silent')) return text
+	const marker = 'not muted.; '
+	const at = text.indexOf(marker)
+	return at >= 0 ? text.slice(at + marker.length).trim() || null : null
 }
 
 /** "The recording from 14:32 was interrupted. 47 minutes were saved." */

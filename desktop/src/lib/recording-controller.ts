@@ -1,11 +1,22 @@
 import { m } from '~/paraglide/messages.js'
 import type { AudioDevice, RecordingSourceChoice, ResolvedRecordingSources, StartRecordOutcome } from './audio'
-import { finishSummary, startedNotification, warningNotification, type RecordingMessage } from './recording-messages'
+import type { DictationSession } from './dictation-session'
+import {
+	finishSummary,
+	processingWarning,
+	sourcesWereKept,
+	startedNotification,
+	warningNotification,
+	type FinishNotice,
+	type RecordingMessage,
+} from './recording-messages'
 import {
 	clampLevel,
 	type InterruptedRecording,
 	type RecorderListeners,
 	type RecorderState,
+	type RecorderSubscription,
+	type RecordErrorEvent,
 	type RecordFinishEvent,
 	type RecordProcessingEvent,
 	type RecordStatusEvent,
@@ -79,19 +90,25 @@ export interface RecordingDeps {
 		complete: (sessionId: string) => Promise<void>
 		listInterrupted: () => Promise<InterruptedRecording[]>
 		recover: (sessionId: string) => Promise<void>
-		listen: (listeners: RecorderListeners) => () => void
+		listen: (listeners: RecorderListeners) => RecorderSubscription
 	}
 	/** The devices a recording would use right now: the Record tab's saved choice, resolved. */
 	loadSources: (choice?: RecordingSourceChoice) => Promise<ResolvedRecordingSources>
 	ensureSystemAudioPermission: () => Promise<boolean>
 	keepAwake: { hold: () => void; release: () => void }
-	/** Dictation shares the recorder; its sessions are not recordings and are left to it. */
-	isDictationActive: () => boolean
+	/** Dictation shares the recorder; the sessions it owns are not recordings and are left to it. */
+	dictation: DictationSession
+	/**
+	 * Sessions whose raw captures were left in their folder on purpose (a failed merge). They are
+	 * saved as projects already, so the launch recovery must not pick them up again. Persisted.
+	 */
+	keptSessions: { list: () => string[]; set: (sessionIds: string[]) => void }
 	/** Whether the user can see a toast in the main window right now. */
 	isWindowVisible: () => Promise<boolean>
 	notify: (title: string, body: string) => void
 	toast: {
 		success: (title: string, options?: ToastOptions) => void
+		info: (title: string, options?: ToastOptions) => void
 		warning: (title: string, options?: ToastOptions) => void
 		error: (title: string, options?: ToastOptions) => void
 	}
@@ -103,6 +120,9 @@ export interface RecordingDeps {
 	sessionFolder: (sessionId: string) => Promise<string>
 	now?: () => number
 }
+
+/** How often the recorder is asked whether it is still working on the recording being saved. */
+export const SAVING_WATCHDOG_MS = 3000
 
 const IDLE: Omit<RecordingSnapshot, 'panelVisible'> = { phase: 'idle', sessionId: null, origin: null, sources: [] }
 
@@ -130,6 +150,12 @@ export function createRecordingController(deps: RecordingDeps) {
 	let keepAwakeHeld = false
 	/** Sessions that already finished: a late status of one must not start the clock again. */
 	const finished = new Set<string>()
+	/** Sessions whose `record_finish` is being (or was) saved: a second one must not save it twice. */
+	const handled = new Set<string>()
+	let watchdog: ReturnType<typeof setInterval> | null = null
+	let idleLooks = 0
+	/** How the live recording ended, for `stopAndSave`: true only once its project is on disk. */
+	let liveOutcome: boolean | null = null
 	const notified = new Set<string>()
 	/** Recoveries this controller asked for, each waiting for its `record_finish`. */
 	const recovering = new Map<string, (ok: boolean) => void>()
@@ -145,8 +171,28 @@ export function createRecordingController(deps: RecordingDeps) {
 
 	function set(next: Partial<RecordingSnapshot>) {
 		snapshot = { ...snapshot, ...next }
+		syncWatchdog()
 		for (const listener of listeners) listener()
 		settle()
+	}
+
+	/**
+	 * Whether an event belongs to a dictation capture. A session dictation claimed is its own for
+	 * good. Before it knows its id (between its key-down and its start), an id nobody here knows is
+	 * taken for it only while nothing of ours is live: a recording in progress keeps its events.
+	 */
+	function isDictation(sessionId: string | null | undefined) {
+		if (sessionId) {
+			if (deps.dictation.owns(sessionId)) return true
+			if (sessionId === snapshot.sessionId || recovering.has(sessionId)) return false
+		}
+		const unclaimed = sessionId ? deps.dictation.isPending() : deps.dictation.isActive()
+		return unclaimed && snapshot.phase === 'idle'
+	}
+
+	/** Whether an event is about the recording this controller shows, not some other session. */
+	function isCurrent(sessionId: string | null | undefined) {
+		return snapshot.phase !== 'idle' && (!sessionId || !snapshot.sessionId || sessionId === snapshot.sessionId)
 	}
 
 	function setLevels(next: RecordingLevels) {
@@ -207,7 +253,7 @@ export function createRecordingController(deps: RecordingDeps) {
 
 	async function start(origin: Exclude<RecordingOrigin, 'external'>, options: StartOptions = {}): Promise<boolean> {
 		if (snapshot.phase !== 'idle') return false
-		if (deps.isDictationActive()) {
+		if (deps.dictation.isActive()) {
 			await reportStartFailure(origin, m.recordingAlreadyInProgress())
 			return false
 		}
@@ -271,17 +317,60 @@ export function createRecordingController(deps: RecordingDeps) {
 		}
 	}
 
-	/** For quitting: stop, then wait until the project is on disk. False when the stop failed. */
+	/**
+	 * For quitting: stop, then wait until the project is on disk. False when there is nothing to stop,
+	 * the stop failed, or the project could not be saved: the app must stay open then.
+	 */
 	async function stopAndSave(): Promise<boolean> {
+		if (phase() !== 'recording' && phase() !== 'saving') return false
+		liveOutcome = null
 		await stop()
 		if (phase() === 'recording') return false
-		if (phase() === 'idle' && savesInFlight === 0) return true
-		await new Promise<void>((resolve) => settleWaiters.push(resolve))
-		return true
+		if (phase() !== 'idle' || savesInFlight > 0) await new Promise<void>((resolve) => settleWaiters.push(resolve))
+		return liveOutcome === true
+	}
+
+	function syncWatchdog() {
+		if (snapshot.phase === 'saving') {
+			if (watchdog !== null) return
+			idleLooks = 0
+			watchdog = setInterval(() => void checkSaving(), SAVING_WATCHDOG_MS)
+		} else if (watchdog !== null) {
+			clearInterval(watchdog)
+			watchdog = null
+		}
+	}
+
+	/** "Saving…" must end: if the recorder went idle and its last event never arrived, stop waiting. */
+	async function checkSaving() {
+		const sessionId = snapshot.sessionId
+		let state: RecorderState
+		try {
+			state = await deps.recorder.state()
+		} catch {
+			return
+		}
+		if (phase() !== 'saving' || snapshot.sessionId !== sessionId) return
+		const gone = state.state === 'idle' || (sessionId !== null && state.sessionId != null && state.sessionId !== sessionId)
+		if (!gone) {
+			idleLooks = 0
+			return
+		}
+		// The recorder is idle just before its last event goes out: a second look gives it time to land.
+		idleLooks += 1
+		if (idleLooks < 2) return
+		console.error('the recorder went idle without record_finish for', sessionId)
+		liveOutcome = false
+		if (sessionId) finished.add(sessionId)
+		reset()
+		const path = sessionId ? await deps.sessionFolder(sessionId).catch(() => sessionId) : null
+		deps.toast.error(m.recordingSaveFailed(), { description: path ? m.recordingSaveFailedInfo({ path }) : undefined, duration: 30_000 })
+		// The audio is safe on disk; finishing it again is what the launch recovery would do.
+		if (sessionId && !handled.has(sessionId)) void recoverSession(sessionId)
 	}
 
 	function onStatus(event: RecordStatusEvent) {
-		if (deps.isDictationActive() || recovering.has(event.sessionId) || finished.has(event.sessionId)) return
+		if (isDictation(event.sessionId) || recovering.has(event.sessionId) || finished.has(event.sessionId)) return
 		if (snapshot.phase === 'saving') return
 		const sources = mergeSources(event.sources)
 		if (snapshot.phase === 'idle') {
@@ -297,10 +386,13 @@ export function createRecordingController(deps: RecordingDeps) {
 	}
 
 	function onWarning(event: RecordWarningEvent) {
-		if (deps.isDictationActive() || recovering.has(event.sessionId) || finished.has(event.sessionId)) return
+		if (isDictation(event.sessionId) || recovering.has(event.sessionId) || finished.has(event.sessionId)) return
 		const key = `${event.sessionId}:${event.role}:${event.kind}`
 		if (notified.has(key)) return
-		const others = snapshot.sources.filter((source) => source.role !== event.role && source.problem !== 'failed').map((source) => source.role)
+		// Only a source with nothing wrong is "still recording": not a failed one, not a silent microphone.
+		const others = snapshot.sources
+			.filter((source) => source.role !== event.role && source.problem === null && source.state !== 'failed')
+			.map((source) => source.role)
 		const message = warningNotification(event, others)
 		if (!message) return
 		notified.add(key)
@@ -312,62 +404,103 @@ export function createRecordingController(deps: RecordingDeps) {
 	}
 
 	function onProcessing(event: RecordProcessingEvent) {
-		if (deps.isDictationActive() || recovering.has(event.sessionId)) return
+		if (isDictation(event.sessionId) || recovering.has(event.sessionId) || finished.has(event.sessionId) || !isCurrent(event.sessionId)) return
 		// Stopped from somewhere else (the floating indicator): this window follows.
 		if (snapshot.phase === 'recording' || snapshot.phase === 'starting') set({ phase: 'saving' })
 	}
 
+	function showNotices(notices: FinishNotice[]) {
+		for (const notice of notices) {
+			if (notice.level === 'info') deps.toast.info(notice.title, { description: notice.body, duration: 5000 })
+			else deps.toast.warning(notice.title, { description: notice.body, duration: 15_000 })
+		}
+	}
+
 	async function onFinish(event: RecordFinishEvent) {
-		if (event.sessionId) finished.add(event.sessionId)
-		if (deps.isDictationActive()) return
 		const recovered = event.recovered === true
+		const sessionId = event.sessionId || null
+		// A recovered recording is never a dictation, whatever dictation is doing right now.
+		if (!recovered && isDictation(sessionId)) {
+			if (sessionId) finished.add(sessionId)
+			return
+		}
+		if (sessionId) {
+			if (handled.has(sessionId)) return
+			handled.add(sessionId)
+			finished.add(sessionId)
+		}
+		const live = !recovered && isCurrent(sessionId)
 		savesInFlight += 1
-		if (!recovered) reset()
+		if (live) reset()
 		let ok = false
 		try {
-			if (event.warning) deps.toast.warning(m.recordingRecoveredWarning(), { description: event.warning })
+			// The raw captures are the only copy of the source that is not in the file: keep them.
+			const kept = sourcesWereKept(event)
+			const warning = processingWarning(event.warning)
+			if (warning) deps.toast.warning(m.recordingRecoveredWarning(), { description: warning, ...(kept ? { duration: 60_000 } : {}) })
 			const files = await deps.saveProject(event)
 			if (!files) {
 				// Nothing is deleted and `complete_recording` is not called: the audio stays where it is.
+				if (sessionId) handled.delete(sessionId)
 				deps.toast.error(m.recordingSaveFailed(), { description: m.recordingSaveFailedInfo({ path: event.path }), duration: 30_000 })
 				return
 			}
 			ok = true
 			if (files.usedDefaultFolder)
 				deps.toast.warning(m.recordingSavedToDefaultFolder(), { description: m.recordingSavedToDefaultFolderInfo(), duration: 10_000 })
-			if (event.sessionId) await deps.recorder.complete(event.sessionId).catch((error) => console.error('complete_recording failed:', error))
+			if (sessionId && kept) {
+				// `complete_recording` removes the whole folder. The session stays unsaved for the recorder,
+				// so it is remembered here, or every launch would recover it into one more project.
+				deps.keptSessions.set([...new Set([...deps.keptSessions.list(), sessionId])])
+			} else if (sessionId) {
+				await deps.recorder.complete(sessionId).catch((error) => console.error('complete_recording failed:', error))
+			}
 			const open = !recovered || !openedRecovered
 			if (recovered) openedRecovered = true
+			const summary = finishSummary(event.durationMs, event.sources)
 			if (!recovered) {
-				const summary = finishSummary(event.durationMs, event.sources)
-				deps.toast.success(summary.saved.title, { description: summary.saved.body })
-				for (const silent of summary.silent) deps.toast.warning(silent.title, { description: silent.body, duration: 15_000 })
-			} else if (!open) {
-				deps.toast.success(m.recordingRecoveredOther(), { description: files.record.name })
+				// A silent recording gets its one message instead of a cheerful "saved".
+				if (!summary.allSilent) deps.toast.success(summary.saved.title, { description: summary.saved.body })
+				showNotices(summary.notices)
+			} else {
+				if (!open) deps.toast.success(m.recordingRecoveredOther(), { description: files.record.name })
+				if (summary.allSilent) showNotices(summary.notices)
 			}
 			const saved: SavedRecording = { ...files, recovered, open, startedAt: event.startedAt ?? null, durationMs: event.durationMs ?? 0 }
 			if (handler) handler(saved)
 			else undelivered.push(saved)
 		} catch (error) {
 			console.error('saving the finished recording failed:', error)
+			if (sessionId && !ok) handled.delete(sessionId)
 			deps.toast.error(m.recordingSaveFailed(), { description: m.recordingSaveFailedInfo({ path: event.path }), duration: 30_000 })
 		} finally {
 			savesInFlight -= 1
-			if (event.sessionId) recovering.get(event.sessionId)?.(ok)
+			if (live) liveOutcome = ok
+			if (sessionId) recovering.get(sessionId)?.(ok)
 			settle()
 		}
 	}
 
-	function onError(message: string | null) {
-		if (deps.isDictationActive()) return
+	function onError(event: RecordErrorEvent) {
+		const { sessionId } = event
+		if (isDictation(sessionId)) return
 		// A recovery that fails reports like any capture failure; its files are kept, so say where.
-		const [pendingRecovery] = recovering.keys()
-		if (snapshot.phase === 'idle' && pendingRecovery) {
-			void recoveryFailed(pendingRecovery)
-			recovering.get(pendingRecovery)?.(false)
+		// It ends that recovery only: a recording that is live meanwhile is not touched.
+		const [oldest] = recovering.keys()
+		const recovery = sessionId ? (recovering.has(sessionId) ? sessionId : null) : snapshot.phase === 'idle' ? (oldest ?? null) : null
+		if (recovery) {
+			void recoveryFailed(recovery)
+			recovering.get(recovery)?.(false)
 			return
 		}
-		const text = message || m.error()
+		const text = event.message || m.error()
+		if (snapshot.phase !== 'idle' && !isCurrent(sessionId)) {
+			// Some other session's failure: say it, and leave the recording on screen alone.
+			deps.toast.error(m.error(), { description: text })
+			return
+		}
+		if (sessionId) finished.add(sessionId)
+		liveOutcome = false
 		reset()
 		deps.toast.error(m.error(), { description: text })
 		deps.reportError(text)
@@ -392,24 +525,34 @@ export function createRecordingController(deps: RecordingDeps) {
 			console.error('could not list interrupted recordings:', error)
 			return 0
 		}
-		const newestFirst = [...interrupted].sort((a, b) => b.startedAt.localeCompare(a.startedAt))
-		for (const recording of newestFirst) {
-			const done = new Promise<boolean>((resolve) => recovering.set(recording.sessionId, resolve))
-			try {
-				await deps.recorder.recover(recording.sessionId)
-				await done
-			} catch (error) {
-				console.error('recovering a recording failed:', recording.sessionId, error)
-				await recoveryFailed(recording.sessionId)
-			} finally {
-				recovering.delete(recording.sessionId)
-			}
+		// Kept on purpose after a failed merge and saved already: never again. Forget the ones whose
+		// folder is gone, so the list cannot grow for ever.
+		const kept = deps.keptSessions.list()
+		const stillKept = kept.filter((id) => interrupted.some((recording) => recording.sessionId === id))
+		if (stillKept.length !== kept.length) deps.keptSessions.set(stillKept)
+		const pending = interrupted.filter((recording) => !stillKept.includes(recording.sessionId))
+		const newestFirst = [...pending].sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+		for (const recording of newestFirst) await recoverSession(recording.sessionId)
+		return pending.length
+	}
+
+	/** Finish one session an earlier run (or a lost `record_finish`) left behind. Resolves when it is saved or has failed. */
+	async function recoverSession(sessionId: string): Promise<boolean> {
+		const done = new Promise<boolean>((resolve) => recovering.set(sessionId, resolve))
+		try {
+			await deps.recorder.recover(sessionId)
+			return await done
+		} catch (error) {
+			console.error('recovering a recording failed:', sessionId, error)
+			await recoveryFailed(sessionId)
+			return false
+		} finally {
+			recovering.delete(sessionId)
 		}
-		return interrupted.length
 	}
 
 	function adopt(state: RecorderState) {
-		if (deps.isDictationActive() || snapshot.phase !== 'idle' || state.state === 'idle') return
+		if (snapshot.phase !== 'idle' || state.state === 'idle' || isDictation(state.sessionId)) return
 		if (state.sessionId && finished.has(state.sessionId)) return
 		hold()
 		const startedAt = state.startedAt ? new Date(state.startedAt).getTime() : Number.NaN
@@ -436,15 +579,22 @@ export function createRecordingController(deps: RecordingDeps) {
 		/** Start listening and pick up a recording that is already running. Pairs with `dispose`. */
 		init() {
 			if (unlisten) return
-			unlisten = deps.recorder.listen({ onStatus, onWarning, onProcessing, onFinish: (event) => void onFinish(event), onError })
-			void deps.recorder
-				.state()
-				.then(adopt)
+			const subscription = deps.recorder.listen({ onStatus, onWarning, onProcessing, onFinish: (event) => void onFinish(event), onError })
+			unlisten = subscription
+			// Only once the listeners exist: a `record_finish` between the read and the registration
+			// would otherwise be lost, and the adopted recording would be "saving" with nothing to end it.
+			void (subscription.ready ?? Promise.resolve())
+				.then(() => deps.recorder.state())
+				.then((state) => {
+					if (unlisten === subscription) adopt(state)
+				})
 				.catch(() => undefined)
 		},
 		dispose() {
 			unlisten?.()
 			unlisten = null
+			if (watchdog !== null) clearInterval(watchdog)
+			watchdog = null
 			release()
 		},
 		start,

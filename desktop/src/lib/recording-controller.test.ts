@@ -1,106 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { resolveRecordingSources, type AudioDevice, type RecordingSourceChoice } from './audio'
-import { createRecordingController, type RecordingDeps, type SavedRecording } from './recording-controller'
-import type { RecorderListeners, RecorderState, RecordFinishEvent, SourceStatus } from './recorder'
-
-const mic: AudioDevice = { isDefault: true, isInput: true, id: 'coreaudio:mic', name: 'MacBook Pro Microphone' }
-const speakers: AudioDevice = { isDefault: true, isInput: false, id: 'coreaudio:out', name: 'AirPods Pro' }
-
-const live = (role: 'mic' | 'system', name: string, level = 0.5): SourceStatus => ({ role, name, state: 'live', level })
-
-function finishEvent(overrides: Partial<RecordFinishEvent> = {}): RecordFinishEvent {
-	return {
-		path: '/data/recordings/s1/2026-12-01 14-32-10.wav',
-		name: '2026-12-01 14-32-10.wav',
-		sessionId: 's1',
-		startedAt: '2026-12-01T14:32:10+02:00',
-		durationMs: 47 * 60_000,
-		recovered: false,
-		sources: [
-			{ role: 'mic', name: mic.name, durationMs: 47 * 60_000, peak: 0.7, hadSignal: true },
-			{ role: 'system', name: speakers.name, durationMs: 47 * 60_000, peak: 0.6, hadSignal: true },
-		],
-		...overrides,
-	}
-}
-
-function harness(options: { saved?: { inputId: string | null; outputId: string | null }; devices?: AudioDevice[] } = {}) {
-	const calls: string[] = []
-	let recorderListeners: RecorderListeners = {}
-	let dictation = false
-	let windowVisible = true
-	let recorderState: RecorderState = { state: 'idle' }
-	const toast = { success: vi.fn(), warning: vi.fn(), error: vi.fn() }
-	const notify = vi.fn()
-	const reportError = vi.fn()
-	const deviceFallback = vi.fn()
-	const startImpl = vi.fn(async (_devices: AudioDevice[], _name: string | null) => ({ deviceFallbacks: [] }))
-	const stopImpl = vi.fn(async () => undefined)
-	const complete = vi.fn(async (_sessionId: string) => undefined)
-	const recover = vi.fn(async (_sessionId: string) => undefined)
-	const listInterrupted = vi.fn(async () => [] as Awaited<ReturnType<RecordingDeps['recorder']['listInterrupted']>>)
-	const saveProject = vi.fn(async (finish: RecordFinishEvent) => ({
-		record: { version: 1, name: `Record-${finish.name}`, sourcePath: '/projects/x/audio.wav', createdAt: finish.startedAt ?? '', segments: [] },
-		recordPath: '/projects/x/transcript.vibe.json',
-		mediaPath: '/projects/x/audio.wav',
-		usedDefaultFolder: false,
-	})) as unknown as ReturnType<typeof vi.fn<RecordingDeps['saveProject']>>
-	const permission = vi.fn(async () => true)
-
-	const deps: RecordingDeps = {
-		recorder: {
-			start: startImpl,
-			stop: stopImpl,
-			state: async () => recorderState,
-			complete,
-			listInterrupted,
-			recover,
-			listen: (listeners) => {
-				recorderListeners = listeners
-				return () => {
-					recorderListeners = {}
-				}
-			},
-		},
-		loadSources: async (choice?: RecordingSourceChoice) =>
-			resolveRecordingSources(options.devices ?? [mic, speakers], options.saved ?? { inputId: null, outputId: null }, { platform: 'macos', choice }),
-		ensureSystemAudioPermission: permission,
-		keepAwake: { hold: () => calls.push('hold'), release: () => calls.push('release') },
-		isDictationActive: () => dictation,
-		isWindowVisible: async () => windowVisible,
-		notify,
-		toast,
-		deviceFallback,
-		reportError,
-		saveProject,
-		sessionFolder: async (sessionId) => `/data/recordings/${sessionId}`,
-		now: () => 1_000_000,
-	}
-	const controller = createRecordingController(deps)
-	controller.init()
-	const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
-	return {
-		controller,
-		calls,
-		toast,
-		notify,
-		reportError,
-		deviceFallback,
-		startImpl,
-		stopImpl,
-		complete,
-		recover,
-		listInterrupted,
-		saveProject,
-		permission,
-		flush,
-		emit: () => recorderListeners,
-		setDictation: (value: boolean) => (dictation = value),
-		setWindowVisible: (value: boolean) => (windowVisible = value),
-		setRecorderState: (value: RecorderState) => (recorderState = value),
-		holds: () => calls.filter((call) => call === 'hold').length - calls.filter((call) => call === 'release').length,
-	}
-}
+import { beforeEach, describe, expect, it } from 'vitest'
+import { finishEvent, harness, live, mic, speakers } from './recording-controller-harness'
+import type { SavedRecording } from './recording-controller'
+import type { RecordFinishEvent } from './recorder'
 
 describe('recording state machine', () => {
 	let h: ReturnType<typeof harness>
@@ -194,7 +95,7 @@ describe('recording state machine', () => {
 
 	it('releases keep-awake on a capture error', async () => {
 		await h.controller.start('shortcut')
-		h.emit().onError?.('Recording stopped without any captured audio')
+		h.emit().onError?.({ sessionId: null, message: 'Recording stopped without any captured audio' })
 		expect(h.controller.getSnapshot().phase).toBe('idle')
 		expect(h.holds()).toBe(0)
 		expect(h.reportError).toHaveBeenCalledWith('Recording stopped without any captured audio')
@@ -236,7 +137,7 @@ describe('recording state machine', () => {
 	})
 
 	it('leaves dictation alone: no state, no hold, no project', async () => {
-		h.setDictation(true)
+		h.setDictation('d1')
 		h.emit().onStatus?.({ sessionId: 'd1', elapsedMs: 300, sources: [live('mic', mic.name)] })
 		h.emit().onFinish?.(finishEvent({ sessionId: 'd1' }))
 		await h.flush()
@@ -318,7 +219,8 @@ describe('recording notifications', () => {
 		expect(h.controller.getSnapshot().sources.find((source) => source.role === 'mic')?.problem).toBe('no_signal')
 
 		h.emit().onWarning?.({ sessionId: 's1', role: 'system', kind: 'device_lost', message: '' })
-		expect(h.notify).toHaveBeenLastCalledWith('System audio is not being recorded', 'The device was disconnected. The microphone is still recording.')
+		// The microphone has no signal: it is not "still recording" anything.
+		expect(h.notify).toHaveBeenLastCalledWith('System audio is not being recorded', 'The device was disconnected.')
 		expect(h.controller.getSnapshot().sources.find((source) => source.role === 'system')?.problem).toBe('failed')
 
 		h.emit().onWarning?.({ sessionId: 's1', role: null, kind: 'disk_full', message: '' })
@@ -337,7 +239,7 @@ describe('recording notifications', () => {
 		expect(h.notify).toHaveBeenCalledWith('Could not start recording', 'no device')
 	})
 
-	it('warns per source at the end: a live microphone does not hide an empty system source', async () => {
+	it('notes an empty system source at the end of a long recording, quietly', async () => {
 		const h = harness()
 		await h.controller.start('button')
 		h.emit().onFinish?.(
@@ -350,10 +252,12 @@ describe('recording notifications', () => {
 		)
 		await h.flush()
 		expect(h.toast.success).toHaveBeenCalledTimes(1)
-		expect(h.toast.warning).toHaveBeenCalledWith(
-			'System audio captured no sound',
-			expect.objectContaining({ description: 'The recording was saved with the microphone only.' }),
-		)
+		// Nothing playing on the system side is normal: a short, quiet note, not a warning.
+		expect(h.toast.warning).not.toHaveBeenCalled()
+		expect(h.toast.info).toHaveBeenCalledWith('System audio captured no sound', {
+			description: 'The recording was saved with the microphone only.',
+			duration: 5000,
+		})
 	})
 
 	it('says so when the projects folder was unavailable and the default one stood in', async () => {

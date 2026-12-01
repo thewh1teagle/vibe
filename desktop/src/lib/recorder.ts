@@ -79,6 +79,17 @@ export interface RecordFinishEvent {
 	durationMs?: number
 	recovered?: boolean
 	sources?: FinishedSource[]
+	/**
+	 * The merge failed and the file holds one source only; every raw capture is still in the session
+	 * folder, so `complete_recording` (which removes that folder) must not be called.
+	 */
+	sourcesKept?: boolean
+}
+
+/** `record_error`: the session ended without a file. `sessionId` is null for a pre-3.4 payload. */
+export interface RecordErrorEvent {
+	sessionId: string | null
+	message: string | null
 }
 
 export const RECORD_EVENTS = {
@@ -131,26 +142,37 @@ export interface RecorderListeners {
 	onWarning?: (event: RecordWarningEvent) => void
 	onProcessing?: (event: RecordProcessingEvent) => void
 	onFinish?: (event: RecordFinishEvent) => void
-	onError?: (message: string | null) => void
+	onError?: (event: RecordErrorEvent) => void
+}
+
+/** Removes every listener. `ready` resolves once all of them are registered with the backend. */
+export type RecorderSubscription = (() => void) & { ready?: Promise<void> }
+
+export function parseRecordError(payload: unknown): RecordErrorEvent {
+	if (typeof payload === 'string') return { sessionId: null, message: payload }
+	const fields = (payload ?? {}) as { sessionId?: unknown; message?: unknown }
+	return {
+		sessionId: typeof fields.sessionId === 'string' && fields.sessionId ? fields.sessionId : null,
+		message: typeof fields.message === 'string' && fields.message ? fields.message : null,
+	}
 }
 
 /** Subscribe to the recorder's events; the returned function removes every listener. */
-export function listenRecorder(listeners: RecorderListeners): () => void {
+export function listenRecorder(listeners: RecorderListeners): RecorderSubscription {
 	const pending: Promise<UnlistenFn>[] = []
 	if (listeners.onStatus) pending.push(listen<RecordStatusEvent>(RECORD_EVENTS.status, ({ payload }) => listeners.onStatus?.(payload)))
 	if (listeners.onWarning) pending.push(listen<RecordWarningEvent>(RECORD_EVENTS.warning, ({ payload }) => listeners.onWarning?.(payload)))
 	if (listeners.onProcessing) pending.push(listen<RecordProcessingEvent>(RECORD_EVENTS.processing, ({ payload }) => listeners.onProcessing?.(payload)))
 	if (listeners.onFinish) pending.push(listen<RecordFinishEvent>(RECORD_EVENTS.finish, ({ payload }) => listeners.onFinish?.(payload)))
 	if (listeners.onError) {
-		pending.push(
-			listen<string | { message?: string } | null>(RECORD_EVENTS.error, ({ payload }) =>
-				listeners.onError?.(typeof payload === 'string' ? payload : (payload?.message ?? null)),
-			),
-		)
+		pending.push(listen<unknown>(RECORD_EVENTS.error, ({ payload }) => listeners.onError?.(parseRecordError(payload))))
 	}
-	return () => {
-		for (const unlisten of pending) void unlisten.then((dispose) => dispose()).catch(() => undefined)
+	const dispose: RecorderSubscription = () => {
+		for (const unlisten of pending) void unlisten.then((stop) => stop()).catch(() => undefined)
 	}
+	// A listener that failed to register must not keep whoever waits for `ready` waiting forever.
+	dispose.ready = Promise.allSettled(pending).then(() => undefined)
+	return dispose
 }
 
 /** Clamp a reported level to 0..1; anything that is not a finite number is silence. */

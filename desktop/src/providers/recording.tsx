@@ -6,7 +6,8 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyn
 import { toast } from 'sonner'
 import { resolveRecordingSources, warnDeviceFallback, type AudioDevice, type RecordingSourceChoice } from '~/lib/audio'
 import { CONFIG_KEYS } from '~/lib/config-keys'
-import { readConfig } from '~/lib/config-store'
+import { readConfig, writeConfigNow } from '~/lib/config-store'
+import { dictationSession } from '~/lib/dictation-session'
 import { KEEP_AWAKE, startKeepAwake, stopKeepAwake } from '~/lib/keep-awake'
 import { notify } from '~/lib/notify'
 import { ensureSystemAudioPermission } from '~/lib/permissions'
@@ -14,7 +15,6 @@ import * as recorder from '~/lib/recorder'
 import { createRecordingController, isLive, type RecordingController, type RecordingLevels, type RecordingSnapshot } from '~/lib/recording-controller'
 import { saveRecordingProject } from '~/lib/recording-save'
 import { ErrorModalContext } from './error-modal'
-import { hotkeyRecordingActive } from './hotkey'
 import { usePreferenceProvider } from './preference'
 
 const RecordingContext = createContext<RecordingController | null>(null)
@@ -65,11 +65,19 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
 			loadSources: loadRecordingSources,
 			ensureSystemAudioPermission,
 			keepAwake: { hold: () => void startKeepAwake(KEEP_AWAKE.record), release: () => void stopKeepAwake(KEEP_AWAKE.record) },
-			isDictationActive: () => hotkeyRecordingActive,
+			dictation: dictationSession,
+			keptSessions: {
+				list: () => {
+					const stored = readConfig<unknown>(CONFIG_KEYS.keptRecordingSessions, [])
+					return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : []
+				},
+				set: (sessionIds) => void writeConfigNow(CONFIG_KEYS.keptRecordingSessions, sessionIds).catch(console.error),
+			},
 			isWindowVisible: isMainWindowVisible,
 			notify: (title, body) => void notify(title, body),
 			toast: {
 				success: (title, options) => void toast.success(title, { position: 'bottom-center', ...options }),
+				info: (title, options) => void toast.info(title, { position: 'bottom-center', ...options }),
 				warning: (title, options) => void toast.warning(title, { position: 'bottom-center', ...options }),
 				error: (title, options) => void toast.error(title, { position: 'bottom-center', ...options }),
 			},

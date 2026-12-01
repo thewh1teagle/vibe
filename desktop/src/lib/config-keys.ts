@@ -56,6 +56,11 @@ export const CONFIG_KEYS = {
 	recordingShortcut: 'recording.shortcut',
 	meetingDetectionEnabled: 'recording.meetingDetectionEnabled',
 	autoTranscribeAfterRecording: 'recording.autoTranscribeAfterRecording',
+	/**
+	 * Recorder sessions whose raw captures were left in place after a failed merge. Their project is
+	 * saved, so the launch recovery skips them; the folders stay until the user removes them.
+	 */
+	keptRecordingSessions: 'recording.keptSessions',
 	/** Show the floating level indicator while recording with the main window hidden. Read by Rust, which owns the window; default on. */
 	recordingIndicatorEnabled: 'recording_indicator_enabled',
 
