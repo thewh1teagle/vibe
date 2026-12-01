@@ -148,7 +148,7 @@ fn install_id(app_handle: &AppHandle) -> Option<String> {
         None => {
             let id = uuid::Uuid::new_v4().to_string();
             store.set(INSTALL_ID_KEY, serde_json::Value::String(id.clone()));
-            if let Err(error) = store.save() {
+            if let Err(error) = crate::cmd::config::save_store(app_handle) {
                 // Leave nothing behind, so the next event does not see a half-written id.
                 store.delete(INSTALL_ID_KEY);
                 tracing::debug!("analytics install id could not be persisted: {}", error);

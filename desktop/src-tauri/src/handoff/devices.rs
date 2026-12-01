@@ -224,7 +224,7 @@ fn with_config<T>(app: &AppHandle, operation: impl FnOnce(&mut PairingConfig) ->
                 store.delete(CONFIG_KEY);
             }
         },
-        || store.save().map_err(Into::into),
+        || crate::cmd::config::save_store(app),
         || {
             // Once migrated, the legacy invitation must never be imported again
             // after a config reset. Keep it until the new config is safely saved.

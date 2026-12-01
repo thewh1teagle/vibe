@@ -1,4 +1,5 @@
-use super::{ReadySignal, ServerProcess, StderrTail};
+use super::exit::{death_detail, describe_exit, exit_hint, is_illegal_instruction, DeathPhase};
+use super::{LoadError, ReadySignal, ServerProcess, StderrTail};
 use crate::cmd::config::CpuVariant;
 use eyre::{bail, Context, ContextCompat, Result};
 use std::io::BufRead;
@@ -23,81 +24,6 @@ const EXIT_GRACE: Duration = Duration::from_secs(2);
 const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(15);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const TCP_KEEPALIVE: Duration = Duration::from_secs(15);
-
-/// How the child died, in the most diagnostic terms the platform offers. On Unix
-/// the termination signal is the single most useful bit (SIGKILL is the OOM
-/// killer or a sandbox, SIGABRT/SIGILL is ggml giving up), and it is only
-/// reachable through `ExitStatusExt`.
-pub(super) fn describe_exit(status: ExitStatus) -> String {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        if let Some(signal) = status.signal() {
-            let core = if status.core_dumped() { ", core dumped" } else { "" };
-            return match signal_name(signal) {
-                Some(name) => format!("killed by signal {signal} ({name}{core})"),
-                None => format!("killed by signal {signal}{core}"),
-            };
-        }
-    }
-    match status.code() {
-        Some(code) => format!("exited with code {code}"),
-        None => format!("exited: {status}"),
-    }
-}
-
-/// An illegal instruction from a binary that runs everywhere else means the CPU is
-/// missing an instruction set the build assumes. Naming it here is what turns these
-/// reports from a bare "vibe-server process died" into something identifiable.
-fn illegal_instruction_hint(status: ExitStatus) -> Option<&'static str> {
-    const MESSAGE: &str = "The server stopped on a CPU instruction this machine cannot run. It picks an AVX2, AVX or SSE4.2 build of its CPU backend at startup from what the CPU reports, so this usually means the CPU advertises an instruction set it cannot execute (a Hackintosh with spoofed CPUID does this), or is older than SSE4.2 (before about 2009). Choose a lower CPU instruction set in Settings → Advanced.";
-    is_illegal_instruction(status).then_some(MESSAGE)
-}
-
-/// SIGILL on unix; STATUS_ILLEGAL_INSTRUCTION, surfaced as the exit code, on Windows.
-pub fn is_illegal_instruction(status: ExitStatus) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        return status.signal() == Some(4);
-    }
-    #[cfg(windows)]
-    {
-        return status.code() == Some(0xC000_001D_u32 as i32);
-    }
-    #[allow(unreachable_code)]
-    {
-        let _ = status;
-        false
-    }
-}
-
-#[cfg(unix)]
-fn signal_name(signal: i32) -> Option<&'static str> {
-    #[cfg(target_os = "linux")]
-    const SIGBUS: i32 = 7;
-    #[cfg(not(target_os = "linux"))]
-    const SIGBUS: i32 = 10;
-
-    Some(match signal {
-        1 => "SIGHUP",
-        2 => "SIGINT",
-        3 => "SIGQUIT",
-        4 => "SIGILL",
-        5 => "SIGTRAP",
-        6 => "SIGABRT",
-        8 => "SIGFPE",
-        9 => "SIGKILL",
-        11 => "SIGSEGV",
-        13 => "SIGPIPE",
-        14 => "SIGALRM",
-        15 => "SIGTERM",
-        24 => "SIGXCPU",
-        25 => "SIGXFSZ",
-        signal if signal == SIGBUS => "SIGBUS",
-        _ => return None,
-    })
-}
 
 fn stderr_snapshot(stderr: &Arc<Mutex<StderrTail>>) -> String {
     stderr.lock().map(|tail| tail.snapshot()).unwrap_or_default()
@@ -139,8 +65,12 @@ fn build_client() -> Result<reqwest::Client> {
 /// rather than wherever the app was launched from. Every path the app sends it (models, audio)
 /// is absolute, so nothing depends on the inherited directory.
 ///
-/// The temp copies the sidecar makes of uploaded audio follow the platform temp variables; point
+/// The temp files the sidecar makes (converted audio) follow the platform temp variables; point
 /// them at the staging folder so a crash leaves them where the launch sweep finds them.
+///
+/// The app hands the sidecar audio by path instead of uploading it (a 4 GB file used to be copied
+/// through a loopback socket into a temp file first). The server only reads a local path for a
+/// parent that says so, which is what `VIBE_SERVER_ALLOW_LOCAL_PATH` is.
 fn confine_child(cmd: &mut Command, binary_path: &Path, staging: &Path) {
     // A relative program path would be resolved against the new directory on unix, so only an
     // absolute one (which is all `resolve_server_binary` returns) moves the child.
@@ -148,6 +78,7 @@ fn confine_child(cmd: &mut Command, binary_path: &Path, staging: &Path) {
         cmd.current_dir(dir);
     }
     cmd.env_remove("GGML_BACKEND_PATH");
+    cmd.env("VIBE_SERVER_ALLOW_LOCAL_PATH", "1");
     #[cfg(unix)]
     cmd.env("TMPDIR", staging);
     #[cfg(windows)]
@@ -260,11 +191,12 @@ impl ServerProcess {
         let line = match ready_rx.recv_timeout(READY_TIMEOUT) {
             Ok(Ok(line)) => line,
             Ok(Err(error)) => {
-                let detail = kill_and_describe(&mut child, &stderr_buf);
+                let detail = kill_and_describe(&mut child, &stderr_buf, EXIT_GRACE);
                 bail!("failed to read server ready signal: {error}{detail}");
             }
             Err(_) => {
-                let detail = kill_and_describe(&mut child, &stderr_buf);
+                // Still running after a minute: there is no exit to wait for.
+                let detail = kill_and_describe(&mut child, &stderr_buf, Duration::ZERO);
                 bail!(
                     "timed out after {}s waiting for server to report it was ready{detail}",
                     READY_TIMEOUT.as_secs()
@@ -273,14 +205,14 @@ impl ServerProcess {
         };
         // An empty first line means stdout hit EOF: the child is already gone.
         if line.trim().is_empty() {
-            let detail = kill_and_describe(&mut child, &stderr_buf);
+            let detail = kill_and_describe(&mut child, &stderr_buf, EXIT_GRACE);
             bail!("vibe-server exited before reporting it was ready{detail}");
         }
 
         let signal: ReadySignal = match serde_json::from_str(line.trim()) {
             Ok(signal) => signal,
             Err(error) => {
-                let detail = kill_and_describe(&mut child, &stderr_buf);
+                let detail = kill_and_describe(&mut child, &stderr_buf, Duration::ZERO);
                 bail!("failed to parse server ready signal: {error}{detail}");
             }
         };
@@ -359,7 +291,7 @@ impl ServerProcess {
     /// A broken response stream reaches the caller a few milliseconds before the
     /// child is reapable, so a short wait here is what turns "error decoding
     /// response body" into the exit code and the stderr that explain it.
-    pub async fn death_report(&mut self, context: &str) -> Option<String> {
+    pub async fn death_report(&mut self, context: &str, phase: DeathPhase) -> Option<String> {
         let deadline = Instant::now() + EXIT_GRACE;
         let status = loop {
             if let Some(status) = self.exit_status() {
@@ -371,17 +303,14 @@ impl ServerProcess {
             tokio::time::sleep(STDERR_POLL_INTERVAL).await;
         };
         let stderr = self.stderr_after_exit().await;
-        let mut message = format!("{context} ({})", describe_exit(status));
-        if let Some(hint) = illegal_instruction_hint(status) {
-            message.push_str(&format!("\n\n{hint}"));
-        }
-        if !stderr.is_empty() {
-            message.push_str(&format!("\n\nvibe-server stderr: {stderr}"));
-        }
-        Some(message)
+        let detail = death_detail(Some(&describe_exit(status)), exit_hint(status, phase), &stderr);
+        Some(format!("{context}{detail}"))
     }
 
-    pub async fn load_model(&mut self, path: &str, gpu_device: Option<i32>, no_gpu: bool) -> Result<()> {
+    /// Load a model. The error says what the server answered (its code decides whether a CPU
+    /// fallback makes sense) or that the process died under the load.
+    pub async fn load_model(&mut self, path: &str, gpu_device: Option<i32>, no_gpu: bool) -> Result<(), LoadError> {
+        const DIED: &str = "vibe-server process died during model loading";
         let url = format!("{}/v1/models/load", self.base_url());
         let mut body = serde_json::json!({"path": path});
         if let Some(device) = gpu_device {
@@ -394,8 +323,8 @@ impl ServerProcess {
         let mut last_error = None;
         for attempt in 0..3 {
             if attempt > 0 {
-                if let Some(report) = self.death_report("vibe-server process died during model loading").await {
-                    bail!("{report}");
+                if let Some(report) = self.death_report(DIED, DeathPhase::Loading).await {
+                    return Err(LoadError::died(report));
                 }
                 tracing::debug!("retrying load_model (attempt {})", attempt + 1);
                 tokio::time::sleep(std::time::Duration::from_millis(500 * (1 << attempt))).await;
@@ -410,21 +339,30 @@ impl ServerProcess {
                     });
                     return Ok(());
                 }
-                Ok(response) => bail!("vibe-server load_model failed: {}", response.text().await.unwrap_or_default()),
+                Ok(response) => {
+                    let body = response.text().await.unwrap_or_default();
+                    return Err(LoadError::from_response_body(&body));
+                }
                 Err(error) => last_error = Some(error),
             }
         }
 
-        if let Some(report) = self.death_report("vibe-server process died during model loading").await {
-            bail!("{report}");
+        if let Some(report) = self.death_report(DIED, DeathPhase::Loading).await {
+            return Err(LoadError::died(report));
         }
-        let error = Err(last_error.unwrap()).context("failed to send load_model request to server after 3 attempts");
+        let mut message = format!(
+            "failed to send load_model request to server after 3 attempts: {}",
+            last_error.map(|error| error.to_string()).unwrap_or_default()
+        );
         let stderr = self.recent_stderr();
-        if stderr.is_empty() {
-            error
-        } else {
-            error.context(format!("vibe-server stderr: {stderr}"))
+        if !stderr.is_empty() {
+            message.push_str(&format!("\n\nvibe-server stderr: {stderr}"));
         }
+        Err(LoadError {
+            code: "internal_error".to_string(),
+            message,
+            died: false,
+        })
     }
 
     pub fn kill(&mut self) {
@@ -442,24 +380,38 @@ impl ServerProcess {
 /// Give up on a child that never handed us a usable ready line, and describe how
 /// it went: its exit status if it died on its own, plus whatever it printed. The
 /// status is only worth reporting when it was not us who ended it.
-fn kill_and_describe(child: &mut Child, stderr_buf: &Arc<Mutex<StderrTail>>) -> String {
-    let status = match child.try_wait() {
-        Ok(Some(status)) => Some(status),
-        _ => {
+///
+/// `exit_grace` is how long to wait for a child whose output already ended to become
+/// reapable. On Windows the pipe closes a moment before the process object is signalled, so a
+/// single `try_wait` at EOF saw "still running", killed it, and lost the one fact that explains
+/// the failure (0xC0000135, 0xC0000005, ...). Zero for a child that is known to be still running.
+fn kill_and_describe(child: &mut Child, stderr_buf: &Arc<Mutex<StderrTail>>, exit_grace: Duration) -> String {
+    let status = match wait_for_exit(child, exit_grace) {
+        Some(status) => Some(status),
+        None => {
             let _ = child.kill();
             let _ = child.wait();
             None
         }
     };
-    let mut detail = String::new();
-    if let Some(status) = status {
-        detail.push_str(&format!(" (server {})", describe_exit(status)));
-    }
     let stderr = wait_for_stderr_blocking(stderr_buf);
-    if !stderr.is_empty() {
-        detail.push_str(&format!("\n\nvibe-server stderr: {stderr}"));
+    let exit = status.map(|status| format!("server {}", describe_exit(status)));
+    let hint = status.and_then(|status| exit_hint(status, DeathPhase::Loading));
+    death_detail(exit.as_deref(), hint, &stderr)
+}
+
+/// The child's exit status if it ends within `grace`.
+fn wait_for_exit(child: &mut Child, grace: Duration) -> Option<ExitStatus> {
+    let deadline = Instant::now() + grace;
+    loop {
+        if let Ok(Some(status)) = child.try_wait() {
+            return Some(status);
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(STDERR_POLL_INTERVAL);
     }
-    detail
 }
 
 impl Drop for ServerProcess {
@@ -496,6 +448,40 @@ mod confine_tests {
             assert_eq!(env(&cmd, "TEMP"), Some(Some(staging.as_os_str())));
             assert_eq!(env(&cmd, "TMP"), Some(Some(staging.as_os_str())));
         }
+    }
+
+    #[test]
+    fn the_sidecar_is_allowed_to_read_local_paths() {
+        let binary = std::env::temp_dir().join("bin").join("vibe-server");
+        let mut cmd = Command::new(&binary);
+        confine_child(&mut cmd, &binary, &std::env::temp_dir());
+        assert_eq!(env(&cmd, "VIBE_SERVER_ALLOW_LOCAL_PATH"), Some(Some(OsStr::new("1"))));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_child_that_exits_after_closing_its_output_still_reports_its_status() {
+        use super::{kill_and_describe, wait_for_exit, StderrTail};
+        use std::process::Stdio;
+        use std::sync::{Arc, Mutex};
+        use std::time::Duration;
+
+        // Closes stdout first and exits a little later, like a Windows process whose pipe
+        // reaches EOF before the process object is signalled.
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "exec 1>&-; sleep 0.3; exit 7"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let finished = Arc::new(Mutex::new(StderrTail::default()));
+        finished.lock().unwrap().finish(None);
+        let detail = kill_and_describe(&mut child, &finished, Duration::from_secs(5));
+        assert_eq!(detail, " (server exited with code 7)");
+
+        // With no grace (the timeout path) a running child is killed and has no status to report.
+        let mut running = Command::new("/bin/sh").args(["-c", "sleep 30"]).spawn().unwrap();
+        assert!(wait_for_exit(&mut running, Duration::ZERO).is_none());
+        assert_eq!(kill_and_describe(&mut running, &finished, Duration::ZERO), "");
     }
 
     #[test]

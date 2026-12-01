@@ -1,7 +1,5 @@
 use crate::{
     cli::{self, is_cli_detected},
-    config::STORE_FILENAME,
-    diagnostics::get_issue_url,
     error::LogError,
     server::ServerProcess,
 };
@@ -10,8 +8,6 @@ use once_cell::sync::Lazy;
 use std::fs;
 use tauri::{App, Manager};
 use tauri_plugin_autostart::ManagerExt;
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
-use tauri_plugin_store::StoreExt;
 use tokio::sync::Mutex;
 
 pub static STATIC_APP: Lazy<std::sync::Mutex<Option<tauri::AppHandle>>> = Lazy::new(|| std::sync::Mutex::new(None));
@@ -67,7 +63,12 @@ pub fn setup(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Mutex::new(ServerState { process: None }));
     app.manage(crate::dictation_indicator::DictationIndicatorRuntime::default());
 
-    let store = app.store(STORE_FILENAME)?;
+    // Before the store reads the file: a save cut short by a crash is put right first.
+    crate::cmd::config::recover_config_file(&app_config_dir);
+    // Opened here first, with the plugin's own (truncating) autosave off; every later
+    // `app.store(...)` and the webview's `load` get this instance.
+    let store = crate::cmd::config::open_store(app.handle())?;
+    crate::cmd::config::start_autosave(app.handle());
 
     // Setup logging to terminal
     {
@@ -77,6 +78,8 @@ pub fn setup(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     crate::logging::setup_logging(app.handle(), store).unwrap();
     // Before anything touches the staging folder, including the sweep right below.
     crate::ffmpeg::init_staging_dir(app.handle());
+    // From here on a panic reaches the log file, with its backtrace.
+    crate::crash::install_panic_hook();
     crate::startup_cleanup::remove_old_logs(app.handle()).log_error();
     crate::startup_cleanup::sweep_staging().log_error();
     crate::startup_cleanup::remove_updater_leftovers().log_error();
@@ -102,39 +105,10 @@ pub fn setup(app: &App) -> Result<(), Box<dyn std::error::Error>> {
         Err(error) => tracing::error!("could not start config watcher: {:?}", error),
     }
 
-    // Crash handler
-
-    let _handler = crash_handler::CrashHandler::attach(unsafe {
-        crash_handler::make_crash_event(move |cc: &crash_handler::CrashContext| {
-            #[cfg(windows)]
-            let info = cc.exception_code;
-
-            #[cfg(windows)]
-            tracing::error!("Crash exception code: {}", info);
-
-            #[cfg(target_os = "macos")]
-            let info = cc.exception;
-
-            #[cfg(target_os = "linux")]
-            let info = cc.siginfo;
-
-            #[cfg(unix)]
-            tracing::error!("Crash exception code: {:?}", info);
-
-            if let Some(app_handle) = STATIC_APP.lock().expect("lock").as_ref() {
-                app_handle
-                    .dialog()
-                    .message("App crashed with error. Please register to Github and then click report.")
-                    .kind(tauri_plugin_dialog::MessageDialogKind::Error)
-                    .title("Vibe Crashed")
-                    .buttons(MessageDialogButtons::OkCustom("Report".into()))
-                    .show(|_| {});
-                let _ = tauri_plugin_opener::open_url(get_issue_url(format!("{:?}", info)), None::<&str>);
-            }
-
-            crash_handler::CrashEventResult::Handled(true)
-        })
-    });
+    // Held in managed state: the handler detaches when dropped.
+    if let Some(guard) = crate::crash::attach_crash_handler() {
+        app.manage(guard);
+    }
 
     // Log some useful data
     if let Ok(version) = tauri::webview_version() {

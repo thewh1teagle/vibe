@@ -57,7 +57,7 @@ pub fn get_logs_folder(app_handle: tauri::AppHandle) -> CommandResult<PathBuf> {
 
 #[tauri::command]
 pub async fn show_log_path(app_handle: tauri::AppHandle) -> CommandResult<()> {
-    let log_path = crate::logging::get_log_path(&app_handle)?;
+    let log_path = crate::logging::latest_log_path(&app_handle)?;
     if log_path.exists() {
         showfile::show_path_in_file_manager(log_path);
     } else if let Some(parent) = log_path.parent() {
@@ -88,24 +88,61 @@ pub fn get_models_folder(app_handle: tauri::AppHandle) -> CommandResult<PathBuf>
 
 #[tauri::command]
 pub fn get_logs(app_handle: tauri::AppHandle) -> CommandResult<String> {
-    let path = crate::logging::get_log_path(&app_handle)?;
+    // The newest day that logged anything: right after midnight today's file may not exist yet.
+    let path = crate::logging::latest_log_path(&app_handle)?;
     let content = std::fs::read_to_string(path)?;
     Ok(content)
 }
 
+/// Whether the previous run ended in a panic or a crash (see `crate::crash`, which leaves the
+/// marker this looks for).
 #[tauri::command]
 pub fn is_crashed_recently() -> bool {
-    tracing::debug!("checking path {}", ffmpeg::get_vibe_temp_folder().join("crash.txt").display());
-    ffmpeg::get_vibe_temp_folder().join("crash.txt").exists()
+    crate::crash::crashed_recently()
 }
 
+/// The user has been told about the crash: do not tell them again.
 #[tauri::command]
 pub fn rename_crash_file() -> CommandResult<()> {
-    Ok(std::fs::rename(
-        ffmpeg::get_vibe_temp_folder().join("crash.txt"),
-        ffmpeg::get_vibe_temp_folder().join("crash.1.txt"),
-    )
-    .context("Can't delete file")?)
+    Ok(crate::crash::acknowledge().context("Can't put the crash marker aside")?)
+}
+
+/// True when this is the Intel build running under Rosetta on Apple silicon, where the engine
+/// has no GPU and is several times slower than the native build. False everywhere else.
+#[tauri::command]
+pub fn is_rosetta() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        macos_process_is_translated()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+/// `sysctl.proc_translated`: 1 for a process Rosetta translates, 0 for a native one. The key does
+/// not exist before macOS 11, on Intel hardware, where nothing is translated either.
+#[cfg(target_os = "macos")]
+fn macos_process_is_translated() -> bool {
+    use std::ffi::{c_char, c_int, c_void};
+    extern "C" {
+        fn sysctlbyname(name: *const c_char, oldp: *mut c_void, oldlenp: *mut usize, newp: *mut c_void, newlen: usize) -> c_int;
+    }
+    let mut translated: c_int = 0;
+    let mut size = std::mem::size_of::<c_int>();
+    // SAFETY: the name is NUL-terminated, `translated` is a `c_int` and `size` says so; nothing
+    // is written (`newp` is null).
+    let status = unsafe {
+        sysctlbyname(
+            c"sysctl.proc_translated".as_ptr(),
+            (&mut translated as *mut c_int).cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    status == 0 && translated == 1
 }
 
 /// Longest text `type_text` will type: about an hour of continuous speech.
@@ -185,6 +222,14 @@ mod tests {
         assert_eq!(sanitize_typed_text("a\u{1b}[2Jb\u{0}c\u{7f}d\u{8}").unwrap(), "a[2Jbcd");
         assert_eq!(sanitize_typed_text("שלום 🎉 naïve").unwrap(), "שלום 🎉 naïve");
         assert_eq!(sanitize_typed_text("\u{85}x\u{9b}").unwrap(), "x");
+    }
+
+    #[test]
+    fn a_native_build_is_not_under_rosetta() {
+        // Whatever machine runs the tests: only an x86_64 binary can be translated.
+        if cfg!(not(all(target_os = "macos", target_arch = "x86_64"))) {
+            assert!(!is_rosetta());
+        }
     }
 
     #[test]

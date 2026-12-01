@@ -365,7 +365,7 @@ pub fn get_meeting_detection_enabled(app: tauri::AppHandle) -> bool {
 pub fn set_meeting_detection_enabled(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
     let store = app.store(STORE_FILENAME).map_err(|error| error.to_string())?;
     store.set(ENABLED_KEY, serde_json::Value::Bool(enabled));
-    store.save().map_err(|error| error.to_string())?;
+    crate::cmd::config::save_store(&app).map_err(|error| error.to_string())?;
     if enabled {
         ensure_window(&app)?;
         start_worker(&app)
