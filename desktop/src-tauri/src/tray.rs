@@ -95,6 +95,8 @@ pub fn apply(app: &AppHandle, enabled: bool, labels: TrayLabels) -> Result<()> {
             "show" => show_main_window(app),
             "hide" => hide_main_window(app),
             // Exit rather than close the window: the window's close handler hides it instead.
+            // `exit` raises `ExitRequested` and `Exit`, so this leaves through `on_exit` in
+            // main.rs like every other way out (which is where a recording gets flushed).
             "quit" => app.exit(0),
             _ => {}
         })

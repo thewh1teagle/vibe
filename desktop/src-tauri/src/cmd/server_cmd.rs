@@ -1,19 +1,100 @@
+use super::CommandError;
 use crate::error::CommandResult;
 use crate::error::LogError;
+use crate::server::{LoadError, ServerApiError, SERVER_BINARY_MISSING};
 use crate::setup::ServerState;
-use eyre::{bail, Context, ContextCompat, Result};
-use std::path::PathBuf;
+use eyre::{Context, ContextCompat, Result};
+use serde::Serialize;
+use std::path::{Path, PathBuf};
 use tauri::{Manager, State};
 use tokio::sync::Mutex;
+
+#[cfg(target_os = "windows")]
+const SERVER_BINARY_NAME: &str = "vibe-server.exe";
+#[cfg(not(target_os = "windows"))]
+const SERVER_BINARY_NAME: &str = "vibe-server";
+
+/// What the user is told when the engine binary is not where the installer puts it. An
+/// interrupted update or an antivirus quarantine leaves the app like this (#1354, #1768), and
+/// "vibe-server binary not found" told nobody what to do about it.
+fn engine_missing_message(dir: &Path, ffmpeg_present: bool) -> String {
+    let ffmpeg = if ffmpeg_present {
+        "ffmpeg is still there"
+    } else {
+        "ffmpeg is missing too"
+    };
+    format!(
+        "The transcription engine ({SERVER_BINARY_NAME}) is missing from {} ({ffmpeg}). An interrupted update or an antivirus can remove it. Install Vibe again to restore it.",
+        dir.display()
+    )
+}
+
+/// Bundled next to the engine, or anywhere the recorder would find one.
+fn ffmpeg_present(app_handle: &tauri::AppHandle) -> bool {
+    resolve_ffmpeg_path(app_handle).is_some() || crate::ffmpeg::find_ffmpeg_path().is_some()
+}
+
+/// Whether the engine is installed, for the launch check. `dir` is where it is expected.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineStatus {
+    pub present: bool,
+    pub dir: String,
+    pub ffmpeg_present: bool,
+}
+
+/// Looks for the engine binary without starting it: a few `stat` calls.
+#[tauri::command]
+pub fn engine_status(app_handle: tauri::AppHandle) -> EngineStatus {
+    let dir = app_handle
+        .path()
+        .resource_dir()
+        .map(|dir| dir.to_string_lossy().to_string())
+        .unwrap_or_default();
+    EngineStatus {
+        present: resolve_server_binary(&app_handle).is_ok(),
+        dir,
+        ffmpeg_present: ffmpeg_present(&app_handle),
+    }
+}
+
+/// The error a command reports for `report`: the code the server (or the missing engine) gave it
+/// when there is one, the whole cause chain as the message otherwise.
+pub(crate) fn command_error(report: eyre::Report) -> CommandError {
+    if let Some(error) = report.downcast_ref::<LoadError>() {
+        return CommandError {
+            code: error.code.clone(),
+            message: error.message.clone(),
+        };
+    }
+    if let Some(error) = report.downcast_ref::<ServerApiError>() {
+        return CommandError {
+            code: error.code.clone(),
+            message: error.message.clone(),
+        };
+    }
+    CommandError {
+        code: "internal_error".to_string(),
+        message: format!("{report:#}"),
+    }
+}
+
+/// Whether a failed model load is tried once more on the CPU. Only when the GPU is what failed:
+/// the server said so, or the process died under the load (a driver crash takes it down without
+/// a word). Not enough RAM, a full disk or a model this build cannot read fail the same way on
+/// the CPU, and the fallback used to hide the real message behind a second, slower failure.
+pub(crate) fn load_falls_back_to_cpu(error: &LoadError, no_gpu: bool) -> bool {
+    if no_gpu {
+        // Asking for the CPU is a choice rather than a failure, so there is nothing to fall back to.
+        return false;
+    }
+    error.died || matches!(error.code.as_str(), "gpu_error" | "gpu_out_of_memory")
+}
 
 pub fn resolve_server_binary(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
     // Try to find server binary in the app's resource directory (sidecar)
     let resource_dir = app_handle.path().resource_dir().context("get resource dir")?;
-
-    #[cfg(target_os = "windows")]
-    let binary_name = "vibe-server.exe";
-    #[cfg(not(target_os = "windows"))]
-    let binary_name = "vibe-server";
+    let binary_name = SERVER_BINARY_NAME;
 
     // Check resource dir (Tauri externalBin places them here)
     let sidecar_path = resource_dir.join(binary_name);
@@ -52,7 +133,10 @@ pub fn resolve_server_binary(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
         return Ok(path);
     }
 
-    bail!("vibe-server binary not found")
+    Err(eyre::Report::new(ServerApiError {
+        code: SERVER_BINARY_MISSING.to_string(),
+        message: engine_missing_message(&resource_dir, ffmpeg_present(app_handle)),
+    }))
 }
 
 pub fn resolve_ffmpeg_path(app_handle: &tauri::AppHandle) -> Option<PathBuf> {
@@ -78,7 +162,7 @@ pub async fn load_model(
     gpu_device: Option<i32>,
     unload_timeout_minutes: u32,
     no_gpu: Option<bool>,
-) -> CommandResult<String> {
+) -> Result<String, CommandError> {
     // Absent means "use the GPU": the setting is opt-in, and older callers do not send it.
     let no_gpu = no_gpu.unwrap_or(false);
     let server_state: State<'_, Mutex<ServerState>> = app_handle.state();
@@ -117,13 +201,13 @@ pub async fn load_model(
         match spawn_server(cpu_variant) {
             Ok(process) => state_guard.process = Some(process),
             Err(e) => {
-                let error_msg = format!("{:#}", e);
+                let error = command_error(e);
                 crate::analytics::track_event_handle_with_props(
                     &app_handle,
                     crate::analytics::events::SERVER_SPAWN_FAILED,
-                    Some(serde_json::json!({"error_message": error_msg})),
+                    Some(serde_json::json!({"error_message": error.message, "error_code": error.code})),
                 );
-                return Err(e.into());
+                return Err(error);
             }
         }
     }
@@ -157,7 +241,9 @@ pub async fn load_model(
             None,
         );
         state_guard.process = None;
-        let process = spawn_server(lower).context("failed to respawn server on a lower CPU build")?;
+        let process = spawn_server(lower)
+            .context("failed to respawn server on a lower CPU build")
+            .map_err(command_error)?;
         state_guard.process = Some(process);
         load_result = state_guard
             .process
@@ -170,20 +256,27 @@ pub async fn load_model(
         }
     }
 
-    // Asking for the CPU is a choice rather than a failure, so there is nothing to fall back to.
-    let gpu_fallback = match load_result {
-        Ok(()) => false,
-        Err(e) if no_gpu => return Err(e.into()),
-        Err(e) => {
-            tracing::warn!("model load failed with GPU enabled, falling back to CPU: {:#}", e);
-            respawn_on_cpu(&app_handle, &mut state_guard, &model_path, gpu_device, unload_timeout_minutes).await?;
-            true
+    match load_result {
+        Ok(()) => Ok(model_path),
+        Err(error) if load_falls_back_to_cpu(&error, no_gpu) => {
+            tracing::warn!(
+                code = %error.code,
+                died = error.died,
+                "model load failed with GPU enabled, falling back to CPU: {}",
+                error.message
+            );
+            respawn_on_cpu(&app_handle, &mut state_guard, &model_path, gpu_device, unload_timeout_minutes)
+                .await
+                .map_err(command_error)?;
+            Ok("gpu_fallback".to_string())
         }
-    };
-    if gpu_fallback {
-        Ok("gpu_fallback".to_string())
-    } else {
-        Ok(model_path)
+        Err(error) => {
+            tracing::warn!(code = %error.code, "model load failed: {}", error.message);
+            Err(CommandError {
+                code: error.code,
+                message: error.message,
+            })
+        }
     }
 }
 
@@ -206,7 +299,7 @@ async fn respawn_on_cpu(
     let cpu_variant = crate::cmd::config::cpu_variant(app_handle);
     let process = crate::server::ServerProcess::spawn(&binary_path, ffmpeg_path.as_deref(), unload_timeout_minutes, cpu_variant)
         .context("failed to respawn server")?;
-    state.process.insert(process).load_model(model_path, gpu_device, true).await
+    Ok(state.process.insert(process).load_model(model_path, gpu_device, true).await?)
 }
 
 /// Reload the model the sidecar last loaded, on the CPU, in a fresh process. For a
@@ -299,4 +392,68 @@ pub async fn stop_api_server(app_handle: tauri::AppHandle, server_state: State<'
         return Ok(true);
     }
     Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn load_error(code: &str, died: bool) -> LoadError {
+        LoadError {
+            code: code.to_string(),
+            message: "nope".to_string(),
+            died,
+        }
+    }
+
+    #[test]
+    fn only_a_gpu_failure_falls_back_to_the_cpu() {
+        assert!(load_falls_back_to_cpu(&load_error("gpu_error", false), false));
+        assert!(load_falls_back_to_cpu(&load_error("gpu_out_of_memory", false), false));
+        assert!(load_falls_back_to_cpu(&load_error("internal_error", true), false), "a death");
+        for code in [
+            "out_of_memory",
+            "disk_full",
+            "unsupported_model",
+            "invalid_request",
+            "internal_error",
+            "busy",
+            "server_binary_missing",
+        ] {
+            assert!(!load_falls_back_to_cpu(&load_error(code, false), false), "{code}");
+        }
+    }
+
+    #[test]
+    fn a_load_that_asked_for_the_cpu_has_nothing_to_fall_back_to() {
+        assert!(!load_falls_back_to_cpu(&load_error("gpu_error", false), true));
+        assert!(!load_falls_back_to_cpu(&load_error("internal_error", true), true));
+    }
+
+    #[test]
+    fn a_missing_engine_says_where_and_what_else_is_gone() {
+        let dir = std::env::temp_dir().join("Vibe");
+        let message = engine_missing_message(&dir, true);
+        assert!(message.contains(&dir.display().to_string()));
+        assert!(message.contains("ffmpeg is still there"));
+        assert!(engine_missing_message(&dir, false).contains("ffmpeg is missing too"));
+    }
+
+    #[test]
+    fn coded_errors_keep_their_code_through_a_report() {
+        let missing = eyre::Report::new(ServerApiError {
+            code: SERVER_BINARY_MISSING.to_string(),
+            message: "gone".to_string(),
+        });
+        let error = command_error(missing.wrap_err("failed to respawn server"));
+        assert_eq!(error.code, "server_binary_missing");
+        assert_eq!(error.message, "gone");
+
+        let load = command_error(eyre::Report::new(load_error("out_of_memory", false)));
+        assert_eq!(load.code, "out_of_memory");
+
+        let other = command_error(eyre::eyre!("inner").wrap_err("outer"));
+        assert_eq!(other.code, "internal_error");
+        assert_eq!(other.message, "outer: inner");
+    }
 }

@@ -9,12 +9,28 @@
         DetailPrint "taskkill ${SIDECAR_NAME} result: $0 $1"
         Sleep 500
 
-        ; Removing the old file verifies that its lock is gone. Abort instead of
-        ; reporting success while silently retaining an incompatible sidecar.
-        Delete "$INSTDIR\${SIDECAR_NAME}"
-        ${If} ${FileExists} "$INSTDIR\${SIDECAR_NAME}"
+        ; Check that the old file's lock is gone WITHOUT deleting it. This hook runs
+        ; before the installer has asked whether Vibe itself is still running, and
+        ; before it has copied anything: deleting the engine here meant that an
+        ; install the user then cancelled (or that failed later) left a Vibe with no
+        ; engine at all (#1354, #1768). Opening the file for append fails while the
+        ; process still holds it and changes nothing when it does not; the installer
+        ; overwrites the file itself a few steps later.
+        ClearErrors
+        FileOpen $0 "$INSTDIR\${SIDECAR_NAME}" a
+        ${If} ${Errors}
+            ; The process can take a moment to go after taskkill: one more try.
+            Sleep 2000
+            ClearErrors
+            FileOpen $0 "$INSTDIR\${SIDECAR_NAME}" a
+        ${EndIf}
+        ${If} ${Errors}
+            ; Nothing has been removed or replaced yet, so aborting leaves the
+            ; installed Vibe exactly as it was.
             MessageBox MB_OK|MB_ICONSTOP "Vibe could not replace ${SIDECAR_NAME} because it is still in use. Close Vibe and its background processes, then run the installer again."
             Abort "The existing ${SIDECAR_NAME} is still locked"
+        ${Else}
+            FileClose $0
         ${EndIf}
     ${EndIf}
 !macroend
@@ -24,6 +40,12 @@
     !insertmacro StopSidecarBeforeInstall "vibe-server.exe"
     ; Installs before 3.1.11 shipped the engine as sona.exe; an upgrade must stop it too.
     !insertmacro StopSidecarBeforeInstall "sona.exe"
+!macroend
+
+!macro NSIS_HOOK_POSTINSTALL
+    ; sona.exe is not part of this version, so nothing overwrites it. Remove the
+    ; leftover only now, when the new engine is in place.
+    Delete "$INSTDIR\sona.exe"
 !macroend
 
 Section
@@ -68,6 +90,11 @@ Section
             ExecWait '"$1" /install /passive /norestart' $0
             ${If} $0 == 0
                 DetailPrint "vc_redist installation completed successfully"
+            ${ElseIf} $0 == 3010
+                ; ERROR_SUCCESS_REBOOT_REQUIRED: the runtime is installed and takes
+                ; effect after Windows restarts. That is a success, not a failure: it
+                ; used to abort a first install, and to be logged as a failed upgrade.
+                DetailPrint "vc_redist installed; restart Windows to finish (exit code 3010)"
             ${ElseIf} $4 == "1"
                 DetailPrint "vc_redist upgrade failed ($0), keeping the existing runtime"
             ${Else}

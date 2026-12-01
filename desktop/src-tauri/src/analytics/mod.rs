@@ -33,7 +33,22 @@ pub mod events {
     pub const SERVER_CPU_BASELINE_FALLBACK: &str = "server_cpu_baseline_fallback";
     /// A transcription failed with the GPU enabled and was run again with the model on the CPU.
     pub const SERVER_GPU_TRANSCRIBE_FALLBACK: &str = "server_gpu_transcribe_fallback";
-    /// First launch on a new version. `mode` is `automatic` or `manual`.
+    // The updater's funnel, in order (see `updater/telemetry.rs`).
+    /// A newer version came back from a check, once per version: `from`, `to`, `channel`.
+    pub const UPDATE_FOUND: &str = "update_found";
+    /// A check could not reach the channel, at most once a day.
+    pub const UPDATE_CHECK_FAILED: &str = "update_check_failed";
+    /// The package is on disk and verified: `to`, `automatic`, `seconds`.
+    pub const UPDATE_DOWNLOADED: &str = "update_downloaded";
+    pub const UPDATE_DOWNLOAD_FAILED: &str = "update_download_failed";
+    /// The update was offered on screen, once per version and `kind` (`dot`, `banner`).
+    pub const UPDATE_PROMPT_SHOWN: &str = "update_prompt_shown";
+    /// "Later" on the reminder.
+    pub const UPDATE_SNOOZED: &str = "update_snoozed";
+    /// The user asked for the install: `to`, `staged`, `source`.
+    pub const UPDATE_INSTALL_CLICKED: &str = "update_install_clicked";
+    /// First launch on a different version: `from`, `to`, and `via` (`marker` for an install the
+    /// app did itself, `version_change` for any other way the version changed).
     pub const UPDATE_APPLIED: &str = "update_applied";
     /// An update did not install. `stage` is `install` or `relaunch`.
     pub const UPDATE_FAILED: &str = "update_failed";
@@ -148,7 +163,7 @@ fn install_id(app_handle: &AppHandle) -> Option<String> {
         None => {
             let id = uuid::Uuid::new_v4().to_string();
             store.set(INSTALL_ID_KEY, serde_json::Value::String(id.clone()));
-            if let Err(error) = store.save() {
+            if let Err(error) = crate::cmd::config::save_store(app_handle) {
                 // Leave nothing behind, so the next event does not see a half-written id.
                 store.delete(INSTALL_ID_KEY);
                 tracing::debug!("analytics install id could not be persisted: {}", error);

@@ -1,19 +1,22 @@
 use crate::error::LogError;
 use eyre::{bail, eyre, Context, Result};
-use futures::future::{AbortHandle, Abortable};
-use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    io::{Read, Write},
+    collections::HashSet,
+    io::Read,
     path::{Path, PathBuf},
-    time::Duration,
+    sync::atomic::{AtomicBool, Ordering},
+    sync::{Arc, Mutex},
+    time::{Duration, SystemTime},
 };
 use tauri::{Emitter, Listener, Manager};
 
 use super::app::get_models_folder;
+use super::download_transfer::{discard_partial, meta_path, transfer, RetryPolicy, Transfer, TransferEnd, TransferError};
 use super::model_paths::resolve_model_destination;
 use super::ui::set_progress_bar;
+use super::CommandError;
 use crate::error::CommandResult;
 
 /// GGML weights (`.bin`) start with `0x67676d6c` written little endian, so the first four bytes on
@@ -29,6 +32,109 @@ const MIN_MODEL_SIZE: u64 = 256 * 1024;
 /// usually clears within a second, so retry the swap before giving up.
 const PUBLISH_ATTEMPTS: u32 = 5;
 const PUBLISH_RETRY_DELAY: Duration = Duration::from_millis(200);
+
+/// A `.part` nobody came back for in this long is swept. Younger ones are downloads to continue.
+const PARTIAL_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// The code `download_model` fails with when the connection kept dropping and the retries ran
+/// out. The `.part` is kept, so asking again continues where this stopped.
+pub const DOWNLOAD_INTERRUPTED: &str = "download_interrupted";
+
+/// Why a download did not finish.
+#[derive(Debug)]
+pub(super) enum DownloadFailure {
+    /// The network gave out; trying again later continues the same file.
+    Interrupted(String),
+    Other(eyre::Report),
+}
+
+impl std::fmt::Display for DownloadFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Interrupted(reason) => write!(f, "The connection was lost while downloading: {reason}"),
+            Self::Other(report) => write!(f, "{report:#}"),
+        }
+    }
+}
+
+impl std::error::Error for DownloadFailure {}
+
+impl From<eyre::Report> for DownloadFailure {
+    fn from(report: eyre::Report) -> Self {
+        Self::Other(report)
+    }
+}
+
+/// What `download_model` hands the webview on failure. An interrupted download is
+/// `{ code: "download_interrupted", message }`, for the inline "Connection lost — Retry"; every
+/// other failure is the plain text it has always been, which the existing handling reads.
+#[derive(Debug)]
+pub enum DownloadError {
+    Interrupted(CommandError),
+    Other(crate::error::Error),
+}
+
+impl DownloadError {
+    fn from_failure(failure: DownloadFailure) -> Self {
+        match failure {
+            DownloadFailure::Interrupted(_) => Self::Interrupted(CommandError {
+                code: DOWNLOAD_INTERRUPTED.to_string(),
+                message: failure.to_string(),
+            }),
+            DownloadFailure::Other(report) => Self::Other(report.into()),
+        }
+    }
+}
+
+impl<E: Into<eyre::Report>> From<E> for DownloadError {
+    fn from(error: E) -> Self {
+        Self::Other(crate::error::Error::from(error.into()))
+    }
+}
+
+impl Serialize for DownloadError {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        match self {
+            Self::Interrupted(error) => error.serialize(serializer),
+            Self::Other(error) => error.serialize(serializer),
+        }
+    }
+}
+
+/// The `.part` files being written right now, so the sweep of leftovers never takes one from
+/// under its download and two downloads never write the same one.
+static ACTIVE_PARTS: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
+
+/// Holds a `.part` for one download; released when dropped.
+#[derive(Debug)]
+pub(super) struct ActivePart(PathBuf);
+
+impl ActivePart {
+    fn claim(partial: &Path) -> Result<Self> {
+        let mut active = ACTIVE_PARTS.lock().map_err(|_| eyre!("download registry poisoned"))?;
+        if !active.get_or_insert_with(HashSet::new).insert(partial.to_path_buf()) {
+            bail!("This file is already being downloaded");
+        }
+        Ok(Self(partial.to_path_buf()))
+    }
+
+    fn is_active(partial: &Path) -> bool {
+        ACTIVE_PARTS
+            .lock()
+            .ok()
+            .is_some_and(|active| active.as_ref().is_some_and(|set| set.contains(partial)))
+    }
+}
+
+impl Drop for ActivePart {
+    fn drop(&mut self) {
+        if let Ok(mut active) = ACTIVE_PARTS.lock() {
+            if let Some(set) = active.as_mut() {
+                set.remove(&self.0);
+            }
+        }
+    }
+}
 
 #[derive(Debug, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -232,113 +338,140 @@ pub(super) fn download_client() -> reqwest::Result<reqwest::Client> {
     reqwest::Client::builder().redirect(policy).build()
 }
 
+/// Whether a `.part` found before downloading is worth the full verification: it has the size
+/// the catalog names, or there is no size and only the hash can tell. With neither, any truncated
+/// model would pass (the magic is at the front), so it goes through the transfer instead, where
+/// the server says whether bytes are missing.
+fn leftover_may_be_complete(len: u64, integrity: &DownloadIntegrity) -> bool {
+    match integrity.size {
+        Some(expected) => len == expected,
+        None => len > 0 && integrity.sha256.is_some(),
+    }
+}
+
+/// Download `urls[0]` (or, when it fails, the mirrors after it) to `destination`, through a
+/// `.part` next to it that survives a dropped connection and a restart of the app.
 pub(super) async fn download_to_partial(
     app_handle: &tauri::AppHandle,
-    url: &str,
+    urls: &[String],
     destination: &Path,
     integrity: &DownloadIntegrity,
     show_system_progress: bool,
-) -> Result<DownloadOutcome> {
+) -> std::result::Result<DownloadOutcome, DownloadFailure> {
     let partial = partial_path(destination);
+    let _active = ActivePart::claim(&partial)?;
 
     // A previous run may have finished and verified the download but failed to swap it in. Those
     // bytes are still good, so try publishing them before spending another download.
-    if partial.exists() {
+    let leftover = std::fs::metadata(&partial).map(|metadata| metadata.len()).ok();
+    if let Some(len) = leftover.filter(|len| leftover_may_be_complete(*len, integrity)) {
         match verify_finished_download(&partial, destination, integrity) {
             Ok(()) => {
                 tracing::info!("publishing the leftover download of {}", destination.display());
                 publish_download(&partial, destination)?;
+                discard_partial(&partial);
                 return Ok(DownloadOutcome::Completed);
             }
-            Err(error) => {
+            // The right size and the wrong content: nothing to continue.
+            Err(error) if integrity.size == Some(len) => {
                 tracing::warn!("discarding the leftover download of {}: {error:?}", destination.display());
-                remove_if_exists(&partial)?;
+                discard_partial(&partial);
             }
+            Err(_) => tracing::info!("continuing the unfinished download of {}", destination.display()),
         }
     }
 
-    let (abort_handle, abort_registration) = AbortHandle::new_pair();
+    let abort = Arc::new(AtomicBool::new(false));
+    let abort_listener = abort.clone();
     let app_handle_listener = app_handle.clone();
     let listener_id = app_handle.listen("abort_download", move |_| {
         if show_system_progress {
             set_progress_bar(&app_handle_listener, None).log_error();
         }
-        abort_handle.abort();
+        abort_listener.store(true, Ordering::Relaxed);
     });
 
-    let operation = async {
-        let response = download_client()?.get(url).send().await?.error_for_status()?;
-        let content_length = response.content_length().filter(|length| *length > 0);
-        let total_size = content_length.unwrap_or(0);
-        let mut file = std::fs::File::create(&partial).context(format!("Failed to create file {}", partial.display()))?;
-        let mut downloaded: u64 = 0;
-        let callback_limit: u64 = 1024 * 1024 * 2;
-        let mut callback_offset: u64 = 0;
-        let mut stream = response.bytes_stream();
-
-        while let Some(item) = stream.next().await {
-            let chunk = item.context("Error while downloading file")?;
-            file.write_all(&chunk)
-                .context(format!("Error while writing to file {}", partial.display()))?;
-            downloaded += chunk.len() as u64;
-
-            if total_size > 0 && downloaded > callback_offset + callback_limit {
-                let percentage = (downloaded as f64 / total_size as f64) * 100.0;
-                tracing::trace!("percentage: {}", percentage);
-                if show_system_progress {
-                    set_progress_bar(app_handle, Some(percentage)).log_error();
-                }
-                if let Some(window) = app_handle.get_webview_window("main") {
-                    window.emit("download_progress", (downloaded, total_size)).log_error();
-                }
-                callback_offset = downloaded;
-            }
+    let callback_limit: u64 = 1024 * 1024 * 2;
+    let mut reported: Option<u64> = None;
+    let mut progress = |downloaded: u64, total: u64| {
+        // The first call of a response always goes out: a resumed download starts at its offset.
+        let due = reported.is_none_or(|last| downloaded < last || downloaded >= last + callback_limit || downloaded == total);
+        if total == 0 || !due {
+            return;
         }
-
-        match content_length {
-            Some(expected) if downloaded != expected => {
-                bail!("Incomplete download: expected {} bytes, received {}", expected, downloaded);
-            }
-            Some(_) => {}
-            // Chunked and gzipped responses arrive without a length, so a stream that ends cleanly
-            // proves nothing about the bytes. Such a download counts as unverified and only the
-            // content checks below decide whether it becomes a model file.
-            None => tracing::warn!("no Content-Length for {url}, falling back to content verification"),
+        reported = Some(downloaded);
+        let percentage = (downloaded as f64 / total as f64) * 100.0;
+        if show_system_progress {
+            set_progress_bar(app_handle, Some(percentage)).log_error();
         }
-
-        file.flush().context(format!("Failed to flush file {}", partial.display()))?;
-        // Without the fsync a crash right after the rename can leave a zero-length or sparse file
-        // behind, which then looks like an installed model.
-        file.sync_all()
-            .context(format!("Failed to flush file {} to disk", partial.display()))?;
-        drop(file);
-        verify_finished_download(&partial, destination, integrity)?;
-        Ok(DownloadOutcome::Completed)
+        if let Some(window) = app_handle.get_webview_window("main") {
+            window.emit("download_progress", (downloaded, total)).log_error();
+        }
     };
 
-    let result = match Abortable::new(operation, abort_registration).await {
-        Ok(result) => result,
-        Err(_) => Ok(DownloadOutcome::Cancelled),
+    let result = match download_client() {
+        Ok(client) => fill_and_verify(&client, urls, &partial, destination, integrity, &abort, &mut progress).await,
+        Err(error) => Err(DownloadFailure::Other(error.into())),
     };
 
     app_handle.unlisten(listener_id);
     if show_system_progress {
         set_progress_bar(app_handle, None).log_error();
     }
-
-    match result {
-        Ok(DownloadOutcome::Completed) => {}
-        other => {
-            // Cancelled, failed or unverifiable: the bytes are worthless, drop them.
-            remove_if_exists(&partial).log_error();
-            return other;
-        }
+    if result? == DownloadOutcome::Cancelled {
+        return Ok(DownloadOutcome::Cancelled);
     }
 
     // From here the file is complete and verified, so a failure can only be a locked destination.
     // Leave the `.part` in place for the next attempt rather than throwing the download away.
     publish_download(&partial, destination)?;
+    discard_partial(&partial);
     Ok(DownloadOutcome::Completed)
+}
+
+/// Transfer, then verify. What happens to the `.part` is decided here: kept when the network
+/// gave out (the next try continues it), removed on cancel and when the content is wrong.
+pub(super) async fn fill_and_verify(
+    client: &reqwest::Client,
+    urls: &[String],
+    partial: &Path,
+    destination: &Path,
+    integrity: &DownloadIntegrity,
+    abort: &AtomicBool,
+    progress: &mut (dyn FnMut(u64, u64) + Send),
+) -> std::result::Result<DownloadOutcome, DownloadFailure> {
+    let policy = RetryPolicy::default();
+    let mut from_zero = false;
+    loop {
+        let job = Transfer {
+            urls,
+            partial,
+            expected_size: integrity.size,
+            hash_checked: integrity.sha256.is_some(),
+            from_zero,
+        };
+        match transfer(client, &job, &policy, abort, &mut *progress).await {
+            Ok(TransferEnd::Cancelled) => {
+                discard_partial(partial);
+                return Ok(DownloadOutcome::Cancelled);
+            }
+            Err(TransferError::Interrupted(reason)) => return Err(DownloadFailure::Interrupted(reason)),
+            Err(TransferError::Failed(report)) => return Err(DownloadFailure::Other(report)),
+            Ok(TransferEnd::Completed { resumed }) => match verify_finished_download(partial, destination, integrity) {
+                Ok(()) => return Ok(DownloadOutcome::Completed),
+                // Pieces from two connections that do not add up to the file: the piece from
+                // before may be the bad one, so one fresh download decides.
+                Err(error) if resumed && !from_zero => {
+                    tracing::warn!("the resumed download did not verify ({error:#}); downloading it again from the start");
+                    from_zero = true;
+                }
+                Err(error) => {
+                    discard_partial(partial);
+                    return Err(DownloadFailure::Other(error));
+                }
+            },
+        }
+    }
 }
 
 #[tauri::command]
@@ -347,18 +480,33 @@ pub async fn download_model(
     url: String,
     path: String,
     integrity: Option<DownloadIntegrity>,
-) -> CommandResult<DownloadModelResult> {
+    // Other places serving the same file, tried when `url` fails. Optional: older callers send none.
+    mirrors: Option<Vec<String>>,
+) -> std::result::Result<DownloadModelResult, DownloadError> {
     tracing::debug!("Download model invoked! with path {}", path);
 
-    let parsed = reqwest::Url::parse(&url).context("Invalid model URL")?;
-    if parsed.scheme() != "https" {
-        return Err(eyre!("Model downloads must use https, got {}", parsed.scheme()).into());
+    let mut urls = Vec::new();
+    for candidate in std::iter::once(url).chain(mirrors.unwrap_or_default()) {
+        let parsed = reqwest::Url::parse(&candidate).context("Invalid model URL")?;
+        if parsed.scheme() != "https" {
+            return Err(eyre!("Model downloads must use https, got {}", parsed.scheme()).into());
+        }
+        if !urls.contains(&parsed.to_string()) {
+            urls.push(parsed.to_string());
+        }
     }
-    let models_folder = get_models_folder(app_handle.clone())?;
+    let models_folder = get_models_folder(app_handle.clone()).map_err(DownloadError::Other)?;
     let destination = resolve_model_destination(&models_folder, Path::new(&path))?;
 
     let integrity = integrity.unwrap_or_default();
-    match download_to_partial(&app_handle, parsed.as_str(), &destination, &integrity, true).await? {
+    // A mirror is only as good as the check on what it served: without a hash, stay with the URL.
+    if integrity.sha256.is_none() {
+        urls.truncate(1);
+    }
+    let outcome = download_to_partial(&app_handle, &urls, &destination, &integrity, true)
+        .await
+        .map_err(DownloadError::from_failure)?;
+    match outcome {
         DownloadOutcome::Completed => Ok(DownloadModelResult::Completed { path }),
         DownloadOutcome::Cancelled => Ok(DownloadModelResult::Cancelled),
     }
@@ -397,16 +545,21 @@ fn check_model_files_in(paths: Vec<String>) -> Vec<ModelFileCheck> {
         .collect()
 }
 
-/// Delete leftover `*.part` files in the models folder. Partial downloads cannot be resumed, and a
-/// stale one only wastes disk space — except the one the caller is about to publish, which
-/// `download_to_partial` handles before this ever runs. Only the models folder itself is swept.
+/// Delete `*.part` files nobody came back for. A partial download is resumed by the next attempt,
+/// so only the ones older than a week go, and never the one a download is writing right now.
+/// Only the models folder itself is swept.
 #[tauri::command]
 pub fn cleanup_partial_downloads(app_handle: tauri::AppHandle, folder: String) -> CommandResult<Vec<String>> {
     let models_folder = get_models_folder(app_handle)?;
-    cleanup_partial_downloads_in(&models_folder, folder)
+    cleanup_partial_downloads_in(&models_folder, folder, PARTIAL_MAX_AGE, SystemTime::now())
 }
 
-fn cleanup_partial_downloads_in(models_folder: &Path, folder: String) -> CommandResult<Vec<String>> {
+fn cleanup_partial_downloads_in(
+    models_folder: &Path,
+    folder: String,
+    max_age: Duration,
+    now: SystemTime,
+) -> CommandResult<Vec<String>> {
     let mut removed = Vec::new();
     let canonical = match std::fs::canonicalize(&folder) {
         Ok(canonical) => canonical,
@@ -430,15 +583,30 @@ fn cleanup_partial_downloads_in(models_folder: &Path, folder: String) -> Command
                 .map_err(Into::into)
         }
     };
+    let cutoff = now.checked_sub(max_age).unwrap_or(SystemTime::UNIX_EPOCH);
+    let has_extension = |path: &Path, wanted: &str| path.extension().and_then(|extension| extension.to_str()) == Some(wanted);
 
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|extension| extension.to_str()) != Some("part") {
+    let paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    for path in paths.iter().filter(|path| has_extension(path, "part")) {
+        // The folder may be reached through a link; downloads register the path they were given.
+        let active =
+            ActivePart::is_active(path) || ActivePart::is_active(&models_folder.join(path.file_name().unwrap_or_default()));
+        let old = std::fs::metadata(path)
+            .and_then(|metadata| metadata.modified())
+            .is_ok_and(|modified| modified < cutoff);
+        if active || !old {
             continue;
         }
-        match std::fs::remove_file(&path) {
+        match std::fs::remove_file(path) {
             Ok(()) => removed.push(path.to_string_lossy().to_string()),
             Err(error) => tracing::warn!("failed to remove the stale download {}: {error}", path.display()),
+        }
+    }
+    // `<name>.part.meta` is only of use next to its `.part`.
+    for path in paths.iter().filter(|path| has_extension(path, "meta")) {
+        let part = path.with_extension("");
+        if has_extension(&part, "part") && !part.exists() && meta_path(&part) == *path {
+            std::fs::remove_file(path).log_error();
         }
     }
 
@@ -446,190 +614,5 @@ fn cleanup_partial_downloads_in(models_folder: &Path, folder: String) -> Command
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        check_model_files_in, cleanup_partial_downloads_in, download_client, partial_path, publish_download, remove_if_exists,
-        validate_model_file, verify_finished_download, DownloadIntegrity, MIN_MODEL_SIZE,
-    };
-    use std::{fs, path::Path, path::PathBuf, time::SystemTime};
-
-    fn test_dir(name: &str) -> PathBuf {
-        let unique = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos();
-        std::env::temp_dir().join(format!("vibe-download-{name}-{}-{unique}", std::process::id()))
-    }
-
-    fn write_model(path: &Path, magic: &[u8; 4]) {
-        let mut bytes = magic.to_vec();
-        bytes.resize(MIN_MODEL_SIZE as usize + 16, 0);
-        fs::write(path, bytes).unwrap();
-    }
-
-    #[test]
-    fn partial_path_keeps_the_model_extension_out_of_the_final_suffix() {
-        assert_eq!(
-            partial_path(PathBuf::from("model.bin").as_path()),
-            PathBuf::from("model.bin.part")
-        );
-    }
-
-    #[test]
-    fn publish_download_moves_a_complete_partial_file() {
-        let dir = test_dir("publish");
-        fs::create_dir_all(&dir).unwrap();
-        let destination = dir.join("model.bin");
-        let partial = partial_path(&destination);
-        fs::write(&partial, b"complete model").unwrap();
-
-        publish_download(&partial, &destination).unwrap();
-
-        assert_eq!(fs::read(&destination).unwrap(), b"complete model");
-        assert!(!partial.exists());
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn publish_download_replaces_an_existing_file_without_leaving_a_backup() {
-        let dir = test_dir("replace");
-        fs::create_dir_all(&dir).unwrap();
-        let destination = dir.join("yt-dlp");
-        let partial = partial_path(&destination);
-        let backup = dir.join("yt-dlp.backup");
-        fs::write(&destination, b"old binary").unwrap();
-        fs::write(&partial, b"new binary").unwrap();
-
-        publish_download(&partial, &destination).unwrap();
-
-        assert_eq!(fs::read(&destination).unwrap(), b"new binary");
-        assert!(!partial.exists());
-        assert!(!backup.exists());
-        remove_if_exists(&destination).unwrap();
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn validate_model_file_accepts_ggml_and_gguf_and_rejects_truncated_files() {
-        let dir = test_dir("validate");
-        fs::create_dir_all(&dir).unwrap();
-
-        let ggml = dir.join("ggml-model.bin");
-        write_model(&ggml, b"lmgg");
-        validate_model_file(&ggml).unwrap();
-
-        let gguf = dir.join("model.gguf");
-        write_model(&gguf, b"GGUF");
-        validate_model_file(&gguf).unwrap();
-
-        let html = dir.join("error.bin");
-        write_model(&html, b"<htm");
-        assert!(validate_model_file(&html).is_err());
-
-        let truncated = dir.join("truncated.bin");
-        fs::write(&truncated, b"lmgg").unwrap();
-        assert!(validate_model_file(&truncated).is_err());
-
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn verify_finished_download_checks_size_and_hash_when_the_catalog_provides_them() {
-        let dir = test_dir("verify");
-        fs::create_dir_all(&dir).unwrap();
-        let destination = dir.join("ggml-model.bin");
-        let partial = partial_path(&destination);
-        write_model(&partial, b"lmgg");
-        let size = fs::metadata(&partial).unwrap().len();
-
-        verify_finished_download(&partial, &destination, &DownloadIntegrity::default()).unwrap();
-        verify_finished_download(
-            &partial,
-            &destination,
-            &DownloadIntegrity {
-                size: Some(size),
-                sha256: None,
-            },
-        )
-        .unwrap();
-        assert!(verify_finished_download(
-            &partial,
-            &destination,
-            &DownloadIntegrity {
-                size: Some(size + 1),
-                sha256: None,
-            },
-        )
-        .is_err());
-        assert!(verify_finished_download(
-            &partial,
-            &destination,
-            &DownloadIntegrity {
-                size: None,
-                sha256: Some("00".repeat(32)),
-            },
-        )
-        .is_err());
-
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn check_model_files_reports_a_reason_for_corrupt_files() {
-        let dir = test_dir("check");
-        fs::create_dir_all(&dir).unwrap();
-        let good = dir.join("ggml-good.bin");
-        let bad = dir.join("ggml-bad.bin");
-        write_model(&good, b"lmgg");
-        fs::write(&bad, b"").unwrap();
-
-        let outside = std::env::temp_dir().join("ggml-elsewhere.bin");
-        let checks = check_model_files_in(vec![
-            good.to_string_lossy().to_string(),
-            bad.to_string_lossy().to_string(),
-            outside.to_string_lossy().to_string(),
-        ]);
-
-        assert!(checks[0].valid);
-        assert!(!checks[1].valid);
-        assert!(checks[1].reason.is_some());
-        // A model selected from outside the folder is judged on its own bytes, not its location.
-        assert!(!checks[2].valid);
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn cleanup_partial_downloads_removes_only_leftover_parts() {
-        let dir = test_dir("sweep");
-        fs::create_dir_all(&dir).unwrap();
-        let model = dir.join("ggml-model.bin");
-        let leftover = dir.join("ggml-model.bin.part");
-        write_model(&model, b"lmgg");
-        fs::write(&leftover, b"half").unwrap();
-
-        let other = test_dir("sweep-other");
-        fs::create_dir_all(&other).unwrap();
-        assert!(cleanup_partial_downloads_in(&other, dir.to_string_lossy().to_string()).is_err());
-        assert!(leftover.exists());
-        fs::remove_dir_all(other).unwrap();
-
-        let removed = cleanup_partial_downloads_in(&dir, dir.to_string_lossy().to_string()).unwrap();
-
-        assert_eq!(removed.len(), 1);
-        assert!(model.exists());
-        assert!(!leftover.exists());
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    /// Network: `cargo test redirects_stay_on_https -- --ignored`. Hugging Face and GitHub both
-    /// redirect to a CDN over https, which the redirect policy must keep following.
-    #[tokio::test]
-    #[ignore]
-    async fn redirects_stay_on_https() {
-        for url in [
-            "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin",
-            "https://github.com/yt-dlp/yt-dlp/releases/download/2026.08.19/SHA2-256SUMS",
-        ] {
-            let response = download_client().unwrap().head(url).send().await.unwrap();
-            assert!(response.status().is_success(), "{url}: {}", response.status());
-            assert_ne!(response.url().as_str(), url, "{url} was expected to redirect");
-        }
-    }
-}
+#[path = "download_tests.rs"]
+mod tests;

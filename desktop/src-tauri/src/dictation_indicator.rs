@@ -136,7 +136,7 @@ pub fn get_dictation_indicator_enabled(app: tauri::AppHandle) -> bool {
 pub fn set_dictation_indicator_enabled(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
     let store = app.store(STORE_FILENAME).map_err(|error| error.to_string())?;
     store.set(ENABLED_KEY, serde_json::Value::Bool(enabled));
-    store.save().map_err(|error| error.to_string())?;
+    crate::cmd::config::save_store(&app).map_err(|error| error.to_string())?;
     if !enabled {
         *app.state::<DictationIndicatorRuntime>()
             .current
