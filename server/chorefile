@@ -40,30 +40,38 @@ task package-release binary goos goarch out {
 
 	# ffmpeg ships inside the app and runs on every file a user opens, so each archive is
 	# pinned by hash; a changed upload fails the build instead of reaching a release.
-	# osxexperts names its zips by version (80 = 8.0); the Intel binary matches the checksum
-	# that site publishes. The Windows build is gyan.dev's versioned release, from its GitHub
-	# mirror; the hash equals the one gyan.dev publishes beside the archive.
+	# macOS: the ffmpeg 8.0 builds from osxexperts.net, taken from this project's own
+	# server-v0.6.17 archives. That release checked them against the site's zips (the Intel one
+	# matches the checksum the site publishes); the site has since removed the arm64 zip, so
+	# the copy that already shipped is the one that stays downloadable. To move to a newer
+	# ffmpeg, point these at the new upstream archive and its hash once, release, then point
+	# them back at that release.
+	# Windows: gyan.dev's versioned release, from its GitHub mirror; the hash equals the one
+	# gyan.dev publishes beside the archive.
 	url=""
 	sum=""
+	pack=ffmpeg.zip
 	if $2 == darwin && $3 == amd64 {
-		url=https://www.osxexperts.net/ffmpeg80intel.zip
-		sum=2d24d22db78c87f394a5822867acd5c5dc5e762cd261a44bd26923f3a5af3e07
+		url=gh://thewh1teagle/vibe/server-v0.6.17/vibe-server-darwin-amd64-with-ffmpeg.tar.gz
+		sum=7cc3308fe937f9d6491dd04bf384c71bc9b0a5f8ee33a7ccd3456eb967f05969
+		pack=ffmpeg.tar.gz
 	} else if $2 == darwin && $3 == arm64 {
-		url=https://www.osxexperts.net/ffmpeg80arm.zip
-		sum=0d4efcaf6a098430a708e0af694a84792938921fa126162787ae98c6151d7a95
+		url=gh://thewh1teagle/vibe/server-v0.6.17/vibe-server-darwin-arm64-with-ffmpeg.tar.gz
+		sum=ec5b0bb9864242e17ddde19dcec26bd53e382bc1f78d4e412a972ca1ae87f9e3
+		pack=ffmpeg.tar.gz
 	} else if $2 == windows && $3 == amd64 {
 		url=gh://GyanD/codexffmpeg/9.0.2/ffmpeg-9.0.2-essentials_build.zip
 		sum=60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba
 	} else { fail "unsupported target for ffmpeg URL: $2/$3" }
 
-	download $url $stage/ffmpeg.zip --timeout 180 --sha256 $sum
+	download $url $stage/$pack --timeout 180 --sha256 $sum
 	if $2 == windows {
-		extract $stage/ffmpeg.zip $stage --member ffmpeg.exe --strip 2
-		remove $stage/ffmpeg.zip
+		extract $stage/$pack $stage --member ffmpeg.exe --strip 2
+		remove $stage/$pack
 		chmod 755 $stage/ffmpeg.exe
 	} else {
-		extract $stage/ffmpeg.zip $stage --member ffmpeg
-		remove $stage/ffmpeg.zip
+		extract $stage/$pack $stage --member ffmpeg
+		remove $stage/$pack
 		chmod 755 $stage/ffmpeg
 	}
 
