@@ -5,6 +5,7 @@
 			"capabilities": [
 				"default",
 				"dictation-indicator",
+				"recording-indicator",
 				{
 					"identifier": "e2e-webdriver",
 					"description": "Loads the embedded WebDriver plugin's ACL. Test builds only.",

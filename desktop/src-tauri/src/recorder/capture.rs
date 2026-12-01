@@ -7,9 +7,9 @@ use super::live::SourceFailure;
 use super::manifest::Role;
 use super::wav::{SampleFormat, WavFormat};
 use crate::cmd::audio::{device_name, pick_device, AudioDevice, DeviceFallback};
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{Device, FromSample, Sample, SizedSample, Stream};
-use eyre::{bail, Context, ContextCompat, Result};
+use eyre::{bail, Context, Result};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
@@ -30,9 +30,19 @@ pub enum Msg {
     Wake,
 }
 
-pub struct StreamHandle(#[allow(dead_code)] Stream);
+pub struct StreamHandle(Stream);
 unsafe impl Send for StreamHandle {}
 unsafe impl Sync for StreamHandle {}
+
+impl StreamHandle {
+    /// Pause, then drop: no callback runs after this returns.
+    pub fn stop(self) {
+        tracing::debug!("Pausing stream");
+        if let Err(error) = self.0.pause() {
+            tracing::error!("could not pause a stream: {error:?}");
+        }
+    }
+}
 
 /// A source ready to stream: the device, how to open it, and how it will be described on disk.
 pub struct Opened {
@@ -111,6 +121,8 @@ fn output_device_and_config(
     // requires this path to build an input stream from an output device.
     #[cfg(target_os = "macos")]
     {
+        use cpal::traits::HostTrait;
+        use eyre::ContextCompat;
         // Without the permission CoreAudio still opens the stream and records silence, so fail
         // clearly instead of handing back an empty recording.
         if !crate::system_audio::is_granted() {
@@ -139,6 +151,8 @@ fn output_device_and_config(
 #[cfg(target_os = "linux")]
 fn open_pulse(host: &cpal::Host, requested: &AudioDevice) -> Result<Opened> {
     use super::linux::monitor_id;
+    use cpal::traits::HostTrait;
+    use eyre::ContextCompat;
     let (device, fallback, name) = if requested.is_input {
         let (device, fallback) = pick_device(host, requested)?;
         let name = device_name(&device);

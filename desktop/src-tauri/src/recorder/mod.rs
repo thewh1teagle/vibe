@@ -46,6 +46,8 @@ const RECORDINGS_FOLDER: &str = "recordings";
 const TICK: Duration = Duration::from_millis(50);
 /// At most ~10 `record_status` / `record_level` events per second reach the webview.
 const STATUS_INTERVAL_NS: u64 = 100_000_000;
+/// Queued buffers written per loop turn, so a stop is still noticed under a flood.
+const MAX_BATCH: usize = 4096;
 /// How long quitting waits for the writers to be finalised (or a running mix to end).
 const EXIT_WAIT: Duration = Duration::from_secs(3);
 
@@ -390,6 +392,11 @@ impl Session {
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break false,
             }
+            // Everything already queued, before the writer is asked what time it is: after a
+            // slow write the queue holds a backlog, and a tick must not mistake it for silence.
+            for message in rx.try_iter().take(MAX_BATCH) {
+                self.absorb(&mut writer, message);
+            }
             let now_ns = recorder.clock.now_ns();
             if now_ns.saturating_sub(last_tick_ns) >= TICK.as_nanos() as u64 {
                 last_tick_ns = now_ns;
@@ -415,7 +422,7 @@ impl Session {
         };
 
         // Stop the callbacks, then write what they had already queued.
-        drop(streams);
+        streams.into_iter().for_each(StreamHandle::stop);
         while let Ok(message) = rx.try_recv() {
             self.absorb(&mut writer, message);
         }

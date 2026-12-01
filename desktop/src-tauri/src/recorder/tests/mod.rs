@@ -4,6 +4,8 @@
 mod crash;
 mod kill;
 mod lifecycle;
+#[cfg(target_os = "linux")]
+mod linux_live;
 mod model;
 mod sim;
 mod support;

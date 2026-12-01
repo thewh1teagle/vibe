@@ -247,11 +247,17 @@ pub fn finish_session(
             source.peak = None;
         }
     }
-    let surveyed: Vec<Surveyed> = manifest
+    let mut surveyed: Vec<Surveyed> = manifest
         .sources
         .iter_mut()
         .filter_map(|source| survey(fs, dir, source, repair))
         .collect();
+    // The file starts with the first captured sample, not with the time the streams took to open.
+    let earliest_ms = surveyed.iter().map(|source| source.input.delay_ms).min().unwrap_or(0);
+    for source in &mut surveyed {
+        source.input.delay_ms -= earliest_ms;
+        source.duration_ms -= earliest_ms;
+    }
     manifest.state = SessionState::Stopped;
     // Best effort: with a full disk the captures are still intact and can be mixed.
     manifest.save(fs, dir).ok();
