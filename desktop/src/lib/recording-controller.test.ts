@@ -79,7 +79,7 @@ describe('recording state machine', () => {
 		expect(none.calls).toEqual([])
 		expect(none.startImpl).not.toHaveBeenCalled()
 		expect(none.toast.error).toHaveBeenCalledWith('Could not start recording', {
-			description: 'No recording source is selected. Choose a microphone or speakers on the Record tab.',
+			description: 'No recording source is selected. Choose a microphone or system audio on the Record tab.',
 		})
 	})
 
