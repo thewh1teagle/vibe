@@ -2,7 +2,7 @@ import { Bot, ChevronRight } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { m } from '~/paraglide/messages.js'
 import LanguageInput from '~/components/language-input'
-import { MaxSpeakersRow } from '~/components/max-speakers-select'
+import { MaxSpeakersRow, maxSpeakersNote } from '~/components/max-speakers-select'
 import { Button } from '~/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '~/components/ui/dialog'
 import { Switch } from '~/components/ui/switch'
@@ -13,11 +13,13 @@ import { usePreferenceProvider } from '~/providers/preference'
 
 function OptionRow({
 	label,
+	note,
 	checked,
 	onChange,
 	children,
 }: {
 	label: string
+	note?: string
 	checked: boolean
 	onChange: (value: boolean) => void
 	/** What the option can be set to, shown while it is on. */
@@ -30,6 +32,7 @@ function OptionRow({
 				<Switch checked={checked} onCheckedChange={onChange} />
 			</div>
 			{checked && children}
+			{checked && note && <p className="mt-1 pe-12 text-xs text-muted-foreground">{note}</p>}
 		</div>
 	)
 }
@@ -73,6 +76,7 @@ export default function RetranscribeDialog({
 					<div className="divide-y divide-border rounded-xl border border-border/60 px-3">
 						<OptionRow
 							label={m.recognizeSpeakers()}
+							note={preference.maxSpeakers === null ? undefined : maxSpeakersNote(preference.maxSpeakers)}
 							checked={preference.diarizeEnabled}
 							onChange={(value) => void modelGates.toggleDiarization(value)}>
 							<MaxSpeakersRow />

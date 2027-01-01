@@ -97,9 +97,9 @@ pub(in crate::server) struct TranscriptionForm {
     /// Path of a diarization model on the server's machine; adds speakers to the result.
     diarize_model: Option<String>,
     /// The most speakers to tell apart, at least 1. Those who talked the most are kept, and the
-    /// speech of anyone else goes to the most likely of them. A limit, not an exact count: fewer
-    /// may be found. Without it, as many as the diarization model knows. Only used with
-    /// `diarize_model`.
+    /// speech of anyone else goes to the most likely of them, so a quiet person can be lost when
+    /// one voice was taken for two. A limit, not an exact count: fewer may be found. Without it, as
+    /// many as the diarization model knows. Only used with `diarize_model`.
     #[schema(minimum = 1)]
     max_speakers: Option<u32>,
     enhance_audio: Option<bool>,

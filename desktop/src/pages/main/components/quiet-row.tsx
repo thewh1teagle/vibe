@@ -61,6 +61,12 @@ export default function QuietRow() {
 					<Button variant="ghost" size="sm" className="h-9 rounded-full px-3 text-[13px] font-medium text-muted-foreground hover:text-foreground">
 						<SlidersHorizontal className="h-3.5 w-3.5" />
 						{m.moreOptions()}
+						{/* The limit is remembered, so it shows before a recording with more people runs under it. */}
+						{preference.diarizeEnabled && preference.maxSpeakers !== null && (
+							<span className="text-foreground">
+								· {m.maxSpeakers()}: {preference.maxSpeakers}
+							</span>
+						)}
 					</Button>
 				</PopoverTrigger>
 				<PopoverContent align="start" className="w-72 rounded-2xl p-4">
