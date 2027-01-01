@@ -49,7 +49,6 @@ header { display: flex; align-items: baseline; gap: 14px; padding-inline-end: 34
 header h2 { font-size: 26px; font-weight: 600; line-height: 1.2; letter-spacing: -.022em; margin: 0; }
 header small { margin-inline-start: auto; display: flex; gap: 12px; font-size: 13px; color: var(--dim); white-space: nowrap; }
 .impact { color: var(--dim); margin: 0 0 12px; }
-.back { margin: -12px 0 24px; padding: 14px 18px; border-radius: 12px; background: var(--soft); } .back p { margin: 0; } .back p + p { margin-top: 4px; font-weight: 500; } .back b { font-weight: 500; color: var(--dim); margin-inline-end: 8px; }
 
 .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .sides.one { grid-template-columns: 1fr; }
@@ -83,14 +82,16 @@ pre mark { color: inherit; border-radius: 4px; padding: 2px 4px; background: col
 .list { display: flex; flex-wrap: wrap; gap: 6px 22px; color: var(--dim); padding: 8px 0; } bdi { direction: ltr; }
 .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 24px; } .ask b { font-size: 17px; font-weight: 600; margin-inline-end: 8px; }
 .ask button { padding: 7px 14px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--line); } .ask button:hover { background: var(--hover); } .ask button.on { background: var(--ink); color: var(--paper); }
-.thread { margin-top: 24px; } .thread p { margin: 6px 0; } .thread b { color: var(--dim); font-weight: 500; margin-inline-end: 8px; }
+#chat { flex: none; max-height: 30vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 14px 36px 2px; border-top: 1px solid var(--line); } #chat:empty { display: none; }
+#chat p { margin: 0; width: fit-content; max-width: 76%; padding: 9px 15px; border-radius: 16px; background: var(--hover); white-space: pre-wrap; overflow-wrap: anywhere; } #chat .you { background: var(--ink); color: var(--paper); border-end-start-radius: 5px; } #chat .claude { align-self: flex-end; border-end-end-radius: 5px; }
+#chat .busy { display: flex; align-items: center; gap: 10px; color: var(--dim); } #chat .busy i { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--text); border-radius: 50%; animation: spin .8s linear infinite; }
 
 footer { padding: 12px 36px 24px; display: flex; gap: 10px; align-items: center; } footer:empty { display: none; }
 footer textarea { flex: 1; min-width: 80px; height: 44px; resize: none; font: inherit; color: inherit; background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 11px 16px; outline: 0; } footer textarea:focus { border-color: var(--dim); } footer textarea::placeholder { color: var(--dim); }
 footer button { height: 44px; padding: 0 18px; border-radius: 12px; color: var(--dim); } footer button:hover { background: var(--hover); color: var(--text); }
 footer .merge { background: var(--ink); color: var(--paper); font-weight: 600; padding: 0 30px; } footer .merge:hover { background: var(--ink); color: var(--paper); opacity: .88; } footer .merge:disabled { opacity: .3; cursor: default; }
 .empty { display: grid; place-items: center; height: 60vh; font-size: 18px; color: var(--dim); text-align: center; }
-@media (max-width: 1000px) { nav { padding: 10px 16px; overflow-x: auto; scrollbar-width: none; } #all, #scroll { padding: 20px; } #shade { padding: 12px; } #prev, #next { display: none; } footer { padding: 10px 20px 16px; } header h2 { font-size: 22px; } }
+@media (max-width: 1000px) { nav { padding: 10px 16px; overflow-x: auto; scrollbar-width: none; } #all, #scroll { padding: 20px; } #chat { padding: 12px 20px 2px; } #shade { padding: 12px; } #prev, #next { display: none; } footer { padding: 10px 20px 16px; } header h2 { font-size: 22px; } }
 @media (max-width: 760px) { .sides { grid-template-columns: 1fr; } .frame { height: 34vh; } .plain { height: auto; } footer { flex-wrap: wrap; } footer textarea { flex-basis: 100%; order: -1; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
@@ -98,14 +99,14 @@ footer .merge { background: var(--ink); color: var(--paper); font-weight: 600; p
 <body>
 <div id="top"><nav id="nav"></nav><div id="run"></div></div>
 <main id="all"></main>
-<div id="shade" hidden><button id="prev"></button><section id="modal" role="dialog" aria-modal="true" tabindex="-1"><button id="close">✕</button><div id="scroll"></div><footer id="foot"></footer></section><button id="next"></button></div>
+<div id="shade" hidden><button id="prev"></button><section id="modal" role="dialog" aria-modal="true" tabindex="-1"><button id="close">✕</button><div id="scroll"></div><div id="chat" aria-live="polite"></div><footer id="foot"></footer></section><button id="next"></button></div>
 <script>
 const WORDS = {
-	en: { before: 'Before', after: 'After', ready: 'To review', busy: 'In progress', merged: 'Merged', done: 'Done', close: 'Close', next: 'Next', prev: 'Previous', empty: 'Nothing here',  asked: 'You asked', handling: 'Working on your comment', first: 'After', kinds: { all: 'All', feat: 'Features', fix: 'Fixes' }, later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to Claude',
+	en: { before: 'Before', after: 'After', ready: 'To review', busy: 'In progress', merged: 'Merged', done: 'Done', close: 'Close', next: 'Next', prev: 'Previous', empty: 'Nothing here',  answered: 'Claude answered', handling: 'Claude is on it', queued: 'Claude will see this when it is back', first: 'After', kinds: { all: 'All', feat: 'Features', fix: 'Fixes' }, later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to Claude',
 		listening: 'Claude gets your clicks', away: 'Claude is busy, clicks are kept', loading: 'Starting the app…', full: 'Whole window', zoom: 'Zoom in', clear: 'Nothing is waiting for you', preparing: 'Claude is still working on this one',
 		library: 'New dependency', decision: 'Decision', data: 'User data', deploy: 'Goes live on merge', risk: 'Risk', conflict: 'Conflict', instead: 'Instead of', decisions: 'Decisions', questions: 'Questions', checked: 'Tested', of: '/', nocode: 'These lines did not change', old: 'The code changed since it was judged', levels: { ok: 'Nothing surprising', look: 'Worth a look', stop: 'Do not merge' },
 		areas: { ui: 'UI', rust: 'Rust', engine: 'Engine', website: 'Website', ci: 'CI', tests: 'Tests', other: 'Other' }, alarms: { library: 'New library', permission: 'Permission', unsafe: 'unsafe', setting: 'New setting', network: 'Address' }, ci: { ok: 'CI passed', fail: 'CI failed', wait: 'CI running', none: '' }, you: 'You', claude: 'Claude', stale: 'This card changed. Look again.' },
-	he: { before: 'לפני', after: 'אחרי', ready: 'לביקורת', busy: 'בעבודה', merged: 'מוזג', done: 'הסתיים', close: 'סגירה', next: 'הבא', prev: 'הקודם', empty: 'אין כאן כלום',  asked: 'ביקשת', handling: 'מטפל בהערה שלך', first: 'אחרי', kinds: { all: 'הכול', feat: 'פיצ׳רים', fix: 'תיקונים' }, later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה ל-Claude',
+	he: { before: 'לפני', after: 'אחרי', ready: 'לביקורת', busy: 'בעבודה', merged: 'מוזג', done: 'הסתיים', close: 'סגירה', next: 'הבא', prev: 'הקודם', empty: 'אין כאן כלום',  answered: 'Claude ענה', handling: 'Claude מטפל בזה', queued: 'Claude יראה את זה כשיחזור', first: 'אחרי', kinds: { all: 'הכול', feat: 'פיצ׳רים', fix: 'תיקונים' }, later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה ל-Claude',
 		listening: 'Claude מקבל את הלחיצות', away: 'Claude עסוק, הלחיצות נשמרות', loading: 'מפעיל את האפליקציה…', full: 'כל החלון', zoom: 'התקרבות', clear: 'שום דבר לא מחכה לך', preparing: 'Claude עדיין עובד על זה',
 		library: 'ספרייה חדשה', decision: 'החלטה', data: 'נתוני משתמשים', deploy: 'עולה לאוויר במיזוג', risk: 'סיכון', conflict: 'קונפליקט', instead: 'במקום', decisions: 'החלטות', questions: 'שאלות', checked: 'נבדק', of: '/', nocode: 'השורות האלה לא השתנו', old: 'הקוד השתנה מאז הביקורת', levels: { ok: 'אין הפתעות', look: 'שווה מבט', stop: 'לא למזג' },
 		areas: { ui: 'UI', rust: 'Rust', engine: 'מנוע', website: 'אתר', ci: 'CI', tests: 'בדיקות', other: 'אחר' }, alarms: { library: 'ספרייה חדשה', permission: 'הרשאה', unsafe: 'unsafe', setting: 'הגדרה חדשה', network: 'כתובת' }, ci: { ok: 'CI עבר', fail: 'CI נכשל', wait: 'CI רץ', none: '' }, you: 'אתה', claude: 'Claude', stale: 'הכרטיס השתנה. כדאי להסתכל שוב.' },
@@ -114,7 +115,7 @@ const $ = (id) => document.getElementById(id)
 const el = (tag, props = {}, ...kids) => { const node = Object.assign(document.createElement(tag), props); node.append(...kids.filter((kid) => kid != null && kid !== false)); return node }
 /** Paths and addresses keep their order inside a right-to-left sentence. */
 const ltr = (text) => document.dir === 'rtl' ? String(text).replace(/(^|[\s(-])([~/.\w-]*[~/][~/.\w-]*|\.\w+)/g, '$1\u2066$2\u2069') : text
-let state = { cards: [], v: -1 }, T = WORDS.en, current = null, full = false, tab = null, drawn = '', frames = new Map(), listening = null
+let state = { cards: [], unsent: [], v: -1 }, T = WORDS.en, current = null, full = false, tab = null, drawn = '', frames = new Map(), listening = null
 let drawnAll = null
 const card = (id = current) => state.cards.find((item) => item.id === id)
 const isIdea = (item) => Boolean(item.plan) && !item.sha
@@ -163,7 +164,7 @@ function frame(item, side) {
 	let entry = frames.get(key)
 	if (!entry) {
 		const box = el('div', { className: 'frame loading' })
-		const view = el('iframe', { src: `http://${side}--${state.hosts[item.id]}.localhost:${location.port}/`, title: `${side}: ${item.title}` })
+		const view = el('iframe', { sandbox: 'allow-scripts allow-same-origin allow-forms', src: `http://${side}--${state.hosts[item.id]}.localhost:${location.port}/`, title: `${side}: ${item.title}` })
 		view.style.width = size(item)[0] + 'px'; view.style.height = size(item)[1] + 'px'
 		const arrows = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
 		const zoom = el('button', { className: 'zoom', onclick: () => { full = !full; render() } })
@@ -254,10 +255,10 @@ function visual(item) {
 	return sides
 }
 function tile(item) {
-	const said = (item.thread ?? []).findLast((line) => line.who === 'claude')?.text
+	const last = item.thread?.at(-1), said = last?.who === 'claude' && last.text
 	const box = el('button', { onclick: () => go(item.id) }, el('b', { textContent: item.title || item.id }), item.why && el('p', { className: 'why', textContent: item.why }),
 		['fixing', 'working'].includes(item.status) && said && el('p', { textContent: said }),
-		el('small', {}, item.asked && el('span', { className: item.status === 'ready' ? 'good' : 'warn', textContent: item.status === 'ready' ? `✓ ${T.asked}` : T.handling }), el('i', { className: `dot ${item.verdict?.level ?? ''}` }), item.pr ? `#${item.pr}` : item.minutes ? `~${item.minutes} ${T.minutes}` : '', item.pr && item.ci === 'fail' && el('span', { className: 'bad', textContent: T.ci.fail })))
+		el('small', {}, last && !['merged', 'closed'].includes(item.status) && el('span', { className: said ? 'good' : 'warn', textContent: said ? T.answered : T.handling }), el('i', { className: `dot ${item.verdict?.level ?? ''}` }), item.pr ? `#${item.pr}` : item.minutes ? `~${item.minutes} ${T.minutes}` : '', item.pr && item.ci === 'fail' && el('span', { className: 'bad', textContent: T.ci.fail })))
 	box.dataset.id = item.id
 	return box
 }
@@ -348,8 +349,6 @@ function render() {
 				...(item.refs ?? []).map((ref) => el('a', { href: `https://github.com/thewh1teagle/vibe/issues/${ref}`, target: '_blank', rel: 'noreferrer', textContent: `#${ref}` })),
 				item.pr && el('a', { href: `https://github.com/thewh1teagle/vibe/pull/${item.pr}`, target: '_blank', rel: 'noreferrer', textContent: `#${item.pr}` }))),
 				el('p', { className: 'why', textContent: item.why ?? '' }))
-			const reply = item.changed ?? (item.status === 'ready' && item.asked ? item.thread?.findLast((line) => line.who === 'claude')?.text : null)
-			if (item.asked || reply) top.push(el('div', { className: 'back' }, item.asked && el('p', {}, el('b', { textContent: T.asked }), item.asked), el('p', { className: item.status === 'ready' ? 'good' : 'warn' }, item.status === 'ready' ? `✓ ${reply ?? ''}` : T.handling)))
 			if (middle.dataset.look !== look) {
 				frames.clear()
 				middle.dataset.look = look
@@ -361,16 +360,24 @@ function render() {
 			if (item.judged && item.judged !== item.sha) bottom.push(el('p', { className: 'warn', textContent: T.old }))
 			if (item.ask) bottom.push(el('div', { className: 'ask' }, el('b', { textContent: item.ask.q }), ...item.ask.options.map((option) => el('button', { className: item.ask.choice === option ? 'on' : '', textContent: option, onclick: () => act({ do: 'answer', id: item.id, choice: option }) }))))
 			if (item.visual) bottom.push(more(item))
-			if (item.thread?.length) bottom.push(el('div', { className: 'thread' }, ...item.thread.slice(-4).map((line) => el('p', {}, el('b', { textContent: T[line.who] }), line.text))))
 			body.firstChild.replaceChildren(...top); body.lastChild.replaceChildren(...bottom)
 			requestAnimationFrame(() => frames.forEach(place))
 		}
 	}
+	chat(item)
 	foot(item)
+}
+/** The talk about this card. It stays with it, and waits while Claude works. */
+function chat(item) {
+	const box = $('chat'), lines = item?.thread ?? [], waiting = lines.at(-1)?.who === 'you' && !['merged', 'closed'].includes(item.status), key = JSON.stringify([item?.id, lines, waiting, listening, state.unsent.includes(item?.id), state.lang])
+	if (box.dataset.key === key) return
+	box.dataset.key = key
+	box.replaceChildren(...lines.map((line) => el('p', { className: line.who, dir: 'auto', textContent: line.text })), ...(waiting ? [el('p', { className: 'claude busy' }, el('i'), !listening && state.unsent.includes(item.id) ? T.queued : T.handling)] : []))
+	box.scrollTop = box.scrollHeight
 }
 const nextUp = () => { const list = items(); return list[(list.findIndex((item) => item.id === current) + 1) % list.length] }
 function foot(item) {
-	const box = $('foot'), key = item ? `${item.id}|${item.status}|${item.sha}|${item.conflict}|${blocker(item)?.id}|${state.lang}` : ''
+	const box = $('foot'), key = item ? `${item.id}|${item.status}|${item.sha}|${item.conflict}|${blocker(item)?.id}|${state.unsent.includes(item.id)}|${state.lang}` : ''
 	if (box.dataset.key === key) return
 	const text = box.querySelector('textarea')?.value
 	const same = box.dataset.key?.split('|')[0] === item?.id
@@ -381,7 +388,7 @@ function foot(item) {
 	const send = async () => { if (input.value.trim()) { const sent = input.value; input.value = ''; if (!(await act({ do: 'comment', id: item.id, text: sent }))) input.value = sent } }
 	input.onkeydown = (event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send() } if (event.key === 'Escape') input.blur() }
 	const can = ['ready', 'later'].includes(item.status) && item.sha && !item.conflict && !blocker(item)
-	const merge = item.status === 'approved' ? el('button', { textContent: `${T.approved} ${T.undo}`, onclick: () => act({ do: 'undo', id: item.id }) })
+	const merge = item.status === 'approved' ? el('button', { disabled: !state.unsent.includes(item.id), textContent: state.unsent.includes(item.id) ? `${T.approved} ${T.undo}` : T.approved, onclick: () => act({ do: 'undo', id: item.id }) })
 		: item.status === 'merged' ? el('span', { className: 'good', textContent: `✓ ${T.merged}` })
 		: el('button', { className: 'merge', disabled: !can, title: 'M', onclick: () => approve() }, blocker(item) ? `${T.first} #${blocker(item).pr}` : T.merge)
 	const start = el('button', { className: 'merge', title: 'M', onclick: () => act({ do: 'start', id: item.id }) }, T.start)

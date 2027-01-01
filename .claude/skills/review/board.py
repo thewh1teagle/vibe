@@ -12,7 +12,7 @@
   board.py show                     one line per card, with scene problems
   board.py new [--lang he] [--title T]   archive the current round and start another
 
-State lives in plans/review/ (gitignored). --dir DIR uses another folder, for trying things out.
+State lives next to the skill, in data/ of the main checkout, which ignores itself in git. --dir DIR uses another folder, for trying things out.
 """
 import argparse, fcntl, hashlib, html, json, mimetypes, os, re, shutil, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,11 +22,11 @@ from urllib.parse import parse_qs, urlsplit
 HERE = Path(__file__).resolve().parent
 COMMON = Path(subprocess.check_output(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=HERE, text=True).strip())
 REPO = COMMON.parent  # the main checkout, also when run from a worktree
-DIR = REPO / "plans/review"
+DIR = REPO / ".claude/skills/review/data"
 STATUSES = ("idea", "working", "ready", "fixing", "approved", "later", "merged", "closed")
 UNDO_SECONDS = 4
 # Limits are the point of the board: a card is looked at, not read.
-LIMITS = {"why": 40, "title": 60, "impact": 90, "note": 90, "q": 70, "a": 180, "say": 40, "chip": 34, "changed": 90,
+LIMITS = {"why": 40, "title": 60, "impact": 90, "note": 90, "q": 70, "a": 180, "reply": 400, "say": 40, "chip": 34, "changed": 90,
           "verdict": 90, "what": 60, "instead": 60, "cost": 80}
 NOTE_KINDS = ("library", "data", "deploy", "risk")
 LEVELS = ("ok", "look", "stop")
@@ -131,8 +131,9 @@ def git(*args):
 
 
 def build_key(sha):
-    trees = [git("rev-parse", f"{sha}:{path}") for path in ("desktop/src", "desktop/index.html", "desktop/package.json", "i18n/desktop", "design", "website/public/models.json")]
-    return hashlib.sha1(" ".join(trees).encode()).hexdigest()[:16]
+    """What goes into the build: everything in SOURCES but the Rust side."""
+    lines = git("ls-tree", f"{sha}:desktop").splitlines() + [git("rev-parse", f"{sha}:{path}") for path in SOURCES[1:]]
+    return hashlib.sha1("\n".join(line for line in lines if not line.endswith("\tsrc-tauri")).encode()).hexdigest()[:16]
 
 
 def build(sha):
@@ -146,7 +147,7 @@ def build(sha):
             return out
         if key in FAILED:
             raise RuntimeError(FAILED[key])
-        # Outside the repo: Tailwind skips gitignored folders, and would find no classes in plans/.
+        # Outside the repo: Tailwind skips gitignored folders, and would find no classes in data/.
         with tempfile.TemporaryDirectory(prefix="vibe-review-") as tmp:
             archive = subprocess.Popen(["git", "archive", sha, *SOURCES], cwd=REPO, stdout=subprocess.PIPE)
             subprocess.run(["tar", "-x", "-f", "-", "-C", tmp, "--exclude", "desktop/src-tauri"], stdin=archive.stdout, check=True)
@@ -237,13 +238,15 @@ def code(card, at):
 # ---- GitHub, without spending the session's tokens -------------------------------------------
 
 def sync():
-    fields = "number,baseRefName,headRefName,headRefOid,state,mergeable,statusCheckRollup,additions,deletions"
+    fields = "number,baseRefName,headRefName,headRefOid,state,mergeable,statusCheckRollup,additions,deletions,isCrossRepository"
     raw = subprocess.run(["gh", "pr", "list", "--state", "all", "--limit", "80", "--json", fields], cwd=REPO, capture_output=True, text=True)
     if raw.returncode:
         return
     pulls = {}
     for pull in json.loads(raw.stdout):
-        pulls.setdefault(pull["headRefName"], pull)
+        # A fork can name its branch like one of ours, and a build runs the code of its PR on this machine.
+        if not pull["isCrossRepository"]:
+            pulls.setdefault(pull["headRefName"], pull)
 
     def change(state):
         for card in state["cards"]:
@@ -303,6 +306,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", kind + ("" if kind.startswith(("image", "audio", "font")) else "; charset=utf-8"))
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if self.on_board():  # a PR in its frame cannot put the board in a frame and steal a click
+            self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(body)
 
@@ -332,7 +337,8 @@ class Handler(BaseHTTPRequestHandler):
                         about[card["id"]] = facts(card)
                     except subprocess.CalledProcessError:
                         pass  # not fetched yet
-            return self.reply(200, {"facts": about, **{k: state[k] for k in ("lang", "title", "v", "cards")}, "hosts": hosts, "listening": listening})
+            return self.reply(200, {"facts": about, **{k: state[k] for k in ("lang", "title", "v", "cards")}, "hosts": hosts, "listening": listening,
+                                     "unsent": [event["id"] for event in state["events"] if not event.get("sent")]})
         if path == "/api/code":
             query = parse_qs(urlsplit(self.path).query)
             card = find(read(), query["id"][0])
@@ -381,6 +387,8 @@ class Handler(BaseHTTPRequestHandler):
                 card["problems"] = [str(p)[:120] for p in act.get("problems", [])][:5]
                 return 200
             if kind == "undo":
+                if not any(e["id"] == card["id"] and e["do"] == "merge" and not e.get("sent") for e in state["events"]):
+                    return 409  # already on its way
                 state["events"] = [e for e in state["events"] if not (e["id"] == card["id"] and e["do"] == "merge" and not e.get("sent"))]
                 card["status"] = "ready"
                 return 200
@@ -405,8 +413,7 @@ class Handler(BaseHTTPRequestHandler):
                 event["text"] = str(act["text"]).strip()[:4000]
                 card.setdefault("thread", []).append({"who": "you", "text": event["text"]})
                 card["asked"] = event["text"][:160]  # stays on the card until it is merged
-                card.pop("changed", None)
-                card["status"] = card["status"] if card["status"] in ("working", "idea") else "fixing"
+                card["status"] = card["status"] if card["status"] in ("working", "idea", "merged", "closed") else "fixing"
             elif kind == "answer" and act.get("choice") in card.get("ask", {}).get("options", []):
                 card["ask"]["choice"] = event["choice"] = act["choice"]
                 event["question"] = card["ask"]["q"]
@@ -434,6 +441,8 @@ def put(source):
     def change(state):
         for card in cards:
             old = find(state, card["id"])
+            if card.get("changed"):  # said in the chat of the card, where it was asked for
+                card["thread"] = [*((old or {}).get("thread") or []), {"who": "claude", "text": card.pop("changed")}]
             if old:
                 old.update(card)
                 old.pop("problems", None)
@@ -447,11 +456,14 @@ def put(source):
 
 
 def set_status(card_id, status, say):
+    if len(say) > LIMITS["reply"]:
+        sys.exit(f"--say: {len(say)} characters, at most {LIMITS['reply']}")
+
     def change(state):
         card = find(state, card_id) or sys.exit(f"no card {card_id}")
         card["status"] = status
         if say:
-            card.setdefault("thread", []).append({"who": "claude", "text": say[:LIMITS["a"]]})
+            card.setdefault("thread", []).append({"who": "claude", "text": say})
     update(change)
 
 
@@ -509,6 +521,8 @@ def main():
     starter.add_argument("--lang", default="en"); starter.add_argument("--title", default="")
     args = parser.parse_args()
     DIR = (args.dir or DIR).resolve()
+    DIR.mkdir(parents=True, exist_ok=True)
+    (DIR / ".gitignore").write_text("*\n")  # nothing here is ever committed
     if args.command == "serve":
         server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
         threading.Thread(target=background, daemon=True).start()

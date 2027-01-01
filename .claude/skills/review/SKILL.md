@@ -65,7 +65,7 @@ server reads PR number, commit, CI, conflicts and merges from GitHub by branch n
   anyway, name the other branch in `"on"`.
 - Work in progress gets a card with only `id` and `title`.
 - When a PR changes after a comment: `put` it again with `"changed": "what is different now"` and
-  `"status": "ready"`. It comes back first in line, with the comment and your `changed` side by side. Always
+  `"status": "ready"`. It comes back first in line, and `changed` is your answer in the chat of the card. Always
   close the loop: a comment never ends without `changed` or a `--say` answer.
 
 ## Ideas
@@ -93,10 +93,12 @@ once. Clicks made meanwhile are kept.
 - `merge`: the user approved that PR at that commit, and nothing else.
   `gh pr merge <pr> --squash --delete-branch --match-head-commit <sha>`. On a conflict, a failed check or a
   newer commit do not merge: fix it, put the card back with `changed`. Approval never covers a release.
-- `comment`: a question gets `set ID ready --say "answer"`. A change goes to the agent that wrote the PR;
+- `comment`: a question gets `set ID ready --say "answer"` (up to 400 characters, kept in the card's chat). A change goes to the agent that wrote the PR;
   the card shows as being worked on until you `put` it again.
 - `start`: build that idea, as planned, in its own branch and PR. It approves the work, not the merge.
 - `answer`: the choice for `ask`. Apply it.
 
 Only the user clicks. Never post to the board's API or mark a card approved yourself. To try the board out,
 use `--dir <scratch>` and another `--port`.
+
+Everything the board remembers (cards, chats, clicks, builds) is in `data/` next to this file. It never goes to git.
