@@ -11,9 +11,11 @@ import type { Segment } from '~/lib/transcript'
 import { usePreferenceProvider } from '~/providers/preference'
 import { useEditHistory } from '../hooks/use-edit-history'
 import { useSession } from '../session'
+import { useSpaceToPlay } from '../hooks/use-space-to-play'
 import type { Job } from '../hooks/use-transcribe-queue'
 import type { TranscriptTab, TranscriptViewOptions } from '../hooks/use-transcript-view'
-import { PLAYER_TOGGLE_EVENT, PLAYER_TIME_EVENT, type PlayerTimeDetail } from './player-bar'
+import { StoppedNotice } from './job-notices'
+import { PLAYER_TIME_EVENT, type PlayerTimeDetail } from './player-bar'
 import PreparingState, { isPreparing } from './preparing-state'
 import { ProjectNameEditor } from './project-name-editor'
 import QuietRow from './quiet-row'
@@ -46,7 +48,7 @@ export default function TranscriptView({
 	const scrollRef = useRef<HTMLDivElement>(null)
 	const listRef = useRef<HTMLDivElement>(null)
 	const running = job.status === 'running'
-	const editable = !running && (job.status === 'done' || job.hydrated === true)
+	const editable = !running && (job.status === 'done' || job.status === 'cancelled' || job.hydrated === true)
 
 	const [editing, setEditing] = useState<EditTarget | null>(null)
 	const editSession = useRef(0)
@@ -172,19 +174,7 @@ export default function TranscriptView({
 		rowVirtualizer.scrollToIndex(visible.length - 1, { align: 'end' })
 	}, [job.segments.length, editing, following, rowVirtualizer, running, visible.length])
 
-	// Spacebar plays and pauses while reading — never while typing into the transcript.
-	useEffect(() => {
-		function onKeyDown(event: KeyboardEvent) {
-			if (event.key !== ' ' && event.code !== 'Space') return
-			if (event.metaKey || event.ctrlKey || event.altKey) return
-			const target = event.target as HTMLElement | null
-			if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return
-			event.preventDefault()
-			window.dispatchEvent(new CustomEvent(PLAYER_TOGGLE_EVENT))
-		}
-		window.addEventListener('keydown', onKeyDown)
-		return () => window.removeEventListener('keydown', onKeyDown)
-	}, [])
+	useSpaceToPlay()
 
 	/**
 	 * Hand the scroll position to the reader. Driven by input events rather than by `scroll`: while a
@@ -336,7 +326,7 @@ export default function TranscriptView({
 						onRename={(name) => queue.renameJob(job.id, name)}
 					/>
 
-					{job.status === 'error' && <p className="mb-8 text-sm text-destructive">{job.error}</p>}
+					<StoppedNotice job={job} dir={interfaceDirection} canRetry={!canTranscribeSaved} />
 
 					{canTranscribeSaved && !query ? (
 						<div className="flex min-h-[46vh] items-center justify-center py-10">
@@ -369,7 +359,7 @@ export default function TranscriptView({
 						<PreparingState job={job} />
 					) : visible.length === 0 ? (
 						<p className="text-sm text-muted-foreground">
-							{query ? m.noMatchingLines() : running ? m.transcriptWillDisplayedShortly() : job.status === 'queued' ? m.loading() : ''}
+							{query ? m.noMatchingLines() : running ? m.transcriptWillDisplayedShortly() : job.status === 'queued' ? m.queued() : ''}
 						</p>
 					) : null}
 

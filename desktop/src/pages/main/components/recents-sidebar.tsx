@@ -8,6 +8,8 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { m } from '~/paraglide/messages.js'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
+import { ShortcutHint } from '~/components/shortcut-hint'
+import { ariaShortcut } from '~/lib/app-shortcut'
 import { cn } from '~/lib/style'
 import {
 	deleteTranscript,
@@ -305,7 +307,7 @@ function SessionRow({ job, active, onOpen }: { job: Job; active: boolean; onOpen
 				: job.status === 'error'
 					? m.error()
 					: job.status === 'cancelled'
-						? m.cancel()
+						? m.cancelled()
 						: ''
 
 	return (
@@ -433,13 +435,22 @@ export default function RecentsSidebar() {
 				<span className="select-none text-[17px] font-semibold tracking-[-0.03em] text-foreground">{m.appTitle()}</span>
 			</div>
 			<div className="px-2">
-				<button
-					type="button"
-					onClick={startNew}
-					className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-[13px] font-medium text-foreground transition-colors duration-150 hover:bg-muted/60">
-					<Plus className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
-					{m.newTranscription()}
-				</button>
+				<Tooltip>
+					<TooltipTrigger asChild>
+						<button
+							type="button"
+							onClick={startNew}
+							aria-keyshortcuts={ariaShortcut('new')}
+							className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-[13px] font-medium text-foreground transition-colors duration-150 hover:bg-muted/60">
+							<Plus className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
+							{m.newTranscription()}
+						</button>
+					</TooltipTrigger>
+					<TooltipContent side="bottom">
+						{m.newTranscription()}
+						<ShortcutHint name="new" />
+					</TooltipContent>
+				</Tooltip>
 			</div>
 
 			{entries.length > 8 && (
@@ -490,13 +501,22 @@ export default function RecentsSidebar() {
 			{/* Footer, ChatGPT-style: Settings row with a small update badge when one is waiting. */}
 			<div className="mt-auto border-t border-border/60 p-2">
 				<div className="flex items-center gap-1">
-					<button
-						type="button"
-						onClick={() => openSettingsSection('')}
-						className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-foreground transition-colors duration-150 hover:bg-muted/60">
-						<Settings className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
-						{m.settings()}
-					</button>
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<button
+								type="button"
+								onClick={() => openSettingsSection('')}
+								aria-keyshortcuts={ariaShortcut('settings')}
+								className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-foreground transition-colors duration-150 hover:bg-muted/60">
+								<Settings className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
+								{m.settings()}
+							</button>
+						</TooltipTrigger>
+						<TooltipContent side="top">
+							{m.settings()}
+							<ShortcutHint name="settings" />
+						</TooltipContent>
+					</Tooltip>
 					<Tooltip>
 						<TooltipTrigger asChild>
 							<button
