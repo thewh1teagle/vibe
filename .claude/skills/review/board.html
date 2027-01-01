@@ -36,9 +36,9 @@ nav .end { margin-inline-start: auto; display: flex; align-items: center; gap: 2
 
 #all { overflow: auto; padding: 30px 48px; min-height: 0; }
 /* One card, above the others: they stay in sight and in place. */
-#shade { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; gap: 14px; padding: 72px 20px 32px; background: light-dark(#0004, #0008); animation: show .15s; } #shade[hidden] { display: none; }
+#shade { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; gap: 14px; padding: 72px 20px 32px; background: light-dark(#0004, #0008); animation: show .28s ease-out; } #shade[hidden] { display: none; }
 @keyframes show { from { opacity: 0; } }
-#modal { position: relative; display: flex; flex-direction: column; width: min(1060px, 100%); min-width: 0; max-height: 100%; border-radius: 20px; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 30px 80px -20px #000a; outline: 0; animation: in .18s ease-out; } #shade.full #modal { width: min(1500px, 100%); }
+#modal { position: relative; display: flex; flex-direction: column; width: min(1320px, 100%); min-width: 0; max-height: 100%; border-radius: 20px; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 30px 80px -20px #000a; outline: 0; } #shade.full #modal { width: min(1700px, 100%); }
 #close { position: absolute; top: 14px; inset-inline-end: 14px; z-index: 2; width: 32px; height: 32px; border-radius: 10px; text-align: center; color: var(--dim); } #close:hover { background: var(--hover); color: var(--text); }
 #prev, #next { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--bg); box-shadow: 0 0 0 1px var(--line); text-align: center; font-size: 17px; } #prev:hover, #next:hover { background: var(--hover); } #prev:disabled, #next:disabled { visibility: hidden; }
 #scroll { flex: 1; overflow: auto; padding: 30px 36px 16px; }
@@ -53,7 +53,7 @@ header small { margin-inline-start: auto; display: flex; gap: 12px; font-size: 1
 .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .sides.one { grid-template-columns: 1fr; }
 .side { min-width: 0; } .side > b { display: block; font-size: 13px; font-weight: 500; color: var(--dim); margin-bottom: 10px; } .side.after > b { color: var(--text); }
-.frame { position: relative; height: clamp(220px, calc(100vh - 530px), 460px); border-radius: 12px; overflow: hidden; background: var(--soft); box-shadow: 0 0 0 1px var(--line), 0 12px 32px -12px #0006; }
+.frame { position: relative; height: clamp(300px, calc(100vh - 470px), 560px); border-radius: 12px; overflow: hidden; background: var(--soft); box-shadow: 0 0 0 1px var(--line), 0 12px 32px -12px #0006; }
 .sides.full .frame { height: calc(100vh - 430px); }
 .frame iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; transition: opacity .25s; }
 .frame.loading iframe { opacity: 0; }
@@ -82,7 +82,7 @@ pre mark { color: inherit; border-radius: 4px; padding: 2px 4px; background: col
 .list { display: flex; flex-wrap: wrap; gap: 6px 22px; color: var(--dim); padding: 8px 0; } bdi { direction: ltr; }
 .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 24px; } .ask b { font-size: 17px; font-weight: 600; margin-inline-end: 8px; }
 .ask button { padding: 7px 14px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--line); } .ask button:hover { background: var(--hover); } .ask button.on { background: var(--ink); color: var(--paper); }
-#chat, .chat { flex: none; max-height: 30vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 14px 36px 2px; border-top: 1px solid var(--line); } #chat:empty { display: none; }
+#chat, .chat { flex: none; max-height: 30vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 14px 36px 2px; border-top: 1px solid var(--line); } #chat:empty { display: none; } #chat .options { align-self: flex-start; max-width: 100%; font-size: 14px; }
 #chat p, .chat p { margin: 0; width: fit-content; max-width: 76%; padding: 9px 15px; border-radius: 16px; background: var(--hover); white-space: pre-wrap; overflow-wrap: anywhere; } #chat .you, .chat .you { background: var(--ink); color: var(--paper); border-end-start-radius: 5px; } #chat .claude, .chat .claude { align-self: flex-end; border-end-end-radius: 5px; }
 #chat .busy, .chat .busy { display: flex; align-items: center; gap: 10px; color: var(--dim); } #chat .busy i, .chat .busy i { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--text); border-radius: 50%; animation: spin .8s linear infinite; }
 
@@ -90,11 +90,12 @@ footer { padding: 12px 36px 24px; display: flex; gap: 10px; align-items: center;
 footer textarea { flex: 1; min-width: 80px; } footer textarea, #talk textarea { height: 44px; flex-shrink: 0; resize: none; font: inherit; color: inherit; background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 11px 16px; outline: 0 !important; } textarea:focus { border-color: var(--dim) !important; } textarea::placeholder { color: var(--dim); }
 footer button { height: 44px; padding: 0 18px; border-radius: 12px; color: var(--dim); } footer button:hover { background: var(--hover); color: var(--text); }
 #bubble { position: fixed; bottom: 24px; inset-inline-end: 24px; z-index: 20; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 15px; font-size: 13.5px; border-radius: 18px; background: var(--ink); color: var(--paper); font-weight: 600; box-shadow: 0 10px 30px -8px #000a; } #bubble:hover { opacity: .9; } #bubble i { width: 9px; height: 9px; border-radius: 9px; background: var(--mark); } #bubble[hidden] { display: none; }
-#talk { position: fixed; bottom: 24px; inset-inline-end: 24px; z-index: 20; display: flex; flex-direction: column; width: min(300px, calc(100vw - 32px)); max-height: min(340px, calc(100vh - 48px)); font-size: 13.5px; border-radius: 16px; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 30px 80px -16px #000c; animation: in .18s ease-out; } #talk[hidden] { display: none; }
+#talk { position: fixed; bottom: 24px; inset-inline-end: 24px; z-index: 20; display: flex; flex-direction: column; width: min(300px, calc(100vw - 32px)); max-height: min(340px, calc(100vh - 48px)); font-size: 13.5px; border-radius: 16px; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 30px 80px -16px #000c;  } #talk[hidden] { display: none; }
 #talk h3 { display: flex; align-items: center; margin: 0; padding: 9px 14px; font-size: 13.5px; font-weight: 600; border-bottom: 1px solid var(--line); } #talk h3 button { margin-inline-start: auto; width: 30px; height: 30px; margin-block: -5px; border-radius: 9px; text-align: center; color: var(--dim); } #talk h3 button:hover { background: var(--hover); }
-#talk .chat { flex: 1; max-height: none; border: 0; padding: 12px 14px; } #talk .chat p { padding: 7px 12px; border-radius: 13px; } #talk .chat p { max-width: 90%; } #talk .options { align-self: flex-end; display: flex; flex-wrap: wrap; gap: 6px; max-width: 90%; } #talk .options button { padding: 6px 11px; border-radius: 11px; box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; } #talk .options button:hover { background: var(--hover); } #talk .options button.on { background: var(--ink); color: var(--paper); } #talk .options button:disabled:not(.on) { opacity: .4; }
+#talk .chat { flex: 1; max-height: none; border: 0; padding: 12px 14px; } #talk .chat p { padding: 7px 12px; border-radius: 13px; } #talk .chat p { max-width: 90%; } .chat .options, #chat .options { align-self: flex-end; display: flex; flex-wrap: wrap; gap: 6px; max-width: 90%; } .chat .options button, #chat .options button { padding: 6px 11px; border-radius: 11px; box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; } .chat .options button:hover, #chat .options button:hover { background: var(--hover); } .chat .options button.on { background: var(--ink); color: var(--paper); } .chat .options button:disabled:not(.on) { opacity: .4; }
 #talk textarea { height: 38px; padding: 8px 12px; margin: 2px 12px 12px; }
 .bulk { display: flex; gap: 8px; max-width: 1240px; margin: 0 auto 18px; } .bulk button { height: 40px; padding: 0 18px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; } .bulk button:hover { background: var(--hover); } .bulk .yes, .bulk .yes:hover { background: var(--ink); color: var(--paper); font-weight: 600; } .grid .marked { box-shadow: 0 0 0 2px var(--good); }
+.chat img, #chat img { display: block; max-width: 220px; max-height: 140px; border-radius: 8px; margin-bottom: 4px; } .thumb { position: relative; flex: none; align-self: flex-start; display: flex; align-items: center; gap: 8px; color: var(--dim); } .thumb img { height: 44px; max-width: 90px; object-fit: cover; border-radius: 8px; } #talk .thumb { margin: 4px 12px 6px; }
 footer .check { color: var(--text); box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap; }
 footer .merge { background: var(--ink); color: var(--paper); font-weight: 600; padding: 0 30px; } footer .merge:hover { background: var(--ink); color: var(--paper); opacity: .88; } footer .merge:disabled { opacity: .3; cursor: default; }
 .empty { display: grid; place-items: center; height: 60vh; font-size: 18px; color: var(--dim); text-align: center; }
@@ -110,11 +111,11 @@ footer .merge { background: var(--ink); color: var(--paper); font-weight: 600; p
 <aside id="talk" hidden></aside><button id="bubble"></button>
 <script>
 const WORDS = {
-	en: { bulk: (n) => `Approve the ${n} simple ones`, sure: (n) => `Approve these ${n}?`, cancel: 'Cancel', before: 'Before', after: 'After', ready: 'To review', busy: 'In progress', merged: 'Merged', done: 'Done', approve: 'Approve', approveHint: 'Claude merges it as soon as it can: after the PR below it, a conflict or a fix', queuedUp: 'Approved, merged when it is its turn', write: 'Write to Claude', check: 'Check & merge', checkHint: 'Another agent reviews it, fixes what it finds, and then it is merged', close: 'Close', next: 'Next', prev: 'Previous', empty: 'Nothing here',  answered: 'Claude answered', handling: 'Claude is on it', queued: 'Claude will see this when it is back', first: 'After', kinds: { all: 'All', feat: 'Features', fix: 'Fixes' }, later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to Claude',
+	en: { drop: 'Remove the image', other: '✏️ Other…', quick: ['🤔 I don\'t get it, explain simply', '⚠️ What can go wrong?', '💡 What would you do?', '🎨 The design needs work'], nod: ['👍 Great', '🤝 Your call', '⏳ Later'], bulk: (n) => `Approve the ${n} simple ones`, sure: (n) => `Approve these ${n}?`, cancel: 'Cancel', before: 'Before', after: 'After', ready: 'To review', busy: 'In progress', merged: 'Merged', done: 'Done', approve: 'Approve', approveHint: 'Claude merges it as soon as it can: after the PR below it, a conflict or a fix', queuedUp: 'Approved, merged when it is its turn', write: 'Write to Claude', check: 'Check & merge', checkHint: 'Another agent reviews it, fixes what it finds, and then it is merged', close: 'Close', next: 'Next', prev: 'Previous', empty: 'Nothing here',  answered: 'Claude answered', handling: 'Claude is on it', queued: 'Claude will see this when it is back', first: 'After', kinds: { all: 'All', feat: 'Features', fix: 'Fixes' }, later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to Claude',
 		listening: 'Claude gets your clicks', away: 'Claude is busy, clicks are kept', loading: 'Starting the app…', full: 'Whole window', zoom: 'Zoom in', clear: 'Nothing is waiting for you', preparing: 'Claude is still working on this one',
 		library: 'New dependency', decision: 'Decision', data: 'User data', deploy: 'Goes live on merge', risk: 'Risk', conflict: 'Conflict', instead: 'Instead of', decisions: 'Decisions', questions: 'Questions', checked: 'Tested', of: '/', nocode: 'These lines did not change', old: 'The code changed since it was judged', levels: { ok: 'Nothing surprising', look: 'Worth a look', stop: 'Do not merge' },
 		areas: { ui: 'UI', rust: 'Rust', engine: 'Engine', website: 'Website', ci: 'CI', tests: 'Tests', other: 'Other' }, alarms: { library: 'New library', permission: 'Permission', unsafe: 'unsafe', setting: 'New setting', network: 'Address' }, ci: { ok: 'CI passed', fail: 'CI failed', wait: 'CI running', none: '' }, you: 'You', claude: 'Claude', stale: 'This card changed. Look again.' },
-	he: { bulk: (n) => `לאשר את ${n} הפשוטים`, sure: (n) => `לאשר את ${n} המסומנים?`, cancel: 'ביטול', before: 'לפני', after: 'אחרי', ready: 'לביקורת', busy: 'בעבודה', merged: 'מוזג', done: 'הסתיים', approve: 'לאשר', approveHint: 'Claude ימזג לבד ברגע שאפשר: אחרי ה-PR שלפניו, התנגשות או תיקון', queuedUp: 'אושר. ימוזג לבד בתורו', write: 'לכתוב ל-Claude', check: 'בדוק ומזג', checkHint: 'סוכן נוסף עובר, מתקן אם צריך, ואז זה ממוזג', close: 'סגירה', next: 'הבא', prev: 'הקודם', empty: 'אין כאן כלום',  answered: 'Claude ענה', handling: 'Claude מטפל בזה', queued: 'Claude יראה את זה כשיחזור', first: 'אחרי', kinds: { all: 'הכול', feat: 'פיצ׳רים', fix: 'תיקונים' }, later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה ל-Claude',
+	he: { drop: 'להסיר את התמונה', other: '✏️ אחר…', quick: ['🤔 לא הבנתי, תסביר פשוט', '⚠️ מה יכול להשתבש?', '💡 מה אתה היית עושה?', '🎨 העיצוב לא מספיק טוב'], nod: ['👍 מעולה', '🤝 מה שנראה לך', '⏳ אחר כך'], bulk: (n) => `לאשר את ${n} הפשוטים`, sure: (n) => `לאשר את ${n} המסומנים?`, cancel: 'ביטול', before: 'לפני', after: 'אחרי', ready: 'לביקורת', busy: 'בעבודה', merged: 'מוזג', done: 'הסתיים', approve: 'לאשר', approveHint: 'Claude ימזג לבד ברגע שאפשר: אחרי ה-PR שלפניו, התנגשות או תיקון', queuedUp: 'אושר. ימוזג לבד בתורו', write: 'לכתוב ל-Claude', check: 'בדוק ומזג', checkHint: 'סוכן נוסף עובר, מתקן אם צריך, ואז זה ממוזג', close: 'סגירה', next: 'הבא', prev: 'הקודם', empty: 'אין כאן כלום',  answered: 'Claude ענה', handling: 'Claude מטפל בזה', queued: 'Claude יראה את זה כשיחזור', first: 'אחרי', kinds: { all: 'הכול', feat: 'פיצ׳רים', fix: 'תיקונים' }, later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה ל-Claude',
 		listening: 'Claude מקבל את הלחיצות', away: 'Claude עסוק, הלחיצות נשמרות', loading: 'מפעיל את האפליקציה…', full: 'כל החלון', zoom: 'התקרבות', clear: 'שום דבר לא מחכה לך', preparing: 'Claude עדיין עובד על זה',
 		library: 'ספרייה חדשה', decision: 'החלטה', data: 'נתוני משתמשים', deploy: 'עולה לאוויר במיזוג', risk: 'סיכון', conflict: 'קונפליקט', instead: 'במקום', decisions: 'החלטות', questions: 'שאלות', checked: 'נבדק', of: '/', nocode: 'השורות האלה לא השתנו', old: 'הקוד השתנה מאז הביקורת', levels: { ok: 'אין הפתעות', look: 'שווה מבט', stop: 'לא למזג' },
 		areas: { ui: 'UI', rust: 'Rust', engine: 'מנוע', website: 'אתר', ci: 'CI', tests: 'בדיקות', other: 'אחר' }, alarms: { library: 'ספרייה חדשה', permission: 'הרשאה', unsafe: 'unsafe', setting: 'הגדרה חדשה', network: 'כתובת' }, ci: { ok: 'CI עבר', fail: 'CI נכשל', wait: 'CI רץ', none: '' }, you: 'אתה', claude: 'Claude', stale: 'הכרטיס השתנה. כדאי להסתכל שוב.' },
@@ -140,7 +141,24 @@ const items = (name = group) => state.cards.filter((item) => GROUPS[name].includ
 const waiting = () => items('ready')
 /** Every tab opens on all it holds. */
 function openGroup(name) { marked = null; group = name; listing = true; full = false; tab = null; render(); $('all').scrollTop = 0 }
-const close = () => { listing = true; full = false; render(); document.querySelector(`.grid [data-id="${current}"]`)?.focus() }
+/** Where a card grows out of and goes back to: its tile, or a little below when the tile is not on screen. */
+const calm = matchMedia('(prefers-reduced-motion: reduce)'), SPRING = 'cubic-bezier(.2, .9, .25, 1)'
+const tileOf = () => document.querySelector(`.grid [data-id="${CSS.escape(current ?? '')}"]`)
+function away() {
+	const to = $('modal').getBoundingClientRect(), from = tileOf()?.getBoundingClientRect()
+	if (!from || from.bottom < 0 || from.top > innerHeight) return { opacity: 0, transform: 'translateY(24px) scale(.97)' }
+	return { opacity: 0, transform: `translate(${from.x + from.width / 2 - to.x - to.width / 2}px, ${from.y + from.height / 2 - to.y - to.height / 2}px) scale(${Math.max(.3, from.width / to.width)})` }
+}
+let leaving = false
+async function close() {
+	if (leaving || listing) return
+	leaving = true
+	if (!calm.matches) await Promise.all([$('modal').animate([{}, away()], { duration: 190, easing: 'ease-in', fill: 'forwards' }), $('shade').animate([{}, { opacity: 0 }], { duration: 190, fill: 'forwards' })].map((move) => move.finished))
+	listing = true; full = false; leaving = false
+	render()
+	for (const node of [$('modal'), $('shade')]) node.getAnimations().forEach((move) => move.cancel())
+	tileOf()?.focus({ preventScroll: true })
+}
 function pick(name) {
 	marked = null; kind = name; localStorage.setItem('kind', name)
 	if (listing) render(); else openGroup(group)
@@ -348,7 +366,7 @@ function render() {
 	shade.hidden = listing; shade.className = full ? 'full' : ''; $('all').inert = $('top').inert = !listing
 	for (const [name, off, arrow] of [['prev', at < 1, '→←'], ['next', at < 0 || at === list.length - 1, '←→']]) Object.assign($(name), { disabled: off, title: T[name], textContent: arrow[document.dir === 'rtl' ? 0 : 1] })
 	$('close').title = T.close
-	if (opening) $('modal').focus()
+	if (opening) { $('modal').focus(); requestAnimationFrame(() => { if (!calm.matches) $('modal').animate([away(), { opacity: 1, offset: .5 }, {}], { duration: 340, easing: SPRING }) }) }
 
 	const item = listing ? null : card()
 	// Redraw the card only when it changed, so a running app keeps its state.
@@ -390,12 +408,48 @@ function render() {
 }
 /** A Hebrew line that starts with a file name is still Hebrew. */
 const way = (text) => /[\u0590-\u07ff]/.test(text) ? 'rtl' : 'ltr'
+const bubble = (line) => el('p', { className: line.who, dir: way(line.text) }, line.image && el('a', { href: `/image/${line.image}`, target: '_blank' }, el('img', { src: `/image/${line.image}`, alt: '', onload: (event) => { const box = event.target.closest('#chat, .chat'); if (box) box.scrollTop = box.scrollHeight } })), line.text)
+/** A screenshot pasted or dropped into a text box waits above it and goes with the next message. */
+function takesImages(input) {
+	const take = async (files, event) => {
+		const file = [...files].find((one) => one.type.startsWith('image/'))
+		if (!file) return
+		event.preventDefault()
+		const bitmap = await createImageBitmap(file), scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height))
+		const canvas = el('canvas', { width: bitmap.width * scale, height: bitmap.height * scale })
+		canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+		const png = canvas.toDataURL('image/png')
+		show(png.length < 8e6 ? png : canvas.toDataURL('image/jpeg', .9))
+	}
+	const show = input.show = (data) => {
+		input.image = data; input.thumb?.remove(); input.thumb = null
+		if (data) { input.thumb = el('button', { className: 'thumb', title: T.drop, onclick: () => show(null) }, el('img', { src: data, alt: '' }), '✕'); input.before(input.thumb) }
+		input.focus()
+	}
+	input.onpaste = (event) => take(event.clipboardData.files, event)
+	input.ondrop = (event) => take(event.dataTransfer.files, event)
+	/** Sends what is in the box, and puts it back when that failed. */
+	input.send = async (body) => {
+		const text = input.value, image = input.image
+		if (!text.trim() && !image) return
+		input.value = ''; show(null)
+		if (!(await act({ ...body, text, ...(image ? { image } : {}) }))) { input.value = text; if (image) show(image) }
+	}
+}
+const talks = (item) => item && !['merged', 'closed', 'approved'].includes(item.status)
+/** Answers in one click: the ones Claude offered, or the usual questions. The rest is typed. */
+function chips(item, lines, waiting) {
+	const offered = lines.at(-1)?.options, asked = lines.filter((line) => line.who === 'you').map((line) => line.text)
+	const list = offered ?? (waiting ? [] : T.quick.filter((text) => !asked.includes(text)))
+	return el('div', { className: 'options' }, ...list.map((text) => el('button', { textContent: text, onclick: () => act({ do: 'comment', id: item.id, text }) })),
+		offered && el('button', { textContent: T.other, onclick: () => document.querySelector('footer textarea').focus() }))
+}
 /** The talk about this card. It stays with it, and waits while Claude works. */
 function chat(item) {
-	const box = $('chat'), lines = item?.thread ?? [], waiting = lines.at(-1)?.who === 'you' && !['merged', 'closed'].includes(item.status), key = JSON.stringify([item?.id, lines, waiting, listening, state.unsent.includes(item?.id), state.lang])
+	const box = $('chat'), lines = item?.thread ?? [], waiting = lines.at(-1)?.who === 'you' && !['merged', 'closed'].includes(item.status), key = JSON.stringify([item?.id, item?.status, lines, waiting, listening, state.unsent.includes(item?.id), state.lang])
 	if (box.dataset.key === key) return
 	box.dataset.key = key
-	box.replaceChildren(...lines.map((line) => el('p', { className: line.who, dir: way(line.text), textContent: line.text })), ...(waiting ? [el('p', { className: 'claude busy' }, el('i'), !listening && state.unsent.includes(item.id) ? T.queued : T.handling)] : []))
+	box.replaceChildren(...lines.map((line) => bubble(line)), ...(waiting ? [el('p', { className: 'claude busy' }, el('i'), !listening && state.unsent.includes(item.id) ? T.queued : T.handling)] : []), ...(talks(item) ? [chips(item, lines, waiting)] : []))
 	box.scrollTop = box.scrollHeight
 }
 /** The talk about the whole round. A question opens it over whatever is on screen; a note only marks the button. */
@@ -403,30 +457,35 @@ let talking = false, unread = false, heard = null
 function talk() {
 	const box = $('talk'), lines = state.talk ?? [], open = lines.some((line) => line.options && !line.choice)
 	if (heard !== null && lines.length < heard) heard = 0
-	if (heard === null) { talking = open; heard = lines.length }
+	if (heard === null) heard = lines.length
 	const fresh = lines.slice(heard).filter((line) => line.who === 'claude')
 	if (fresh.some((line) => line.options)) talking = true
 	unread = !talking && (unread || fresh.length > 0)
 	heard = lines.length
-	box.hidden = !talking; $('bubble').hidden = talking
+	if (box.hidden === talking) {
+		box.hidden = !talking; $('bubble').hidden = talking
+		const node = talking ? box : $('bubble')
+		node.style.transformOrigin = document.dir === 'rtl' ? 'bottom left' : 'bottom right'
+		if (!calm.matches) node.animate([{ opacity: 0, transform: talking ? 'translateY(12px) scale(.85)' : 'scale(.7)' }, {}], { duration: talking ? 300 : 200, easing: SPRING })
+	}
 	$('bubble').replaceChildren(...(open || unread ? [el('i')] : []), 'Claude')
 	const waiting = lines.at(-1)?.who === 'you', key = JSON.stringify([lines, waiting, listening, state.unsent.includes(null), state.lang])
 	if (box.dataset.key === key) return
 	box.dataset.key = key
 	const typed = box.querySelector('textarea'), had = document.activeElement === typed
 	const input = typed ?? el('textarea')
+	if (!typed) takesImages(input)
 	input.placeholder = input.ariaLabel = T.write
 	input.onkeydown = async (event) => {
-		if (event.key === 'Escape') { talking = false; return talk() }
-		if (event.key !== 'Enter' || event.shiftKey || event.isComposing || !input.value.trim()) return
+		if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
 		event.preventDefault()
-		const sent = input.value; input.value = ''
-		if (!(await act({ do: 'chat', text: sent }))) input.value = sent
+		await input.send({ do: 'chat' })
 	}
-	const list = el('div', { className: 'chat' }, ...lines.flatMap((line, index) => [el('p', { className: line.who, dir: way(line.text), textContent: line.text }),
-		...(line.options ? [el('div', { className: 'options' }, ...line.options.map((option) => el('button', { className: line.choice === option ? 'on' : '', disabled: Boolean(line.choice), textContent: option, onclick: () => act({ do: 'reply', line: index, text: option }) })))] : [])]),
+	const list = el('div', { className: 'chat' }, ...lines.flatMap((line, index) => [bubble(line),
+		...(line.options ? [el('div', { className: 'options' }, ...line.options.map((option) => el('button', { className: line.choice === option ? 'on' : '', disabled: Boolean(line.choice), textContent: option, onclick: () => { talking = false; void act({ do: 'reply', line: index, text: option }) } })), !line.choice && el('button', { textContent: T.other, onclick: () => input.focus() }))] : [])]),
+		...(lines.at(-1)?.who === 'claude' && !lines.at(-1).options ? [el('div', { className: 'options' }, ...T.nod.map((text) => el('button', { textContent: text, onclick: () => act({ do: 'chat', text }) })))] : []),
 		...(waiting ? [el('p', { className: 'claude busy' }, el('i'), !listening && state.unsent.includes(null) ? T.queued : T.handling)] : []))
-	box.replaceChildren(el('h3', {}, 'Claude', el('button', { textContent: '✕', title: T.close, onclick: () => { talking = false; talk() } })), list, input)
+	box.replaceChildren(el('h3', {}, 'Claude', el('button', { textContent: '✕', title: T.close, onclick: () => { talking = false; talk() } })), list, input.thumb ?? '', input)
 	list.scrollTop = list.scrollHeight
 	if (had) input.focus()
 }
@@ -434,13 +493,15 @@ const nextUp = () => { const list = items(); return list[(list.findIndex((item) 
 function foot(item) {
 	const box = $('foot'), key = item ? `${item.id}|${item.status}|${item.sha}|${item.conflict}|${blocker(item)?.id}|${state.unsent.includes(item.id)}|${state.lang}` : ''
 	if (box.dataset.key === key) return
-	const text = box.querySelector('textarea')?.value
+	const { value: text, image } = box.querySelector('textarea') ?? {}
 	const same = box.dataset.key?.split('|')[0] === item?.id
 	box.dataset.key = key
 	box.replaceChildren()
 	if (!item) return
 	const input = el('textarea', { placeholder: T.comment, ariaLabel: T.comment, value: same && text ? text : '' })
-	const send = async () => { if (input.value.trim()) { const sent = input.value; input.value = ''; if (!(await act({ do: 'comment', id: item.id, text: sent }))) input.value = sent } }
+	takesImages(input)
+	const kept = same && image
+	const send = () => input.send({ do: 'comment', id: item.id })
 	input.onkeydown = (event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send() } if (event.key === 'Escape') input.blur() }
 	const can = ['ready', 'later', 'fixing'].includes(item.status) && item.sha && item.verdict && item.verdict.level !== 'stop'
 	const first = item.status === 'fixing' || item.conflict || blocker(item)
@@ -451,12 +512,14 @@ function foot(item) {
 	const start = el('button', { className: 'merge', title: 'M', onclick: () => act({ do: 'start', id: item.id }) }, T.start)
 	box.append(isIdea(item) && ['idea', 'later'].includes(item.status) ? start : isIdea(item) ? '' : merge, !isIdea(item) && check || '', input, el('button', { onclick: send }, T.send))
 	if (['ready', 'later', 'idea'].includes(item.status)) box.append(el('button', { onclick: () => { const next = nextUp(); void act({ do: 'later', id: item.id }); if (next && item.status === 'ready') go(next.id) } }, item.status === 'later' ? (isIdea(item) ? T.idea : T.ready) : T.later))
+	if (kept) input.show(kept)
 }
 async function approve() {
 	const item = card(), next = nextUp()
 	if (await act({ do: 'merge', id: item.id, sha: item.sha })) { if (next && next.id !== item.id) go(next.id); else close() }
 }
 addEventListener('keydown', (event) => {
+	if (event.key === 'Escape' && talking && !event.defaultPrevented) { talking = false; return talk() }
 	if (event.key === 'Escape' && !listing && !/TEXTAREA/.test(event.target.tagName)) return close()
 	if (/TEXTAREA|INPUT/.test(event.target.tagName) || event.metaKey || event.ctrlKey || event.altKey) return
 	const key = event.code
@@ -471,6 +534,9 @@ addEventListener('keydown', (event) => {
 	else if (['ArrowLeft', 'ArrowRight'].includes(key)) step((key === 'ArrowRight') === (document.dir === 'rtl') ? -1 : 1)
 })
 $('shade').onclick = (event) => { if (event.target === $('shade')) close() }
+/** A click anywhere else, or Escape from anywhere, puts the talk away. What was typed stays. */
+addEventListener('pointerdown', (event) => { if (talking && !$('talk').contains(event.target) && event.target !== $('bubble')) { talking = false; talk() } })
+addEventListener('blur', () => setTimeout(() => { if (talking && document.activeElement?.tagName === 'IFRAME') { talking = false; talk() } }))
 $('bubble').onclick = () => { talking = true; talk(); $('talk').querySelector('textarea').focus() }
 $('close').onclick = close; $('prev').onclick = () => step(-1); $('next').onclick = () => step(1)
 void poll(); setInterval(poll, 1000)

@@ -99,6 +99,9 @@ once. Clicks made meanwhile are kept.
   An event with `after` is stacked: never merge it before that branch is in.
   Cards with nothing to decide can be approved together; each still arrives as its own `merge`.
   Solve a conflict once, right before the merge, not every time main moves.
+- Any message can carry `image`, the path of a screenshot the user pasted: read it.
+- When an answer leaves a choice, offer it: `set ID ready --say "…" --options "👍 Merge" "🔍 Check again"`. A click
+  comes back as a `comment` with that text; one that says to merge is a merge.
 - `chat` and `reply`: the talk about the whole round. Answer with `board.py say "…"`.
 - `check`: one more review by a subagent that neither wrote nor judged the PR. It fixes what it finds and
   pushes; then merge what came out and say in the chat what was fixed. If it is not safe, or the behaviour

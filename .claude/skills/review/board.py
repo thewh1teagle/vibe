@@ -8,14 +8,14 @@
   board.py serve [--port 4480]      run the board (background)
   board.py put FILE|-               add or update cards (JSON object or list); see SKILL.md
   board.py say TEXT [OPTION…]      a question or a note that pops up on the page, whatever is open there
-  board.py set ID STATUS [--say T]  idea | working | ready | fixing | merged | closed, with a short reply
+  board.py set ID STATUS [--say T] [--options A B]  idea | working | ready | fixing | merged | closed, with a short reply
   board.py wait                     block until the maintainer clicks; prints one JSON line per click
   board.py show                     one line per card, with scene problems
   board.py new [--lang he] [--title T]   archive the current round and start another
 
 State lives next to the skill, in data/ of the main checkout, which ignores itself in git. --dir DIR uses another folder, for trying things out.
 """
-import argparse, fcntl, hashlib, html, json, mimetypes, os, re, shutil, subprocess, sys, tempfile, threading, time
+import argparse, base64, fcntl, hashlib, html, json, mimetypes, os, re, shutil, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -297,6 +297,21 @@ def background():
         time.sleep(30)
 
 
+def keep_image(data):
+    """Saves a pasted screenshot and returns its name, or None when it is not a PNG or JPEG."""
+    try:
+        raw = base64.b64decode(str(data).partition(",")[2], validate=True)
+    except ValueError:
+        return None
+    kind = "png" if raw.startswith(b"\x89PNG\r\n") else "jpg" if raw.startswith(b"\xff\xd8\xff") else None
+    if not kind:
+        return None
+    (DIR / "images").mkdir(parents=True, exist_ok=True)
+    name = f"{time.time_ns()}.{kind}"
+    (DIR / "images" / name).write_bytes(raw)
+    return name
+
+
 # ---- server ----------------------------------------------------------------------------------
 
 class Handler(BaseHTTPRequestHandler):
@@ -340,6 +355,9 @@ class Handler(BaseHTTPRequestHandler):
                         pass  # not fetched yet
             return self.reply(200, {"facts": about, **{k: state[k] for k in ("lang", "title", "v", "cards")}, "talk": state.get("talk", []), "hosts": hosts, "listening": listening,
                                      "unsent": [event.get("id") for event in state["events"] if not event.get("sent")]})
+        if path.startswith("/image/"):
+            file = DIR / "images" / Path(path).name
+            return self.reply(200, file.read_bytes(), mimetypes.guess_type(file.name)[0]) if file.is_file() else self.reply(404)
         if path == "/api/code":
             query = parse_qs(urlsplit(self.path).query)
             card = find(read(), query["id"][0])
@@ -375,24 +393,29 @@ class Handler(BaseHTTPRequestHandler):
         # The custom header forces a preflight, which is never granted: another site, or a PR's own
         # code running in a frame, cannot click Merge.
         size = int(self.headers.get("Content-Length", 0))
-        if not self.on_board() or self.headers.get("X-Board") != "1" or self.path != "/api/act" or size > 20_000:
+        if not self.on_board() or self.headers.get("X-Board") != "1" or self.path != "/api/act" or size > 12_000_000:
             return self.reply(403)
         act = json.loads(self.rfile.read(size))
+        image = keep_image(act["image"]) if act.get("image") else None
+        if act.get("image") and not image:
+            return self.reply(400)
+        shown = {"image": image} if image else {}
+        sent = {"image": str(DIR / "images" / image)} if image else {}
 
         def change(state):
             kind, now = act.get("do"), time.time()
             if kind in ("chat", "reply"):  # the talk about the whole round
                 talk, text = state.setdefault("talk", []), str(act.get("text", "")).strip()[:4000]
-                if not text:
+                if not text and not image:
                     return 400
-                event = {"do": kind, "text": text, "at": now}
+                event = {"do": kind, "text": text, "at": now, **sent}
                 if kind == "reply":
                     line = talk[act["line"]] if isinstance(act.get("line"), int) and 0 <= act["line"] < len(talk) else {}
                     if text not in line.get("options", []) or line.get("choice"):
                         return 409
                     line["choice"], event["question"] = text, line["text"]
                 else:
-                    talk.append({"who": "you", "text": text})
+                    talk.append({"who": "you", "text": text, **shown})
                 state["events"].append(event)
                 return 200
             card = find(state, act.get("id"))
@@ -437,11 +460,11 @@ class Handler(BaseHTTPRequestHandler):
                 card["status"] = "working"
                 if card.get("ask", {}).get("choice"):
                     event["choice"] = card["ask"]["choice"]
-            elif kind == "comment" and str(act.get("text", "")).strip():
+            elif kind == "comment" and (image or str(act.get("text", "")).strip()):
                 event["sha"] = card.get("sha")
-                event["text"] = str(act["text"]).strip()[:4000]
-                card.setdefault("thread", []).append({"who": "you", "text": event["text"]})
-                card["asked"] = event["text"][:160]  # stays on the card until it is merged
+                event.update(text=str(act.get("text", "")).strip()[:4000], **sent)
+                card.setdefault("thread", []).append({"who": "you", "text": event["text"], **shown})
+                card["asked"] = event["text"][:160] or "image"  # stays on the card until it is merged
                 card["status"] = card["status"] if card["status"] in ("working", "idea", "merged", "closed") else "fixing"
             elif kind == "answer" and act.get("choice") in card.get("ask", {}).get("options", []):
                 card["ask"]["choice"] = event["choice"] = act["choice"]
@@ -484,7 +507,7 @@ def put(source):
     print(f"saved {len(cards)}")
 
 
-def set_status(card_id, status, say):
+def set_status(card_id, status, say, options=()):
     if len(say) > LIMITS["reply"]:
         sys.exit(f"--say: {len(say)} characters, at most {LIMITS['reply']}")
 
@@ -494,7 +517,7 @@ def set_status(card_id, status, say):
         if status != "approved":
             card.pop("queued", None)
         if say:
-            card.setdefault("thread", []).append({"who": "claude", "text": say})
+            card.setdefault("thread", []).append({"who": "claude", "text": say, **({"options": options} if options else {})})
     update(change)
 
 
@@ -554,6 +577,7 @@ def main():
     setter = commands.add_parser("set")
     sayer = commands.add_parser("say"); sayer.add_argument("text"); sayer.add_argument("options", nargs="*")
     setter.add_argument("id"); setter.add_argument("status", choices=STATUSES); setter.add_argument("--say", default="")
+    setter.add_argument("--options", nargs="+", default=[], help="answers the maintainer can click")
     commands.add_parser("wait"); commands.add_parser("show")
     starter = commands.add_parser("new")
     starter.add_argument("--lang", default="en"); starter.add_argument("--title", default="")
@@ -568,7 +592,7 @@ def main():
         server.serve_forever()
     elif args.command == "put": put(args.file)
     elif args.command == "say": say(args.text, args.options)
-    elif args.command == "set": set_status(args.id, args.status, args.say)
+    elif args.command == "set": set_status(args.id, args.status, args.say, args.options)
     elif args.command == "wait": wait()
     elif args.command == "show": show()
     else: new(args.lang, args.title)
