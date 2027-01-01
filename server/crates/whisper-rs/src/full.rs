@@ -49,7 +49,7 @@ pub(crate) fn full(
     // mel
     if !samples.is_empty() {
         let t0 = std::time::Instant::now();
-        state.mel = log_mel_spectrogram(samples, &model.filters, model.filters.n_mel);
+        state.mel = log_mel_spectrogram(samples, &model.filters, model.filters.n_mel)?;
         state.t_mel_us += t0.elapsed().as_micros();
     }
 
@@ -74,6 +74,14 @@ pub(crate) fn full(
         state.t_last = 0;
         state.tid_last = 0;
         if !samples.is_empty() {
+            // As large as the audio itself: found out here that it does not fit, it is an error
+            // the caller can report; inside the allocation below it would end the process.
+            Vec::<f32>::new()
+                .try_reserve_exact(samples.len())
+                .map_err(|_| Error::OutOfMemory {
+                    what: "the signal energy",
+                    gpu: false,
+                })?;
             state.energy = signal_energy(samples, 32);
         }
     }

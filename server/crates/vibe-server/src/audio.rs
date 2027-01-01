@@ -29,6 +29,14 @@ pub struct DiskFull {
     pub dir: PathBuf,
 }
 
+/// The decoded audio does not fit in memory. Not a problem with the file, and the only
+/// place to find out: a `Vec` that grows past what there is ends the whole process.
+#[derive(Debug, thiserror::Error)]
+#[error("not enough memory for {} minutes of audio ({} MB)", samples / 16_000 / 60, samples * 4 / 1_000_000)]
+pub struct OutOfMemory {
+    pub samples: usize,
+}
+
 /// The caller's cancel signal fired while ffmpeg was running; ffmpeg was killed.
 #[derive(Debug, thiserror::Error)]
 #[error("audio conversion cancelled")]
@@ -54,8 +62,10 @@ pub fn read_file_cancellable(
         // Buffered: the WAV reader pulls one sample at a time, and on a bare file that is a
         // system call per sample, tens of millions of them for an hour of audio.
         let mut file = std::io::BufReader::with_capacity(1 << 20, std::fs::File::open(path)?);
-        if let Ok(samples) = try_read_native_wav(&mut file) {
-            return Ok(samples);
+        match try_read_native_wav(&mut file) {
+            Ok(samples) => return Ok(samples),
+            Err(err) if err.is::<OutOfMemory>() => return Err(err),
+            Err(_) => {}
         }
     }
 
@@ -301,6 +311,7 @@ fn parse_audio_tracks(listing: &str) -> (Vec<usize>, usize) {
 }
 
 fn try_read_native_wav<R: Read + Seek>(reader: &mut R) -> anyhow::Result<Vec<f32>> {
+    let file_size = reader.seek(SeekFrom::End(0))?;
     reader.seek(SeekFrom::Start(0))?;
     let mut wav = hound::WavReader::new(reader)?;
     let spec = wav.spec();
@@ -312,10 +323,15 @@ fn try_read_native_wav<R: Read + Seek>(reader: &mut R) -> anyhow::Result<Vec<f32
         anyhow::bail!("not a native 16kHz mono 16-bit PCM WAV");
     }
 
-    let samples = wav
-        .samples::<i16>()
-        .map(|sample| sample.map(|sample| sample as f32 / 32768.0))
-        .collect::<Result<Vec<_>, _>>()?;
+    // Reserved once: a buffer that grows doubles, and for a moment needs the old one beside
+    // the new. The header can claim more than the file holds (a recording cut short), never
+    // usefully.
+    let count = (wav.duration() as usize).min((file_size / 2) as usize);
+    let mut samples = Vec::new();
+    samples.try_reserve_exact(count).map_err(|_| OutOfMemory { samples: count })?;
+    for sample in wav.samples::<i16>().take(count) {
+        samples.push(sample? as f32 / 32768.0);
+    }
     if samples.is_empty() {
         anyhow::bail!("audio file contains no samples");
     }
@@ -540,6 +556,32 @@ At least one output file must be specified";
         )
         .unwrap();
         assert!(trimmed.len() < plain.len(), "silenceremove had no effect on the mix");
+    }
+
+    /// Growing by doubling briefly took three times the audio, and aborted the process when
+    /// that did not fit: the buffer is as large as the audio from the start.
+    #[test]
+    fn a_wav_is_read_into_one_buffer_of_its_own_size() {
+        let mut wav = Vec::new();
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 16_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut writer = hound::WavWriter::new(std::io::Cursor::new(&mut wav), spec).unwrap();
+        for i in 0..100_001 {
+            writer.write_sample((i % 3000) as i16).unwrap();
+        }
+        writer.finalize().unwrap();
+        let samples = try_read_native_wav(&mut std::io::Cursor::new(&wav)).unwrap();
+        assert_eq!((samples.len(), samples.capacity()), (100_001, 100_001));
+        assert_eq!(samples[2999], 2999.0 / 32768.0);
+
+        // A header that promises gigabytes the file does not have reserves nothing for them.
+        let size = wav.len();
+        wav[size - 200_002 - 4..size - 200_002].copy_from_slice(&0xFFFF_FFF0u32.to_le_bytes());
+        assert!(try_read_native_wav(&mut std::io::Cursor::new(&wav)).is_err());
     }
 
     #[test]

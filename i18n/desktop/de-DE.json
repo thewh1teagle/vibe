@@ -830,6 +830,7 @@
 	"queueBusyBody": "Die Warteschlange wurde angehalten. Klicken Sie auf „Fortsetzen“, um es erneut zu versuchen.",
 	"queueContinue": "Fortsetzen",
 	"transcribeOutOfMemory": "Nicht genügend Arbeitsspeicher, um dieses Modell zu laden. Schließen Sie andere Apps oder wählen Sie ein kleineres Modell.",
+	"transcribeFileOutOfMemory": "Nicht genügend Arbeitsspeicher für diese Datei. Schließen Sie andere Apps oder teilen Sie die Datei in kürzere Abschnitte auf.",
 	"downloadConnectionLost": "Verbindung unterbrochen.",
 	"downloadDiskFull": "Nicht genügend Speicherplatz. Der Download benötigt noch {needed}: Geben Sie mindestens {missing} auf dem Laufwerk frei, auf dem sich dieser Ordner befindet: {folder}",
 	"downloadRetry": "Erneut versuchen",

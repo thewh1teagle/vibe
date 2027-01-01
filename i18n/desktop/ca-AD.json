@@ -830,6 +830,7 @@
 	"queueBusyBody": "S'ha aturat la cua. Prem Continuar per tornar-ho a provar.",
 	"queueContinue": "Continuar",
 	"transcribeOutOfMemory": "No hi ha prou memòria per carregar aquest model. Tanca altres aplicacions o tria un model més petit.",
+	"transcribeFileOutOfMemory": "No hi ha prou memòria per a aquest fitxer. Tanca altres aplicacions o divideix el fitxer en parts més curtes.",
 	"downloadConnectionLost": "Connexió perduda.",
 	"downloadDiskFull": "No hi ha prou espai al disc. La baixada encara necessita {needed}: allibera com a mínim {missing} a la unitat on hi ha {folder}",
 	"downloadRetry": "Reintentar",

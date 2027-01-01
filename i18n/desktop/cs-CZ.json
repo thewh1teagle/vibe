@@ -830,6 +830,7 @@
 	"queueBusyBody": "Fronta byla zastavena. Stisknutím Pokračovat to zkusíte znovu.",
 	"queueContinue": "Pokračovat",
 	"transcribeOutOfMemory": "Nedostatek paměti pro načtení tohoto modelu. Zavřete jiné aplikace nebo vyberte menší model.",
+	"transcribeFileOutOfMemory": "Nedostatek paměti pro tento soubor. Zavřete jiné aplikace nebo soubor rozdělte na kratší části.",
 	"downloadConnectionLost": "Připojení bylo ztraceno.",
 	"downloadDiskFull": "Nedostatek místa na disku. Stahování potřebuje ještě {needed}: uvolněte alespoň {missing} na disku, kde je {folder}",
 	"downloadRetry": "Zkusit znovu",

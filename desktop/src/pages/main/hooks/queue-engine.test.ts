@@ -36,6 +36,10 @@ describe('classifyRunFailure', () => {
 			kind: 'plain',
 			message: 'Not enough memory to load this model. Close other apps or pick a smaller model.',
 		})
+		expect(classifyRunFailure('out_of_memory', 'not enough memory for 90 minutes of audio', 'file')).toEqual({
+			kind: 'plain',
+			message: 'Not enough memory for this file. Close other apps, or split the file into shorter parts.',
+		})
 	})
 
 	it('sends a missing engine to its own dialog', () => {
