@@ -1,5 +1,5 @@
 use crate::error::LogError;
-use crate::server::ServerEvent;
+use crate::server::{is_out_of_memory, Failure, Recovery, ServerEvent, Setup};
 use crate::setup::ServerState;
 use crate::transcript::{Segment, Transcript};
 use eyre::Result;
@@ -54,15 +54,22 @@ pub struct TranscribeOptions {
 
 pub(crate) const SERVER_DIED: &str = "vibe-server process died during transcription";
 
-/// One failed attempt, and whether the sidecar died under it: the CPU retry needs both.
+/// One failed attempt, and what deciding about a retry needs to know about it.
 struct AttemptError {
     error: CommandError,
+    /// The sidecar died under it.
     died: bool,
+    /// It had got somewhere: a build of the engine this machine cannot run dies before that.
+    progressed: bool,
 }
 
 impl AttemptError {
     fn alive(error: CommandError) -> Self {
-        Self { error, died: false }
+        Self {
+            error,
+            died: false,
+            progressed: false,
+        }
     }
 }
 
@@ -83,6 +90,7 @@ async fn transcribe_error(server_state: &State<'_, Mutex<ServerState>>, error: e
                 message,
             },
             died: true,
+            progressed: false,
         },
         None => {
             let mut command_error = CommandError::from(error);
@@ -173,16 +181,19 @@ async fn aborted(abort: &AtomicBool) {
     }
 }
 
+/// What `work` resolves to, or `None` as soon as `abort` is set.
+async fn unless_aborted<F: std::future::Future>(work: F, abort: &AtomicBool) -> Option<F::Output> {
+    tokio::select! {
+        biased;
+        () = aborted(abort) => None,
+        output = work => Some(output),
+    }
+}
+
 /// The next item of `stream`, or `None` as soon as `abort` is set, whichever comes first. Waiting
 /// on the stream alone meant Cancel did nothing until the server's next event.
 async fn next_unless_aborted<S: futures_util::Stream + Unpin>(stream: &mut S, abort: &AtomicBool) -> Option<S::Item> {
-    if abort.load(Ordering::Relaxed) {
-        return None;
-    }
-    tokio::select! {
-        item = stream.next() => item,
-        () = aborted(abort) => None,
-    }
+    unless_aborted(stream.next(), abort).await.flatten()
 }
 
 /// Told to the main window when the one CPU retry of a GPU failure has ended, so it can remember
@@ -195,13 +206,26 @@ struct GpuFallbackResult {
     transcription_id: Option<String>,
 }
 
-fn emit_gpu_fallback_result(app_handle: &tauri::AppHandle, model: &Option<String>, succeeded: bool, id: &Option<String>) {
+pub(crate) fn emit_gpu_fallback_result(
+    app_handle: &tauri::AppHandle,
+    model: &Option<String>,
+    succeeded: bool,
+    id: &Option<String>,
+) {
     let payload = GpuFallbackResult {
         model: model.clone(),
         succeeded,
         transcription_id: id.clone(),
     };
     app_handle.emit_to("main", "gpu_fallback_result", payload).log_error();
+}
+
+/// Whether a run already on the CPU is tried again after the engine died under it. A build of the
+/// CPU backend the machine cannot run dies on its first graph, before any progress; a crash later
+/// on is something else, and a second run would take as long as the first. Out of memory fails the
+/// same way every time.
+fn should_retry_cpu_crash(failure: &AttemptError, illegal_instruction: bool) -> bool {
+    failure.died && !is_out_of_memory(&failure.error.message) && (illegal_instruction || !failure.progressed)
 }
 
 /// The model the sidecar holds, and whether it was loaded with the GPU allowed.
@@ -236,13 +260,13 @@ pub async fn transcribe(
     let abort = Arc::new(AtomicBool::new(false));
     let _abort_listener = AbortListener::register(&app_handle, transcription_id.clone(), abort.clone());
 
-    // Set once the model has been reloaded on the CPU: the path of that model.
-    let mut retried: Option<Option<String>> = None;
+    // Set by the first retry. The model is reloaded in another setup for each one.
+    let mut recovery: Option<Retries> = None;
     loop {
-        let failure = match run_attempt(&app_handle, &options, &server_state, &abort).await {
+        let mut failure = match run_attempt(&app_handle, &options, &server_state, &abort).await {
             Ok(transcript) => {
-                if let Some(model) = retried.as_ref().filter(|_| !abort.load(Ordering::Relaxed)) {
-                    emit_gpu_fallback_result(&app_handle, model, true, &transcription_id);
+                if let Some(retries) = recovery.as_ref().filter(|_| !abort.load(Ordering::Relaxed)) {
+                    retries.report(&app_handle, &transcription_id, true);
                 }
                 return Ok(transcript);
             }
@@ -251,50 +275,143 @@ pub async fn transcribe(
         if abort.load(Ordering::Relaxed) {
             return Err(failure.error);
         }
-        if let Some(model) = &retried {
-            // Failed on the CPU as well: whatever it was, it was not the GPU.
-            emit_gpu_fallback_result(&app_handle, model, false, &transcription_id);
+        let engine = crate::server::engine_after_failure(&server_state).await;
+        failure.died &= !engine.as_ref().is_some_and(|engine| engine.killed);
+        let on_gpu = engine.as_ref().is_some_and(|engine| !engine.setup.no_gpu);
+        let setup = engine.as_ref().map(|engine| engine.setup);
+        let retry = engine.filter(|engine| {
+            should_retry_on_cpu(&failure.error, failure.died, on_gpu, false)
+                || (!on_gpu && should_retry_cpu_crash(&failure, engine.illegal_instruction))
+        });
+        let next = match retry {
+            Some(engine) => {
+                if recovery.is_none() {
+                    let model = loaded_model(&server_state).await.map(|model| model.path);
+                    recovery = Some(Retries::new(model, engine.setup));
+                }
+                recovery.as_mut().and_then(|retries| {
+                    retries.next(Failure {
+                        died: failure.died,
+                        illegal_instruction: engine.illegal_instruction,
+                        gpu_error: failure.error.code == GPU_ERROR,
+                        out_of_memory: false,
+                    })
+                })
+            }
+            None => None,
+        };
+        let Some(next) = next else {
+            if let Some(retries) = &recovery {
+                retries.report(&app_handle, &transcription_id, false);
+                failure.error.message.push_str(&format!("\n\nTried: {}", retries.tried()));
+            }
             return Err(failure.error);
-        }
-        let loaded = loaded_model(&server_state).await;
-        let on_gpu = loaded.as_ref().is_some_and(|model| model.gpu);
-        if !should_retry_on_cpu(&failure.error, failure.died, on_gpu, false) {
-            return Err(failure.error);
-        }
-        let model = loaded.map(|model| model.path);
-        retried = Some(model.clone());
+        };
         tracing::warn!(
             code = %failure.error.code,
             died = failure.died,
-            "transcription failed with the GPU enabled; reloading the model on the CPU and retrying once: {}",
+            "transcription failed; reloading the model with {} and retrying: {}",
+            next.label(),
             failure.error.message
         );
-        crate::analytics::track_event_handle_with_props(
-            &app_handle,
-            crate::analytics::events::SERVER_GPU_TRANSCRIBE_FALLBACK,
-            Some(serde_json::json!({ "died": failure.died, "error_code": failure.error.code })),
-        );
+        if let Some(from) = setup {
+            if on_gpu && next.no_gpu {
+                crate::analytics::track_event_handle_with_props(
+                    &app_handle,
+                    crate::analytics::events::SERVER_GPU_TRANSCRIBE_FALLBACK,
+                    Some(serde_json::json!({ "died": failure.died, "error_code": failure.error.code })),
+                );
+            }
+            super::server_cmd::track_cpu_build_step(&app_handle, from, next, "transcribe");
+        }
         // The segments streamed so far belong to the failed attempt; the retry sends them again.
         app_handle
             .emit_to("main", "transcribe_restart", transcription_id.as_deref())
             .log_error();
         let _ = set_progress_bar(&app_handle, Some(0.0));
-        if let Err(reload_error) = super::server_cmd::reload_loaded_model_on_cpu(&app_handle).await {
-            tracing::error!("reloading the model on the CPU failed: {reload_error:#}");
-            let _ = set_progress_bar(&app_handle, None);
-            emit_gpu_fallback_result(&app_handle, &model, false, &transcription_id);
-            return Err(CommandError {
-                code: failure.error.code,
-                message: format!("{}\n\nRetrying on the CPU failed: {reload_error:#}", failure.error.message),
-            });
-        }
-        if abort.load(Ordering::Relaxed) {
-            // Cancelled during the reload: an abort resolves like one mid-stream, with what it has.
+        // On its own task, so Cancel returns at once. The reload goes on and keeps the engine locked:
+        // the next file of the queue waits for it and finds its model.
+        let app_handle_c = app_handle.clone();
+        let reload =
+            tauri::async_runtime::spawn(async move { super::server_cmd::reload_loaded_model(&app_handle_c, next).await });
+        let Some(reloaded) = unless_aborted(reload, &abort).await else {
             let _ = set_progress_bar(&app_handle, None);
             return Ok(Transcript {
                 processing_time_sec: 0,
                 segments: Vec::new(),
             });
+        };
+        let reloaded = reloaded.unwrap_or_else(|error| Err(error.into()));
+        if let (Ok(setup), Some(retries)) = (&reloaded, recovery.as_mut()) {
+            retries.loaded_with(*setup);
+        }
+        if let Err(reload_error) = reloaded {
+            tracing::error!("reloading the model failed: {reload_error:#}");
+            let _ = set_progress_bar(&app_handle, None);
+            if let Some(retries) = &recovery {
+                retries.report(&app_handle, &transcription_id, false);
+            }
+            return Err(CommandError {
+                code: failure.error.code,
+                message: format!(
+                    "{}\n\nRetrying with {} failed: {reload_error:#}",
+                    failure.error.message,
+                    next.label()
+                ),
+            });
+        }
+    }
+}
+
+/// The retries of one transcription, and what their outcome says about the machine.
+struct Retries {
+    model: Option<String>,
+    first: Setup,
+    steps: Vec<Setup>,
+    recovery: Recovery,
+}
+
+impl Retries {
+    fn new(model: Option<String>, first: Setup) -> Self {
+        Self {
+            model,
+            first,
+            steps: vec![first],
+            recovery: Recovery::new(first),
+        }
+    }
+
+    fn next(&mut self, failure: Failure) -> Option<Setup> {
+        let next = self.recovery.next(failure)?;
+        self.steps.push(next);
+        Some(next)
+    }
+
+    /// The reload itself had to go further down than the step asked for.
+    fn loaded_with(&mut self, setup: Setup) {
+        if setup != self.recovery.current() {
+            self.steps.push(setup);
+            self.recovery = Recovery::new(setup);
+        }
+    }
+
+    fn tried(&self) -> String {
+        self.steps.iter().map(|setup| setup.label()).collect::<Vec<_>>().join(", ")
+    }
+
+    /// Whether the GPU was the problem: the CPU build that failed with it worked without it.
+    fn gpu_was_the_problem(&self) -> bool {
+        let last = self.recovery.current();
+        last.no_gpu && self.steps.contains(&Setup { no_gpu: false, ..last })
+    }
+
+    /// Remember what worked, or say that nothing did.
+    fn report(&self, app_handle: &tauri::AppHandle, id: &Option<String>, succeeded: bool) {
+        if !self.first.no_gpu && self.recovery.current().no_gpu {
+            emit_gpu_fallback_result(app_handle, &self.model, succeeded && self.gpu_was_the_problem(), id);
+        }
+        if succeeded {
+            super::server_cmd::keep_cpu_variant(app_handle, self.first.cpu_variant, self.recovery.current().cpu_variant);
         }
     }
 }
@@ -329,6 +446,7 @@ async fn run_attempt(
 
     let mut segments = Vec::new();
     let mut completed = false;
+    let mut progressed = false;
 
     while let Some(event_result) = next_unless_aborted(&mut stream, abort).await {
         if abort.load(Ordering::Relaxed) {
@@ -342,6 +460,7 @@ async fn run_attempt(
                     app_handle.emit_to("main", "transcribe_stage", stage).log_error();
                 }
                 ServerEvent::Progress { progress } => {
+                    progressed |= progress > 0;
                     let _ = set_progress_bar(app_handle, Some(progress.into()));
                 }
                 ServerEvent::Segment {
@@ -354,6 +473,7 @@ async fn run_attempt(
                     let segment = Segment::from_server(start, end, text, speaker, words);
                     app_handle.emit_to("main", "new_segment", segment.clone()).log_error();
                     segments.push(segment);
+                    progressed = true;
                 }
                 ServerEvent::Result { .. } => {
                     tracing::debug!("transcription complete");
@@ -371,7 +491,8 @@ async fn run_attempt(
             Err(e) => {
                 tracing::error!("stream error: {:?}", e);
                 let _ = set_progress_bar(app_handle, None);
-                return Err(transcribe_error(server_state, e).await);
+                let failure = transcribe_error(server_state, e).await;
+                return Err(AttemptError { progressed, ..failure });
             }
         }
     }
@@ -390,6 +511,7 @@ async fn run_attempt(
                 message,
             },
             died,
+            progressed,
         });
     }
 
@@ -402,7 +524,11 @@ async fn run_attempt(
 
 #[cfg(test)]
 mod tests {
-    use super::{abort_targets, next_unless_aborted, should_retry_on_cpu, CommandError};
+    use super::{
+        abort_targets, next_unless_aborted, should_retry_cpu_crash, should_retry_on_cpu, unless_aborted, AttemptError,
+        CommandError, Failure, Recovery, Retries, Setup,
+    };
+    use crate::cmd::config::CpuVariant;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
@@ -516,5 +642,56 @@ mod tests {
     fn a_second_failure_does_not_retry() {
         let died = error("internal_error", DIED);
         assert!(!should_retry_on_cpu(&died, true, true, true));
+    }
+
+    fn death(message: &str, progressed: bool) -> AttemptError {
+        AttemptError {
+            error: error("internal_error", message),
+            died: true,
+            progressed,
+        }
+    }
+
+    const ALLOCATION: &str =
+        "vibe-server process died during transcription\n\nvibe-server stderr: memory allocation of 268435456 bytes failed";
+
+    #[test]
+    fn a_cpu_crash_is_retried_only_before_any_progress() {
+        assert!(should_retry_cpu_crash(&death(DIED, false), false));
+        assert!(!should_retry_cpu_crash(&death(DIED, true), false));
+        assert!(should_retry_cpu_crash(&death(DIED, true), true), "an illegal instruction");
+        assert!(!should_retry_cpu_crash(&death(ALLOCATION, false), false));
+        assert!(!should_retry_cpu_crash(
+            &AttemptError::alive(error("internal_error", "no")),
+            false
+        ));
+    }
+
+    #[test]
+    fn the_gpu_is_blamed_only_when_its_own_cpu_build_worked() {
+        let crash = Failure {
+            died: true,
+            ..Failure::default()
+        };
+        let gpu = Setup {
+            no_gpu: false,
+            cpu_variant: CpuVariant::Auto,
+        };
+        let mut retries = Retries::new(None, gpu);
+        retries.recovery = Recovery::with_builds(gpu, true);
+        assert_eq!(retries.next(crash).unwrap().label(), "cpu/auto");
+        assert!(retries.gpu_was_the_problem());
+        assert_eq!(retries.next(crash).unwrap().label(), "cpu/auto");
+        assert_eq!(retries.next(crash).unwrap().label(), "cpu/baseline");
+        assert!(!retries.gpu_was_the_problem());
+        assert_eq!(retries.tried(), "gpu/auto, cpu/auto, cpu/auto, cpu/baseline");
+    }
+
+    #[tokio::test]
+    async fn a_cancel_does_not_wait_for_the_reload() {
+        let abort = AtomicBool::new(true);
+        assert_eq!(unless_aborted(std::future::pending::<()>(), &abort).await, None);
+        abort.store(false, Ordering::Relaxed);
+        assert_eq!(unless_aborted(async { 7 }, &abort).await, Some(7));
     }
 }
