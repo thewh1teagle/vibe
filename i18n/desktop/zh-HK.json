@@ -683,6 +683,7 @@
 	"cpuVariantAvx2": "AVX2",
 	"cpuVariantBaseline": "基本（AVX）",
 	"cpuVariantSse": "SSE4.2",
+	"cpuVariantLowered": "引擎在此電腦上當機，Vibe 已改用相容性較高但速度較慢的 CPU 模式。可在 設定 → 進階設定 → CPU 指令集 中更改。",
 	"whisperOptions": "Whisper 選項",
 	"whisperOptionsInfo": "預設值適用於大部分錄音。",
 	"audioProcessing": "音頻處理",

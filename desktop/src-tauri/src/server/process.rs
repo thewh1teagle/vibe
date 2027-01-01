@@ -1,4 +1,4 @@
-use super::exit::{death_detail, describe_exit, exit_hint, is_illegal_instruction, DeathPhase};
+use super::exit::{death_detail, describe_exit, exit_hint, is_illegal_instruction, is_killed, DeathPhase};
 use super::{LoadError, ReadySignal, ServerProcess, StderrTail};
 use crate::cmd::config::CpuVariant;
 use eyre::{bail, Context, ContextCompat, Result};
@@ -271,6 +271,11 @@ impl ServerProcess {
         self.exit_status().is_some_and(is_illegal_instruction)
     }
 
+    /// Stopped by the system rather than by a fault of its own.
+    pub fn was_killed(&mut self) -> bool {
+        self.exit_status().is_some_and(is_killed)
+    }
+
     /// Bounded wait for the collector to reach EOF before snapshotting: the child
     /// being reaped does not mean its output has been read yet.
     async fn stderr_after_exit(&self) -> String {
@@ -320,10 +325,15 @@ impl ServerProcess {
             body["no_gpu"] = serde_json::json!(true);
         }
 
+        let phase = if no_gpu {
+            DeathPhase::LoadingOnCpu
+        } else {
+            DeathPhase::Loading
+        };
         let mut last_error = None;
         for attempt in 0..3 {
             if attempt > 0 {
-                if let Some(report) = self.death_report(DIED, DeathPhase::Loading).await {
+                if let Some(report) = self.death_report(DIED, phase).await {
                     return Err(LoadError::died(report));
                 }
                 tracing::debug!("retrying load_model (attempt {})", attempt + 1);
@@ -347,7 +357,7 @@ impl ServerProcess {
             }
         }
 
-        if let Some(report) = self.death_report(DIED, DeathPhase::Loading).await {
+        if let Some(report) = self.death_report(DIED, phase).await {
             return Err(LoadError::died(report));
         }
         let mut message = format!(
