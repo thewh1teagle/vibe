@@ -11,6 +11,7 @@ const engine = vi.hoisted(() => ({
 	calls: [] as { path: string; lang?: string; diarize_model?: string }[],
 	loads: [] as string[],
 	broken: '',
+	missing: [] as string[],
 	metadata: {} as Record<string, unknown>,
 	running: 0,
 	mostAtOnce: 0,
@@ -40,6 +41,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 			engine.loads.push(args.modelPath)
 			if (args.modelPath === engine.broken) throw { code: 'internal_error', message: 'cannot load' }
 		}
+		if (command === 'missing_files') return engine.missing
 		if (command === 'get_models_folder') return '/models'
 		if (command === 'get_model_metadata') return engine.metadata[args.modelPath] ?? null
 		if (command !== 'transcribe') return 'ok'
@@ -118,6 +120,7 @@ beforeEach(() => {
 	engine.metadata = {}
 	engine.loads.length = 0
 	engine.broken = ''
+	engine.missing = []
 	engine.running = 0
 	engine.mostAtOnce = 0
 	gates.ready = true
@@ -233,6 +236,19 @@ describe('home while the queue works', () => {
 		expect(engine.loads).toEqual(['/models/model.bin', '/models/model.bin'])
 	})
 
+	it('a missing file is skipped before its model is loaded', async () => {
+		const queue = await start('a')
+		choose({ modelPath: '/models/whisper.bin' })
+		act(() => queue.current.enqueue([file('gone')]))
+		choose({ modelPath: '/models/model.bin' })
+		act(() => queue.current.enqueue([file('c')]))
+		engine.missing = ['/media/gone.wav']
+		await finish()
+		await waitFor(() => expect(paths()).toEqual(['/media/a.wav', '/media/c.wav']))
+		expect(queue.current.files.map((job) => job.status)).toEqual(['done', 'error', 'running'])
+		expect(engine.loads).toEqual(['/models/model.bin'])
+	})
+
 	it('a model that does not load fails only its own files', async () => {
 		engine.broken = '/models/broken.bin'
 		const queue = await start('a')
@@ -333,8 +349,8 @@ describe('reading a saved transcript while the queue works', () => {
 		const texts = (id: string) => queue.current.jobs.find((job) => job.id === id)?.segments.map((line) => line.text)
 		expect(texts(running)).toEqual(['live'])
 		expect(texts(older)).toEqual(['edited'])
-		expect(store.updateSegments).toHaveBeenCalledWith('/projects/older/transcript.vibe.json', [segment('edited')])
-		expect(store.updateSummary).toHaveBeenCalledWith('/projects/older/transcript.vibe.json', 'short')
+		await waitFor(() => expect(store.updateSegments).toHaveBeenCalledWith('/projects/older/transcript.vibe.json', [segment('edited')]))
+		await waitFor(() => expect(store.updateSummary).toHaveBeenCalledWith('/projects/older/transcript.vibe.json', 'short'))
 	})
 
 	it('opens a project the session already holds as that job, not as a second copy', async () => {

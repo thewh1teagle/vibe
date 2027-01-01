@@ -51,3 +51,6 @@ tauri-plugin-aptabase/
 # Scratch artifacts for the engine/whisper output comparison (includes a 47MB binary).
 plans/
 *.parquet
+
+# Collected by release.yml on Windows.
+desktop/src-tauri/vc-runtime/

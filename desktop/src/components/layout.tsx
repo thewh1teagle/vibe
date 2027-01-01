@@ -5,6 +5,7 @@ import { useLocation } from 'react-router-dom'
 import { getTextDirection } from '~/paraglide/runtime.js'
 import { m } from '~/paraglide/messages.js'
 import { Button } from '~/components/ui/button'
+import { settingsFromHash } from '~/lib/app'
 import { cn } from '~/lib/style'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
 import { UpdaterContext } from '~/providers/updater'
@@ -114,9 +115,8 @@ export default function Layout({ children, sidebar, bottomBar, titlebarEnd }: La
 			openSettings(scrollTo)
 		}
 		window.addEventListener('vibe:open-settings', onOpenSettings)
-		if (window.location.hash === '#settings') {
-			openSettings()
-		}
+		const requested = settingsFromHash(window.location.hash)
+		if (requested) openSettings(requested.section)
 		return () => window.removeEventListener('vibe:open-settings', onOpenSettings)
 	}, [])
 

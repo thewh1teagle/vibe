@@ -81,3 +81,24 @@ jobs:
           $installer = (Get-Item vibe_*_x64-setup.exe).FullName
           Start-Process -FilePath $installer -ArgumentList "/S" -Wait
           & "$env:LOCALAPPDATA\vibe\vibe.exe" transcribe ggml-tiny.bin server\fixtures\short.mp4
+
+      # Most machines have the VC++ runtime, this one too; some of them only an old one or none.
+      # The DLLs beside the app have to be enough.
+      - name: Test without an installed VC++ runtime (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($name in "msvcp140", "vcruntime140", "vcruntime140_1", "vcomp140") {
+            $dll = "$env:SystemRoot\System32\$name.dll"
+            if (Test-Path $dll) {
+              takeown /f $dll | Out-Null
+              icacls $dll /grant "*S-1-5-32-544:F" | Out-Null
+              Rename-Item $dll "$name.dll.hidden"
+            }
+          }
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          # A missing DLL opens a dialog and waits for a click; fail with its exit code instead.
+          Add-Type -Name Kernel -Namespace Win32 -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
+          [Win32.Kernel]::SetErrorMode(0x8003) | Out-Null
+          & "$env:LOCALAPPDATA\vibe\vibe-server.exe" transcribe --no-gpu ggml-tiny.bin server\fixtures\short.mp4
+          if ($LASTEXITCODE -ne 0) { throw ("the engine needs an installed VC++ runtime: exit code 0x{0:X8}" -f $LASTEXITCODE) }

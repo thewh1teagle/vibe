@@ -1,10 +1,11 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { ChevronDown, Download, NotebookPen, Pencil, PilcrowLeft, PilcrowRight, Plus, Search, Settings2, Sparkles, X } from 'lucide-react'
+import { Check, ChevronDown, Copy, Download, NotebookPen, Pencil, PilcrowLeft, PilcrowRight, Plus, Search, Settings2, Sparkles, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import { usePreferenceProvider } from '~/providers/preference'
 import { Button } from '~/components/ui/button'
 import ResummarizeDialog from '~/components/resummarize-dialog'
+import { shortcutKeyLabels } from '~/components/shortcut-recorder'
 import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover'
 import { Spinner } from '~/components/ui/spinner'
 import { Switch } from '~/components/ui/switch'
@@ -14,6 +15,7 @@ import type { TextFormat } from '~/components/format-select'
 import type { Job } from '../hooks/use-transcribe-queue'
 import type { LinesMode } from '~/lib/transcript-grouping'
 import type { TranscriptTab, TranscriptTextSize, TranscriptViewOptions } from '../hooks/use-transcript-view'
+import { useCopyTranscript } from '../hooks/use-copy-transcript'
 import { useTranscriptExport } from '../hooks/use-transcript-export'
 import TranscriptExportDialog from './transcript-export-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
@@ -256,6 +258,7 @@ export default function TranscriptToolbar({
 	const [exportDirection, setExportDirection] = useState(preference.textAreaDirection)
 	const [searching, setSearching] = useState(false)
 	const searchRef = useRef<HTMLInputElement>(null)
+	const copier = useCopyTranscript({ job, tab, options })
 	const exporter = useTranscriptExport({
 		enabled: exportOpen,
 		direction: exportDirection,
@@ -380,6 +383,24 @@ export default function TranscriptToolbar({
 									{m.exportDialogTitle()}
 								</Button>
 							)}
+
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<Button
+										variant="ghost"
+										size="sm"
+										onClick={() => void copier.copy()}
+										disabled={!copier.canCopy}
+										aria-keyshortcuts="Meta+Shift+C Control+Shift+C"
+										className="rounded-full px-3 text-[13px] font-medium">
+										{copier.copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
+										{m.exportCopy()}
+									</Button>
+								</TooltipTrigger>
+								<TooltipContent>
+									{m.exportCopy()} <span dir="ltr">{shortcutKeyLabels('CmdOrCtrl+Shift+C').join(' ')}</span>
+								</TooltipContent>
+							</Tooltip>
 
 							<Button
 								variant="ghost"

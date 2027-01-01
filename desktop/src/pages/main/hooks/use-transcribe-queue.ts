@@ -40,8 +40,8 @@ import { ErrorModalContext } from '~/providers/error-modal'
 import { useModelGates } from '~/providers/model-gates'
 import { downloadErrorMessage } from '~/lib/model'
 import { usePreferenceProvider } from '~/providers/preference'
-import { classifyRunFailure, engineOptions, errorParts, jobOptions, modelCapabilities, reloadOnCpu } from './queue-engine'
-import { batchProgress, createRun, runFocus, type QueueRun } from './queue-run'
+import { classifyRunFailure, engineOptions, errorParts, jobOptions, missingFiles, modelCapabilities, reloadOnCpu } from './queue-engine'
+import { batchProgress, createRun, summarizeRun, runFocus, type QueueRun } from './queue-run'
 import type { BatchProgress, BatchSummary, EnqueueItem, Job, JobStage, QueuePause, TranscribeQueue } from './queue-types'
 import { useJobEdits } from './use-job-edits'
 import { useQueueView } from './use-queue-view'
@@ -259,12 +259,29 @@ export function useTranscribeQueue(): TranscribeQueue {
 		const run = continued ?? createRun(jobsRef.current)
 		runRef.current = run
 		if (!continued) runResultsRef.current = new Map()
+		/** Skip the files that are not found: one message with the count, not a failure each. */
+		const skipMissing = async (ids: string[]) => {
+			// Renaming a project moves its media: let one in progress finish, then read the new path.
+			await Promise.allSettled(ids.map((id) => projectOperationsRef.current.get(id)))
+			const gone = new Set(await missingFiles(jobsRef.current.filter((job) => ids.includes(job.id)).map((job) => job.path)))
+			const isGone = (job: Job) => job.status === 'queued' && gone.has(job.path)
+			const count = jobsRef.current.filter(isGone).length
+			if (count === 0) return
+			run.missing += count
+			commit(jobsRef.current.map((job) => (isGone(job) ? { ...job, status: 'error', error: m.fileMissing() } : job)))
+			toast.error(m.filesMissingSkipped({ count: String(run.missing) }), { id: 'files-missing', position: 'bottom-center' })
+		}
+		await skipMissing(jobsRef.current.filter((job) => job.status === 'queued').map((job) => job.id))
+		// Files gone before the run began are not part of it.
+		if (!continued) run.ids = createRun(jobsRef.current).ids
 		if (run.ids.size > 1) setBatchSummary(null)
 		setBatch(batchProgress(run))
 
 		try {
-			const modelOf = (job?: Job) => job?.options?.modelPath ?? preferenceRef.current.modelPath
-			const current = { ...preferenceRef.current, modelPath: modelOf(jobsRef.current.find((job) => job.status === 'queued')) }
+			const first = jobsRef.current.find((job) => job.status === 'queued')
+			if (!first) return
+			const modelOf = (job: Job) => job.options?.modelPath ?? preferenceRef.current.modelPath
+			const current = { ...preferenceRef.current, modelPath: modelOf(first) }
 			if (!current.modelPath) {
 				failPending(m.noModelSelected())
 				toast.error(m.noModelSelected(), { position: 'bottom-center' })
@@ -323,8 +340,12 @@ export function useTranscribeQueue(): TranscribeQueue {
 			}
 
 			while (!abortAllRef.current) {
-				const next = jobsRef.current.find((job) => job.status === 'queued')
-				if (!next) break
+				const waiting = jobsRef.current.find((job) => job.status === 'queued')
+				if (!waiting) break
+				// Again at its turn: a long queue leaves time for a file to go.
+				await skipMissing([waiting.id])
+				const next = jobsRef.current.find((job) => job.id === waiting.id && job.status === 'queued')
+				if (!next) continue
 				if (modelOf(next) !== current.modelPath) {
 					switchingModel = true
 					break
@@ -450,19 +471,10 @@ export function useTranscribeQueue(): TranscribeQueue {
 				// Export results may still be landing; wait for the ones this run started.
 				await new Promise((resolve) => setTimeout(resolve, 50))
 				const results = [...run.ids].map((id) => runResultsRef.current.get(id)).filter((r): r is AutoExportResult => Boolean(r))
-				const counts = summarizeResults(results)
-				const summary: BatchSummary = {
-					total: run.ids.size,
-					seconds: Math.round((Date.now() - run.startedAt) / 1000),
-					...counts,
-					folder: sharedFolder(results),
-					exceptions: jobsRef.current
-						.filter((job) => run.ids.has(job.id) && job.exported && job.exported.status !== 'exported')
-						.map((job) => ({ name: job.name, detail: job.exported?.detail ?? job.exported?.status ?? '' })),
-				}
+				const summary = summarizeRun(run, results, jobsRef.current)
 				setBatchSummary(summary)
 				const exportedLine = preferenceRef.current.autoExport.enabled
-					? m.batchFinishedExported({ count: String(counts.exported + counts.fallback) })
+					? m.batchFinishedExported({ count: String(summary.exported + summary.fallback) })
 					: m.batchFinishedFiles({ count: String(run.done) })
 				void notify(m.batchFinishedTitle(), exportedLine)
 			}
