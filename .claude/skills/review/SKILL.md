@@ -98,12 +98,17 @@ once. Clicks made meanwhile are kept.
   conflict or a failed check, fix it, run the checks and merge, and say what was done on the card. Ask again only
   when what the user gets changed beyond the card. Approval never covers a release.
   `set` and `put` leave a card approved while its click waits for you; a comment written before you got the click takes it back.
+- During a round, merge fixes of tests, the build or development tools without a card, and say so in the talk. Anything a
+  user of the app could notice, and any new dependency or permission, still gets a card.
 - `merge` with `when_ready`: approved ahead of its turn. Finish what it waits for (the PR below it, a conflict,
   a fix), then merge it without asking again, unless the behaviour changed beyond the card.
   An event with `after` is stacked: never merge it before that branch is in.
   Cards with nothing to decide can be approved together; each still arrives as its own `merge`.
   Solve a conflict once, right before the merge, not every time main moves.
 - Any message can carry `image`, the path of a screenshot the user pasted: read it.
+- When an agent starts on a card: `set ID working --minutes 12` (or `fixing`), your honest guess. The top of the page shows
+  how many work, how far the round is and when the last one should finish, corrected by how long earlier ones took.
+  Cards that wait for something else get no minutes.
 - When an answer leaves a choice, offer it: `set ID ready --say "…" --options "👍 Merge" "🔍 Check again"`. A click
   comes back as a `comment` with that text; one that says to merge is a merge.
 - `chat` and `reply`: the talk about the whole round. Answer with `board.py say "…"`.

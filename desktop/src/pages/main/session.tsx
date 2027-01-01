@@ -17,6 +17,7 @@ import { useAudioDownload } from '~/pages/home/hooks/use-audio-download'
 import { useRecording } from '~/pages/home/hooks/use-recording'
 import { hasUnsavedText } from './hooks/queue-engine'
 import { useDropTarget } from './hooks/use-drop-target'
+import { useOpenedFiles } from './hooks/use-opened-files'
 import { useSummaries, type Summaries } from './hooks/use-summaries'
 import { useTranscribeQueue, type TranscribeQueue } from './hooks/use-transcribe-queue'
 
@@ -66,6 +67,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	const summaries = useSummaries(queue)
 	const [panel, setPanel] = useState<IdlePanel>('none')
 	const [collectingFolder, setCollectingFolder] = useState(false)
+	const [modelChecked, setModelChecked] = useState(false)
 	const recoveryRef = useRef<Promise<number>>(Promise.resolve(0))
 	const [recoveredRecordings, setRecoveredRecordings] = useState<Record<string, RecoveredRecording>>({})
 
@@ -106,15 +108,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		enqueueRef.current(files)
 	}, [])
 
-	const dragging = useDropTarget(
-		useCallback(
-			(paths: string[]) => {
-				setPanel('none')
-				void enqueuePaths(paths, 'file')
-			},
-			[enqueuePaths],
-		),
+	const addFiles = useCallback(
+		(paths: string[]) => {
+			setPanel('none')
+			void enqueuePaths(paths, 'file')
+		},
+		[enqueuePaths],
 	)
+	const dragging = useDropTarget(addFiles)
+	// Without a model the setup page comes first, and the files wait for it. The saved path alone is no
+	// proof: its file may be gone, and leaving for setup would drop what was queued here.
+	useOpenedFiles(addFiles, modelChecked)
 
 	/** Downloaded files remain explicitly URL-sourced after they land on disk. */
 	const transcribeDownloads = useCallback(
@@ -137,7 +141,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			if (!saved.open) return
 			setPanel('none')
 			const jobId = hydrate(saved.record, saved.recordPath, saved.mediaPath, 'record')
-			if (!jobId) return
 			if (saved.recovered) {
 				// An interrupted recording opens by itself with its banner; it is never transcribed unasked.
 				setRecoveredRecordings((previous) => ({ ...previous, [jobId]: { startedAt: saved.startedAt, durationMs: saved.durationMs } }))
@@ -182,7 +185,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	}, [enqueuePaths])
 
 	const startNew = useCallback(async () => {
-		if (queue.jobs.some((job) => job.saveFailed) && !(await dialog.ask(m.transcriptNotSavedDiscard(), { kind: 'warning' }))) return
+		if (!queue.keepsJobs() && queue.jobs.some((job) => job.saveFailed) && !(await dialog.ask(m.transcriptNotSavedDiscard(), { kind: 'warning' }))) return
 		queue.reset()
 		setPanel('none')
 	}, [queue])
@@ -227,12 +230,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				reportCorruptModels(installed.filter((model) => !model.valid))
 				if (models.length === 0) {
 					preference.setModelPath(null)
-					if (!preference.skippedSetup) navigate('/setup')
-					return
-				}
-				if (!preference.modelPath || !models.some((model) => model.path === preference.modelPath)) {
+					if (!preference.skippedSetup) {
+						navigate('/setup')
+						return
+					}
+				} else if (!preference.modelPath || !models.some((model) => model.path === preference.modelPath)) {
 					preference.setModelPath(models[0].path)
 				}
+				setModelChecked(true)
 			} catch (error) {
 				console.error(error)
 				navigate('/setup')
@@ -255,7 +260,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	)
 	useConfirmExit(preference.closeToTray, queue.running || hasUnsavedResults, recordingGuard)
 
-	const mode: SessionMode = queue.jobs.length === 0 ? 'idle' : queue.running || queue.jobs.some((job) => job.status === 'queued') ? 'working' : 'done'
+	// Home is where nothing is selected: the queue may well be working behind it.
+	const mode: SessionMode = !queue.selectedJob ? 'idle' : queue.running || queue.jobs.some((job) => job.status === 'queued') ? 'working' : 'done'
 
 	const value = useMemo<Session>(
 		() => ({

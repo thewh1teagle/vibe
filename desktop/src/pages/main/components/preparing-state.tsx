@@ -52,7 +52,7 @@ export default function PreparingState({ job }: { job: Job }) {
 	useEffect(() => {
 		if (current === 'speakers') setSawSpeakers(true)
 	}, [current])
-	const withSpeakers = preference.diarizeEnabled || sawSpeakers || current === 'speakers'
+	const withSpeakers = (job.options ?? preference).diarizeEnabled || sawSpeakers || current === 'speakers'
 	const stages: JobStage[] = withSpeakers ? ['preparing', 'speakers', 'transcribing'] : ['preparing', 'transcribing']
 	const at = stages.indexOf(current)
 	const [showHint, setShowHint] = useState(false)
