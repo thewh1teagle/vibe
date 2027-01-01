@@ -2,7 +2,7 @@
 
 import { act, renderHook } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { listen } from '@tauri-apps/api/event'
 import { ask } from '@tauri-apps/plugin-dialog'
 import { toast } from 'sonner'
@@ -17,6 +17,7 @@ const preference = vi.hoisted(() => ({
 	setYtDlpDeclinedVersion: vi.fn(),
 	setYtDlpLastUpdateCheck: vi.fn(),
 	shouldCheckYtDlpVersion: false,
+	ytDlpVersion: null as string | null,
 }))
 
 vi.mock('@tauri-apps/api', () => ({ event: { emit: vi.fn() } }))
@@ -31,7 +32,8 @@ vi.mock('~/lib/ytdlp', async (original) => ({
 	exists: vi.fn(),
 	getLatestVersion: vi.fn(async () => '2026.12.01'),
 	downloadYtDlp: vi.fn(async () => {}),
-	prepareJsRuntime: vi.fn(async () => {}),
+	getBinaryName: () => 'yt-dlp_macos',
+	prepareJsRuntime: vi.fn(async () => true),
 	downloadAudio: vi.fn(async () => '/staging/audio.m4a'),
 }))
 
@@ -56,7 +58,7 @@ describe('useAudioDownload', () => {
 		const { result } = render()
 		await act(() => result.current.downloadAudio())
 		expect(ytDlp.downloadYtDlp).toHaveBeenCalledWith('2026.12.01')
-		expect(ytDlp.downloadAudio).toHaveBeenCalledWith(LINK)
+		expect(ytDlp.downloadAudio).toHaveBeenCalledWith(LINK, '2026.12.01', false)
 		expect(transcribe).toHaveBeenCalledWith(['/staging/audio.m4a'])
 		expect(result.current.audioUrl).toBe('note')
 	})
@@ -85,35 +87,71 @@ describe('useAudioDownload', () => {
 		expect(setErrorModal).toHaveBeenCalledWith({ open: true, log: expect.stringContaining('Unable to extract title') })
 	})
 
-	it('shows the download of the JavaScript runtime, and tries the link even without it', async () => {
-		vi.mocked(ytDlp.exists).mockResolvedValue(true)
-		const { result } = render()
-		const report = vi.mocked(listen).mock.calls.find(([name]) => name === 'js-runtime-progress')![1]
-		let fail = (_: unknown) => {}
-		vi.mocked(ytDlp.prepareJsRuntime).mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
-		let run = Promise.resolve()
-		await act(async () => void (run = result.current.downloadAudio()))
-		act(() => report({ event: 'js-runtime-progress', id: 1, payload: 40 }))
-		expect(result.current.jsRuntimeProgress).toBe(40)
-		expect(ytDlp.downloadAudio).not.toHaveBeenCalled()
+	describe('a YouTube link that answers 403', () => {
+		const YOUTUBE = 'https://www.youtube.com/watch?v=abc'
+		const forbid = (times: number) => {
+			for (let index = 0; index < times; index += 1)
+				vi.mocked(ytDlp.downloadAudio).mockRejectedValueOnce(
+					'Failed to download audio: ERROR: unable to download video data: HTTP Error 403: Forbidden',
+				)
+		}
+		const start = () => {
+			vi.mocked(ytDlp.exists).mockResolvedValue(true)
+			const hook = render()
+			act(() => hook.result.current.setAudioUrl(`${YOUTUBE} https://a.example/2`))
+			return hook.result
+		}
+		const reset = () => Object.assign(preference, { shouldCheckYtDlpVersion: false, ytDlpVersion: '2026.12.01' })
+		beforeEach(reset)
+		afterAll(reset)
 
-		vi.mocked(ytDlp.downloadAudio).mockRejectedValueOnce('Failed to download audio: ERROR: Unable to extract title')
-		await act(async () => {
-			fail('Failed to install Deno: blocked')
-			await run
+		it('shows the download of the JavaScript runtime, and uses it in the next try', async () => {
+			forbid(2)
+			const result = start()
+			const report = vi.mocked(listen).mock.calls.find(([name]) => name === 'js-runtime-progress')![1]
+			let finish = (_: boolean) => {}
+			vi.mocked(ytDlp.prepareJsRuntime).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+			let run = Promise.resolve()
+			await act(async () => void (run = result.current.downloadAudio()))
+			act(() => report({ event: 'js-runtime-progress', id: 1, payload: 40 }))
+			expect(result.current.jsRuntimeProgress).toBe(40)
+			await act(async () => {
+				finish(true)
+				await run
+			})
+			expect(result.current.jsRuntimeProgress).toBeNull()
+			expect(
+				vi
+					.mocked(ytDlp.downloadAudio)
+					.mock.calls.slice(0, 3)
+					.map(([, , skip]) => skip),
+			).toEqual([false, false, true])
+			expect(transcribe).toHaveBeenCalledWith(['/staging/audio.m4a', '/staging/audio.m4a'])
 		})
-		expect(result.current.jsRuntimeProgress).toBeNull()
-		expect(ytDlp.downloadAudio).toHaveBeenCalledWith(LINK)
-		expect(setErrorModal).toHaveBeenCalledWith({ open: true, log: expect.stringContaining('Failed to install Deno: blocked') })
-	})
 
-	it('downloads no link after a cancel during the runtime download', async () => {
-		vi.mocked(ytDlp.exists).mockResolvedValue(true)
-		const { result } = render()
-		vi.mocked(ytDlp.prepareJsRuntime).mockImplementationOnce(async () => void (await result.current.cancelYtDlpDownload()))
-		await act(() => result.current.downloadAudio())
-		expect(ytDlp.downloadAudio).not.toHaveBeenCalled()
-		expect(result.current.downloadingAudio).toBe(false)
+		it('updates an old yt-dlp first, and uses it at once', async () => {
+			Object.assign(preference, { shouldCheckYtDlpVersion: true, ytDlpVersion: '2026.07.04' })
+			forbid(2)
+			const result = start()
+			await act(() => result.current.downloadAudio())
+			expect(ytDlp.downloadYtDlp).toHaveBeenCalledExactlyOnceWith('2026.12.01')
+			expect(ytDlp.downloadAudio).toHaveBeenNthCalledWith(3, YOUTUBE, '2026.12.01', false)
+			expect(ytDlp.prepareJsRuntime).not.toHaveBeenCalled()
+		})
+
+		it('keeps the links when the extra download is cancelled', async () => {
+			forbid(2)
+			const result = start()
+			vi.mocked(ytDlp.prepareJsRuntime).mockImplementationOnce(async () => {
+				await result.current.cancelYtDlpDownload()
+				return false
+			})
+			await act(() => result.current.downloadAudio())
+			expect(ytDlp.downloadAudio).toHaveBeenCalledTimes(2)
+			expect(result.current.queuedLinks).toEqual([YOUTUBE, 'https://a.example/2'])
+			expect(result.current.downloadingAudio).toBe(false)
+			expect(setErrorModal).not.toHaveBeenCalled()
+		})
 	})
 
 	it('says why a link was skipped when others landed, also for an unknown failure', async () => {

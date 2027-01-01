@@ -1,6 +1,6 @@
 //! Deno, which yt-dlp runs YouTube's JavaScript challenges with. Without a runtime YouTube links
-//! lose formats or fail. It is downloaded once, next to yt-dlp, the first time a YouTube link is
-//! used, and it is optional: whatever goes wrong here, yt-dlp still runs without it.
+//! lose formats, and some fail. It is downloaded once, next to yt-dlp, and only after a YouTube link
+//! failed without it (`downloadWithFallback` in the webview): a link that works never waits for it.
 //!
 //! yt-dlp needs Deno 2.3.0 or newer, and starts it without file or network access. The challenge
 //! scripts themselves (yt-dlp-ejs) are inside the official yt-dlp executables Vibe downloads, so
@@ -134,41 +134,33 @@ fn retry_policy() -> RetryPolicy {
     }
 }
 
-/// Whether yt-dlp wants a runtime for this link. Only its YouTube extractor uses one, and these are
-/// YouTube's own hosts; a page elsewhere with a YouTube video in it cannot be told from its address.
-fn needs_js_runtime(url: &str) -> bool {
-    let Ok(url) = reqwest::Url::parse(url) else {
-        return false;
-    };
-    let Some(host) = url.host_str() else { return false };
-    let host = host.trim_end_matches('.');
-    [
-        "youtube.com",
-        "youtu.be",
-        "youtube-nocookie.com",
-        "youtubekids.com",
-        "youtube.googleapis.com",
-    ]
-    .iter()
-    .any(|site| {
-        host.strip_suffix(site)
-            .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
-    })
+/// Whether this yt-dlp knows `--js-runtimes`. An older one refuses to start with it, so an unknown
+/// version counts as too old.
+pub(super) fn is_supported_by(ytdlp_version: Option<&str>) -> bool {
+    // Release tags are zero-padded dates, so they sort as text.
+    ytdlp_version.is_some_and(|version| super::ytdlp::validate_version_tag(version).is_ok() && version >= "2025.11.12")
 }
 
-/// The installed runtime, if it is there and is byte for byte the official one. A damaged copy is
-/// never started; the next [`ensure`] replaces it.
+/// The installed runtime, if it is there and is the official one. A damaged copy is never started;
+/// the next [`ensure`] replaces it.
 pub(super) fn installed(folder: &Path) -> Option<PathBuf> {
     Build::current().and_then(|build| installed_build(folder, build))
 }
 
 fn installed_build(folder: &Path, build: &Build) -> Option<PathBuf> {
     let path = build.installed_path(folder);
-    if !path.is_file() {
-        return None;
+    let stamp = file_stamp(&path)?;
+    let verified = folder.join(format!("deno-{VERSION}.verified"));
+    // Hashing reads the whole file, so it is done once, and again only when the file changed. Who
+    // could forge this record could as well replace yt-dlp beside it.
+    if std::fs::read_to_string(&verified).is_ok_and(|known| known == stamp) {
+        return Some(path);
     }
     match sha256_file(&path) {
-        Ok(hash) if hash == build.binary_sha256 => Some(path),
+        Ok(hash) if hash == build.binary_sha256 => {
+            std::fs::write(&verified, stamp).log_error();
+            Some(path)
+        }
         Ok(_) => {
             tracing::warn!("{} is damaged", path.display());
             None
@@ -178,6 +170,13 @@ fn installed_build(folder: &Path, build: &Build) -> Option<PathBuf> {
             None
         }
     }
+}
+
+/// Size and modification time; `None` when there is no such file.
+fn file_stamp(path: &Path) -> Option<String> {
+    let metadata = std::fs::metadata(path).ok().filter(|metadata| metadata.is_file())?;
+    let modified = metadata.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some(format!("{} {}", metadata.len(), modified.as_nanos()))
 }
 
 /// Makes sure the runtime is in `folder`. `None` when cancelled.
@@ -202,6 +201,10 @@ async fn ensure(
     // The zip stays when this fails (a full disk, a locked file), so the next try starts from here.
     unpack(&partial, build, &path)?;
     discard_partial(&partial);
+    // Just checked while it was written.
+    if let Some(stamp) = file_stamp(&path) {
+        std::fs::write(folder.join(format!("deno-{VERSION}.verified")), stamp).log_error();
+    }
     remove_other_versions(folder, &path);
     Ok(Some(path))
 }
@@ -321,7 +324,7 @@ fn is_runtime_file(name: &str) -> bool {
     let Some(rest) = name.strip_prefix("deno-") else {
         return false;
     };
-    let version = ["", ".exe", ".new", ".zip.part", ".exe.backup", ".backup"]
+    let version = ["", ".exe", ".new", ".verified", ".zip.part", ".exe.backup", ".backup"]
         .iter()
         .filter_map(|suffix| rest.strip_suffix(suffix))
         .find(|version| version.split('.').count() == 3);
@@ -335,23 +338,27 @@ fn is_runtime_file(name: &str) -> bool {
 fn remove_other_versions(folder: &Path, current: &Path) {
     for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
         let path = entry.path();
-        if path != current && entry.file_name().to_str().is_some_and(is_runtime_file) {
+        let verified = path
+            .file_name()
+            .is_some_and(|name| name == format!("deno-{VERSION}.verified").as_str());
+        if path != current && !verified && entry.file_name().to_str().is_some_and(is_runtime_file) {
             remove_if_exists(&path).log_error();
         }
     }
 }
 
-/// Called before the links are downloaded: fetches the runtime when one of them needs it and it is
-/// not there yet. An error is not fatal to the links. Progress goes out as `js-runtime-progress`
-/// (percent); `ytdlp-cancel` stops it, and the command then returns normally.
+/// Called when a YouTube link failed in a way a runtime may fix: downloads it unless it is there.
+/// `false` when it cannot be used (no build for this system, a yt-dlp that is too old) or the user
+/// cancelled. Progress goes out as `js-runtime-progress` (percent); `ytdlp-cancel` stops it.
 #[tauri::command]
-pub async fn prepare_js_runtime(app_handle: AppHandle, urls: Vec<String>) -> CommandResult<()> {
-    if !urls.iter().any(|url| needs_js_runtime(url)) {
-        return Ok(());
+pub async fn prepare_js_runtime(app_handle: AppHandle, ytdlp_version: Option<String>) -> CommandResult<bool> {
+    if !is_supported_by(ytdlp_version.as_deref()) {
+        tracing::info!("yt-dlp {ytdlp_version:?} cannot use a JavaScript runtime");
+        return Ok(false);
     }
     let Some(build) = Build::current() else {
         tracing::info!("there is no Deno for this system, so YouTube links go without it");
-        return Ok(());
+        return Ok(false);
     };
     let folder = app_handle.path().app_local_data_dir().context("Can't get data directory")?;
 
@@ -372,10 +379,10 @@ pub async fn prepare_js_runtime(app_handle: AppHandle, urls: Vec<String>) -> Com
         tracing::warn!("no JavaScript runtime for yt-dlp: {error:#}");
     }
     result
-        .map(|_| ())
+        .map(|path| path.is_some())
         .map_err(|error| eyre!("Failed to install Deno {VERSION}: {error:#}").into())
 }
 
 #[cfg(test)]
 #[path = "js_runtime_tests.rs"]
-pub(super) mod tests;
+mod tests;

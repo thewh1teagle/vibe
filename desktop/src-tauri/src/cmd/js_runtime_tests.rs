@@ -107,28 +107,37 @@ fn installed_name() -> String {
     format!("deno-{VERSION}")
 }
 
+fn with_record(name: String) -> [String; 2] {
+    [name.clone(), format!("{name}.verified")]
+}
+
 #[test]
-fn only_youtube_links_need_a_runtime() {
-    for url in [
-        "https://www.youtube.com/watch?v=abc",
-        "https://YouTube.com/shorts/abc",
-        "https://m.youtube.com/watch?v=abc",
-        "https://music.youtube.com/watch?v=abc",
-        "http://youtu.be/abc?t=3",
-        "https://www.youtube-nocookie.com/embed/abc",
-        "https://www.youtube.com./watch?v=abc",
-    ] {
-        assert!(needs_js_runtime(url), "{url}");
+fn only_a_ytdlp_that_knows_the_option_gets_it() {
+    for version in ["2025.11.12", "2025.11.12.123456", "2026.07.04", "2026.12.12"] {
+        assert!(is_supported_by(Some(version)), "{version}");
     }
-    for url in [
-        "https://vimeo.com/1",
-        "https://notyoutube.com/watch?v=abc",
-        "https://youtube.com.example.org/watch?v=abc",
-        "https://example.org/?u=https://youtube.com/watch?v=abc",
-        "not a link",
-    ] {
-        assert!(!needs_js_runtime(url), "{url}");
+    for version in [None, Some("2025.10.22"), Some("2025.11.11"), Some("nightly"), Some("")] {
+        assert!(!is_supported_by(version), "{version:?}");
     }
+}
+
+#[test]
+fn it_is_hashed_again_only_when_the_file_changed() {
+    let build = build_of(b"", BINARY);
+    let folder = Folder::new();
+    let path = build.installed_path(&folder.0);
+    std::fs::write(&path, BINARY).unwrap();
+    assert_eq!(installed_build(&folder.0, &build), Some(path.clone()));
+
+    // Another expected hash goes unnoticed while the record fits the file, so it was not read.
+    let other = build_of(b"", b"another");
+    assert_eq!(installed_build(&folder.0, &other), Some(path.clone()));
+
+    // The same size, written later.
+    std::fs::write(&path, vec![b'x'; BINARY.len()]).unwrap();
+    let later = std::time::SystemTime::now() + Duration::from_secs(5);
+    File::options().write(true).open(&path).unwrap().set_modified(later).unwrap();
+    assert_eq!(installed_build(&folder.0, &build), None);
 }
 
 #[test]
@@ -175,15 +184,8 @@ async fn it_is_installed_once_and_replaces_other_versions() {
 
     let path = run(&folder, &build, &url).await.unwrap().unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), BINARY);
-    assert_eq!(
-        folder.names(),
-        [
-            "deno".to_string(),
-            installed_name(),
-            "deno-notes.bin".into(),
-            "yt-dlp_macos".into()
-        ]
-    );
+    let [name, record] = with_record(installed_name());
+    assert_eq!(folder.names(), ["deno", &name, &record, "deno-notes.bin", "yt-dlp_macos"]);
     #[cfg(unix)]
     assert!(std::process::Command::new(&path).status().unwrap().success());
 
@@ -199,7 +201,7 @@ async fn a_dropped_connection_and_a_damaged_leftover_recover() {
     let folder = Folder::new();
     let (url, _) = serve(zip.clone(), 40);
     assert!(run(&folder, &build, &url).await.unwrap().is_some());
-    assert_eq!(folder.names(), [installed_name()]);
+    assert_eq!(folder.names(), with_record(installed_name()));
 
     // As long as the real one, or shorter, and wrong either way.
     for len in [zip.len(), 20] {
@@ -209,7 +211,7 @@ async fn a_dropped_connection_and_a_damaged_leftover_recover() {
         std::fs::write(folder.0.join(format!("deno-{VERSION}.new")), "half").unwrap();
         let (url, _) = serve(zip.clone(), usize::MAX);
         assert!(run(&folder, &build, &url).await.unwrap().is_some());
-        assert_eq!(folder.names(), [installed_name()]);
+        assert_eq!(folder.names(), with_record(installed_name()));
     }
 }
 
@@ -290,19 +292,32 @@ async fn cancel_and_no_connection_leave_nothing_behind() {
     assert!(folder.names().is_empty());
 }
 
-/// The real download into `folder`, for `cmd::ytdlp`'s live test.
-pub fn install_live(folder: &Path) -> PathBuf {
-    let build = Build::current().expect("a build for this system");
-    let mut last = 0;
-    let mut progress = |downloaded: u64, total: u64| {
-        if downloaded * 10 / total != last {
-            last = downloaded * 10 / total;
-            println!("deno: {downloaded} of {total}");
-        }
+/// Downloads one link with the real programs, for checking by hand that a site works:
+/// `VIBE_LIVE_TOOLS=<folder with yt-dlp> VIBE_LIVE_URL=<link> cargo test -- --ignored live_link`.
+/// `VIBE_LIVE_DENO=1` installs Deno there and makes the try that follows a failure: with it, and
+/// without the visionos client.
+#[test]
+#[ignore = "uses the network"]
+fn live_link() {
+    use crate::cmd::ytdlp::{fetch_audio, get_binary_name, Tools};
+    let folder = PathBuf::from(std::env::var_os("VIBE_LIVE_TOOLS").expect("VIBE_LIVE_TOOLS"));
+    let url = std::env::var("VIBE_LIVE_URL").expect("VIBE_LIVE_URL");
+    let cancel = AtomicBool::new(false);
+    let js_runtime = std::env::var_os("VIBE_LIVE_DENO").map(|_| {
+        let build = Build::current().expect("a build for this system");
+        let urls = [build.url()];
+        let mut progress = |_, _| {};
+        let install = ensure(&folder, build, &urls, &cancel, &mut progress);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(install).unwrap().expect("not cancelled")
+    });
+    let tools = Tools {
+        ytdlp: &folder.join(get_binary_name()),
+        ffmpeg: &crate::ffmpeg::find_ffmpeg_path().expect("ffmpeg"),
+        skip_visionos: js_runtime.is_some(),
+        js_runtime,
     };
-    tokio::runtime::Runtime::new()
-        .unwrap()
-        .block_on(ensure(folder, build, &[build.url()], &AtomicBool::new(false), &mut progress))
-        .unwrap()
-        .expect("not cancelled")
+    let out = folder.join("live.m4a");
+    fetch_audio(&tools, &url, &out, &cancel, |_| {}).unwrap();
+    println!("{:?}: {} bytes", tools.js_runtime, std::fs::metadata(&out).unwrap().len());
 }

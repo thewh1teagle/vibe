@@ -45,11 +45,14 @@ describe('linkFailureMessage', () => {
 		expect(linkFailureMessage('The link has no audio track\n\nLocation:\n    src/cmd/ytdlp.rs:1')).toBe(m.linkErrorNoAudio())
 	})
 
-	it('names a missing JavaScript runtime only when nothing else explains the failure', () => {
+	it('adds the JavaScript runtime to the original error when it could not be had', () => {
+		const url = 'https://www.youtube.com/watch?v=abc'
 		const warning = 'WARNING: [youtube] No supported JavaScript runtime could be found. Only deno is enabled by default'
-		expect(linkFailureMessage(failed(`${warning}\nERROR: [youtube] abc: Requested format is not available`))).toBe(m.linkErrorJsRuntime())
-		expect(linkFailureMessage(failed(`${warning}\nERROR: unable to download video data: HTTP Error 403: Forbidden`))).toBe(m.linkErrorJsRuntime())
-		expect(linkFailureMessage(failed(`${warning}\nERROR: [youtube] abc: Private video. Sign in if`))).toBe(m.linkErrorUnavailable())
+		const forbidden = 'ERROR: unable to download video data: HTTP Error 403: Forbidden'
+		expect(linkFailureMessage(failed(`${warning}\n${forbidden}`), url)).toBe(`${m.linkErrorJsRuntime()}\n${forbidden}`)
+		expect(linkFailureMessage(failed(forbidden), url)).toBeNull()
+		expect(linkFailureMessage(failed(`${warning}\nERROR: [youtube] abc: Private video. Sign in if`), url)).toBe(m.linkErrorUnavailable())
+		expect(linkFailureMessage(failed(`${warning}\nERROR: [youtube] abc: Unable to extract title`), url)).toBeNull()
 	})
 
 	it('ignores warnings, and leaves the rest to the error report', () => {

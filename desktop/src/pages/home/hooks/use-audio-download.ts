@@ -5,6 +5,7 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import { toast as notify } from 'sonner'
 import { m } from '~/paraglide/messages.js'
 import { isNewerVersion } from '~/lib/version'
+import { downloadWithFallback } from '~/lib/youtube-fallback'
 import * as ytDlp from '~/lib/ytdlp'
 import { ErrorModalContext } from '~/providers/error-modal'
 import { usePreferenceProvider } from '~/providers/preference'
@@ -30,13 +31,17 @@ export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>)
 	const [audioUrl, setAudioUrl] = useState('')
 	const [downloadingAudio, setDownloadingAudio] = useState(false)
 	const [ytdlpProgress, setYtDlpProgress] = useState<number | null>(null)
-	/** Percent of the one-time download YouTube links need; `null` when it is not running. */
+	/** Percent of the one-time download for YouTube links that failed without it; `null` when it is not running. */
 	const [jsRuntimeProgress, setJsRuntimeProgress] = useState<number | null>(null)
 	const [batch, setBatch] = useState<DownloadBatch | null>(null)
 	/** Links waiting under the box, added by pasting several at once or with the add button. */
 	const [queuedLinks, setQueuedLinks] = useState<string[]>([])
 	const cancelYtDlpRef = useRef(false)
 	const checkingYtDlpRef = useRef(false)
+	const updatingYtDlpRef = useRef(false)
+	/** The installed version, also right after an install in the middle of a run. */
+	const ytDlpVersionRef = useRef(preference.ytDlpVersion)
+	ytDlpVersionRef.current = preference.ytDlpVersion
 
 	useEffect(() => {
 		const unlisten = listen<number>('ytdlp-progress', ({ payload }) => {
@@ -53,24 +58,33 @@ export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>)
 	async function cancelYtDlpDownload() {
 		cancelYtDlpRef.current = true
 		event.emit('ytdlp-cancel')
+		if (updatingYtDlpRef.current) event.emit('abort_download', ytDlp.getBinaryName())
 	}
 
-	/** Downloads the binary behind the shared progress toast. Returns whether it landed. */
-	async function installYtDlp(version: string) {
+	/** Downloads the binary behind the shared progress toast. */
+	async function replaceYtDlp(version: string) {
 		try {
 			progressToast.setMessage(m.downloadingYtdlp())
 			progressToast.setProgress(0)
 			progressToast.setOpen(true)
 			await ytDlp.downloadYtDlp(version)
 			preference.setYtDlpVersion(version)
+			ytDlpVersionRef.current = version
 			// The installed version is by definition not the one that was turned down.
 			preference.setYtDlpDeclinedVersion(null)
 			preference.setYtDlpLastUpdateCheck(Date.now())
+		} finally {
 			progressToast.setOpen(false)
+		}
+	}
+
+	/** Installs the binary the user asked for. Returns whether it landed. */
+	async function installYtDlp(version: string) {
+		try {
+			await replaceYtDlp(version)
 			return true
 		} catch (error) {
 			console.error(error)
-			progressToast.setOpen(false)
 			setErrorModal?.({ log: String(error), open: true })
 			return false
 		}
@@ -94,7 +108,7 @@ export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>)
 		}
 		preference.setYtDlpLastUpdateCheck(Date.now())
 
-		if (!isNewerVersion(latestVersion, preference.ytDlpVersion)) return
+		if (!isNewerVersion(latestVersion, ytDlpVersionRef.current)) return
 		if (!force && !isNewerVersion(latestVersion, preference.ytDlpDeclinedVersion)) return
 
 		notify.message(m.ytdlpUpdateAvailable(), {
@@ -107,6 +121,23 @@ export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>)
 			onDismiss: () => preference.setYtDlpDeclinedVersion(latestVersion),
 			onAutoClose: () => preference.setYtDlpDeclinedVersion(latestVersion),
 		})
+	}
+
+	/** Updates yt-dlp for a link that failed, without asking: the link waits for it. Returns whether it is newer now. */
+	async function updateYtDlpForLink() {
+		if (!preference.shouldCheckYtDlpVersion) return false
+		updatingYtDlpRef.current = true
+		try {
+			const latestVersion = await ytDlp.getLatestVersion()
+			if (cancelYtDlpRef.current || !isNewerVersion(latestVersion, ytDlpVersionRef.current)) return false
+			await replaceYtDlp(latestVersion)
+			return true
+		} catch (error) {
+			console.error('could not update yt-dlp', error)
+			return false
+		} finally {
+			updatingYtDlpRef.current = false
+		}
 	}
 
 	/** Makes sure yt-dlp is on disk, offering to install it when it is not. `null` when it still is not. */
@@ -189,25 +220,48 @@ export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>)
 		setDownloadingAudio(true)
 		const downloaded: string[] = []
 		const failed: { url: string; error: unknown }[] = []
-		let jsRuntimeError: unknown = null
-		try {
+		// Each is tried once per run, however many links fail.
+		let updateTried = false
+		let jsRuntime: Promise<boolean> | null = null
+		/** The user gave up waiting for one of these, not on the links. */
+		let cancelledWhilePreparing = false
+		const prepared = async (step: Promise<boolean>) => {
+			const ready = await step
+			cancelledWhilePreparing = cancelYtDlpRef.current
+			return ready
+		}
+		async function installJsRuntime() {
 			try {
-				await ytDlp.prepareJsRuntime(urls)
+				return await ytDlp.prepareJsRuntime(ytDlpVersionRef.current)
 			} catch (error) {
-				// The links may still work without it, so this only matters if they do not.
 				console.error('no JavaScript runtime for yt-dlp', error)
-				jsRuntimeError = error
+				return false
 			} finally {
 				setJsRuntimeProgress(null)
 			}
+		}
+		try {
 			for (const [index, url] of urls.entries()) {
 				if (cancelYtDlpRef.current) break
 				setBatch({ index, total: urls.length, url })
-				setYtDlpProgress(0)
 				try {
-					const outPath = await ytDlp.downloadAudio(url)
-					// A cancelled download resolves with a file that was never finished.
-					if (cancelYtDlpRef.current) break
+					const outPath = await downloadWithFallback(url, {
+						download: (skipVisionos) => {
+							setYtDlpProgress(0)
+							return ytDlp.downloadAudio(url, ytDlpVersionRef.current, skipVisionos)
+						},
+						updateYtDlp: async () => {
+							if (updateTried) return false
+							updateTried = true
+							return await prepared(updateYtDlpForLink())
+						},
+						installJsRuntime: () => prepared((jsRuntime ??= installJsRuntime())),
+						cancelled: () => cancelYtDlpRef.current,
+					})
+					if (outPath === null) {
+						if (cancelledWhilePreparing) setQueuedLinks((current) => [...new Set([...urls.slice(index), ...current])])
+						break
+					}
 					downloaded.push(outPath)
 				} catch (error) {
 					console.error(`download failed for ${url}`, error)
@@ -232,7 +286,7 @@ export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>)
 		}
 
 		if (!failed.length) return
-		const reasons = failed.map(({ url, error }) => ({ url, error, reason: ytDlp.linkFailureMessage(error) }))
+		const reasons = failed.map(({ url, error }) => ({ url, error, reason: ytDlp.linkFailureMessage(error, url) }))
 		if (!downloaded.length) {
 			if (reasons.every(({ reason }) => reason !== null)) {
 				// The site or the link is the problem, so there is nothing to report as a bug.
@@ -244,9 +298,7 @@ export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>)
 					duration: 15000,
 				})
 			} else {
-				const log = failed.map(({ url, error }) => `${url}\n${String(error)}`)
-				if (jsRuntimeError) log.push(String(jsRuntimeError))
-				setErrorModal?.({ log: log.join('\n\n'), open: true })
+				setErrorModal?.({ log: failed.map(({ url, error }) => `${url}\n${String(error)}`).join('\n\n'), open: true })
 			}
 			// A site that stopped working is usually an extractor yt-dlp has already fixed, so this
 			// is the moment the update is worth interrupting for — throttle and "later" don't apply.

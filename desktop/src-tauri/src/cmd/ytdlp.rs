@@ -17,7 +17,7 @@ use super::{js_runtime, process_tree};
 use crate::error::CommandResult;
 use std::process::{ChildStderr, ChildStdout, Command, Stdio};
 
-fn get_binary_name() -> &'static str {
+pub(super) fn get_binary_name() -> &'static str {
     if cfg!(windows) {
         if cfg!(target_arch = "aarch64") {
             "yt-dlp_arm64.exe"
@@ -37,7 +37,11 @@ fn get_binary_name() -> &'static str {
 
 #[tauri::command]
 pub async fn get_latest_ytdlp_version() -> CommandResult<String> {
-    let client = reqwest::Client::builder().user_agent("vibe-app").build()?;
+    // A failed link waits for this answer, so a blocked GitHub must not hold it up for long.
+    let client = reqwest::Client::builder()
+        .user_agent("vibe-app")
+        .timeout(Duration::from_secs(10))
+        .build()?;
     let resp = client
         .get("https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest")
         .send()
@@ -99,7 +103,7 @@ fn validate_out_path(out_path: &str, staging: &Path) -> Result<PathBuf> {
 }
 
 /// yt-dlp release tags are dates, `2025.01.15`, sometimes with one more numeric segment.
-fn validate_version_tag(version: &str) -> Result<()> {
+pub(super) fn validate_version_tag(version: &str) -> Result<()> {
     let parts: Vec<&str> = version.split('.').collect();
     let digits =
         |part: &str, min: usize, max: usize| (min..=max).contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_digit());
@@ -182,7 +186,7 @@ pub async fn download_ytdlp(app_handle: AppHandle, version: String) -> CommandRe
 /// every problem there (no audio track, an ffmpeg that does not start) as a missing ffprobe, which
 /// Vibe does not ship. `--fixup never` because the repairs want ffprobe too, and [`convert_audio`]
 /// rewrites the file anyway. Without `js_runtime` yt-dlp looks for a Deno on the PATH by itself.
-fn download_args(ffmpeg: &Path, js_runtime: Option<&Path>, source: &Path, url: &str) -> Vec<String> {
+fn download_args(tools: &Tools, source: &Path, url: &str) -> Vec<String> {
     let mut args: Vec<String> = [
         "--progress-template",
         "{\"progress\": \"%(progress.percent)s\", \"total_bytes\": \"%(progress.total_bytes)s\", \"progress_str\": \"%(progress._percent_str)s\"}\n",
@@ -200,13 +204,18 @@ fn download_args(ffmpeg: &Path, js_runtime: Option<&Path>, source: &Path, url: &
     .map(String::from)
     .to_vec();
     args.extend([
-        ffmpeg.to_string_lossy().into_owned(),
+        tools.ffmpeg.to_string_lossy().into_owned(),
         "-o".to_string(),
         // `-o` is a template, where a literal percent sign is doubled.
         source.to_string_lossy().replace('%', "%%"),
     ]);
-    if let Some(js_runtime) = js_runtime {
+    if let Some(js_runtime) = &tools.js_runtime {
         args.extend(["--js-runtimes".to_string(), format!("deno:{}", js_runtime.display())]);
+        // The streams YouTube gives this client answer 403 now and then. Only with a runtime: it is
+        // the one client yt-dlp has without. https://github.com/yt-dlp/yt-dlp/issues/18323
+        if tools.skip_visionos {
+            args.extend(["--extractor-args", "youtube:player_client=default,-visionos"].map(String::from));
+        }
     }
     args.extend([
         // Everything after `--` is a URL, never an option.
@@ -315,7 +324,13 @@ fn report_progress(stdout: ChildStdout, progress: impl Fn(f32)) {
 }
 
 #[tauri::command]
-pub async fn download_audio(app_handle: AppHandle, url: String, out_path: String) -> CommandResult<()> {
+pub async fn download_audio(
+    app_handle: AppHandle,
+    url: String,
+    out_path: String,
+    ytdlp_version: Option<String>,
+    skip_visionos: bool,
+) -> CommandResult<()> {
     tracing::debug!("download audio {}", url);
     let url = validate_media_url(&url)?;
     let out_path = validate_out_path(&out_path, &get_vibe_temp_folder())?;
@@ -333,8 +348,9 @@ pub async fn download_audio(app_handle: AppHandle, url: String, out_path: String
     let tools = Tools {
         ytdlp: &path,
         ffmpeg: &ffmpeg_path,
-        // For every link: a page of another site may hold a YouTube video.
-        js_runtime: js_runtime::installed(&folder),
+        // Once it is there, for every link: a page of another site may hold a YouTube video.
+        js_runtime: js_runtime::installed(&folder).filter(|_| js_runtime::is_supported_by(ytdlp_version.as_deref())),
+        skip_visionos,
     };
     fetch_audio(&tools, &url, &out_path, &cancel_flag, move |percentage| {
         app_handle
@@ -346,15 +362,36 @@ pub async fn download_audio(app_handle: AppHandle, url: String, out_path: String
 }
 
 /// The programs a link is downloaded with.
-struct Tools<'a> {
-    ytdlp: &'a Path,
-    ffmpeg: &'a Path,
-    js_runtime: Option<PathBuf>,
+pub(super) struct Tools<'a> {
+    pub ytdlp: &'a Path,
+    pub ffmpeg: &'a Path,
+    pub js_runtime: Option<PathBuf>,
+    pub skip_visionos: bool,
 }
 
 /// Downloads the audio of `url` to the .m4a at `out_path`. Returns with no error, and no file, when
 /// `cancel` is set.
-fn fetch_audio(
+pub(super) fn fetch_audio(
+    tools: &Tools,
+    url: &str,
+    out_path: &Path,
+    cancel: &AtomicBool,
+    on_progress: impl Fn(f32) + Clone + Send + 'static,
+) -> Result<()> {
+    match run_ytdlp(tools, url, out_path, cancel, on_progress.clone()) {
+        // The recorded version was wrong, and this yt-dlp is too old for the option.
+        Err(error) if tools.js_runtime.is_some() && error.to_string().contains("no such option: --js-runtimes") => {
+            let tools = Tools {
+                js_runtime: None,
+                ..*tools
+            };
+            run_ytdlp(&tools, url, out_path, cancel, on_progress)
+        }
+        result => result,
+    }
+}
+
+fn run_ytdlp(
     tools: &Tools,
     url: &str,
     out_path: &Path,
@@ -376,7 +413,7 @@ fn fetch_audio(
     }
 
     let mut cmd = Command::new(tools.ytdlp);
-    cmd.args(download_args(tools.ffmpeg, tools.js_runtime.as_deref(), &source, url))
+    cmd.args(download_args(tools, &source, url))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     if tools.js_runtime.is_some() {
@@ -470,7 +507,18 @@ mod tests {
     fn yt_dlp_only_downloads_and_never_needs_ffprobe() {
         let url = "https://example.com/watch?v=1";
         let source = Path::new("/tmp/100% me/a.source");
-        let args = download_args(Path::new("/app/ffmpeg"), None, source, url);
+        let mut tools = Tools {
+            ytdlp: Path::new("/app/yt-dlp"),
+            ffmpeg: Path::new("/app/ffmpeg"),
+            js_runtime: None,
+            skip_visionos: true,
+        };
+        let plain = download_args(&tools, source, url);
+        let args = plain.clone();
+        assert!(
+            !args.contains(&"--extractor-args".to_string()),
+            "no client is left without a runtime"
+        );
         assert!(!args.contains(&"--js-runtimes".to_string()));
         assert!(!args
             .iter()
@@ -481,14 +529,15 @@ mod tests {
         assert_eq!(after("-o"), "/tmp/100%% me/a.source");
         assert_eq!(args[args.len() - 2..], ["--", url]);
 
-        let deno = Path::new("/data/some one/deno-1.2.3");
-        let args = download_args(Path::new("/app/ffmpeg"), Some(deno), source, url);
+        tools.js_runtime = Some(PathBuf::from("/data/some one/deno-1.2.3"));
+        let args = download_args(&tools, source, url);
         let option = args.iter().position(|arg| arg == "--js-runtimes").unwrap();
         assert_eq!(args[option + 1], "deno:/data/some one/deno-1.2.3");
         // It must not come between another option and its value.
         let mut without = args.clone();
-        without.drain(option..option + 2);
-        assert_eq!(without, download_args(Path::new("/app/ffmpeg"), None, source, url));
+        assert_eq!(args[option + 2], "--extractor-args");
+        without.drain(option..option + 4);
+        assert_eq!(without, plain);
         assert_eq!(args[args.len() - 2..], ["--", url]);
     }
 
@@ -565,25 +614,26 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Downloads one link with the real programs, for checking by hand that a site works:
-    /// `VIBE_LIVE_TOOLS=<folder with yt-dlp> VIBE_LIVE_URL=<link> cargo test -- --ignored live_link`.
-    /// Uses the Deno in that folder when `VIBE_LIVE_DENO` is set, after installing it if needed.
+    /// The stand-in knows no `--js-runtimes`, like a yt-dlp from before November 2025.
+    #[cfg(unix)]
     #[test]
-    #[ignore = "uses the network"]
-    fn live_link() {
-        let folder = PathBuf::from(std::env::var_os("VIBE_LIVE_TOOLS").expect("VIBE_LIVE_TOOLS"));
-        let url = validate_media_url(&std::env::var("VIBE_LIVE_URL").expect("VIBE_LIVE_URL")).unwrap();
-        let js_runtime = std::env::var_os("VIBE_LIVE_DENO").map(|_| js_runtime::tests::install_live(&folder));
+    fn an_old_ytdlp_still_gets_the_link_without_the_runtime() {
+        let dir = std::env::temp_dir().join(format!("vibe-ytdlp-old-{}", crate::ffmpeg::random_string(12)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ytdlp = dir.join("yt-dlp");
+        let script = "#!/bin/sh\ncase \"$*\" in *--js-runtimes*) echo 'no such option: --js-runtimes' >&2; exit 2;; esac\n\
+            echo 'ERROR: tried without' >&2; exit 1\n";
+        std::fs::write(&ytdlp, script).unwrap();
         let tools = Tools {
-            ytdlp: &folder.join(get_binary_name()),
-            ffmpeg: &crate::ffmpeg::find_ffmpeg_path().expect("ffmpeg"),
-            js_runtime,
+            ytdlp: &ytdlp,
+            ffmpeg: Path::new("/app/ffmpeg"),
+            js_runtime: Some(dir.join("deno")),
+            skip_visionos: false,
         };
-        println!("runtime: {:?}", tools.js_runtime);
-        let out = folder.join("live.m4a");
-        let started = std::time::Instant::now();
-        fetch_audio(&tools, &url, &out, &AtomicBool::new(false), |_| {}).unwrap();
-        println!("{} bytes in {:?}", std::fs::metadata(&out).unwrap().len(), started.elapsed());
+        let out = dir.join("a.m4a");
+        let error = fetch_audio(&tools, "https://example.com", &out, &AtomicBool::new(false), |_| {}).unwrap_err();
+        assert!(error.to_string().contains("tried without"), "{error}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
