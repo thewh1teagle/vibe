@@ -7,6 +7,7 @@ mod kill;
 mod lifecycle;
 #[cfg(target_os = "linux")]
 mod linux_live;
+mod mic_fallback;
 mod model;
 mod sim;
 mod support;
