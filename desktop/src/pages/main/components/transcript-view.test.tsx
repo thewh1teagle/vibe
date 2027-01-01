@@ -129,3 +129,16 @@ it('does the same during playback, and moves on at once when typing already show
 	key('Enter')
 	expect(count()).toBe('1 / 2')
 })
+
+it('starts at the first match again when the same word is searched twice', () => {
+	render(<Harness job={jobOf(words)} />)
+	type('word')
+	key('Enter')
+	key('Enter')
+	expect(count()).toBe('2 / 2')
+	key('Escape')
+	type('word')
+	key('Enter')
+	expect(count()).toBe('1 / 2')
+	expect(mocks.scrollToIndex).toHaveBeenLastCalledWith(0, center)
+})
