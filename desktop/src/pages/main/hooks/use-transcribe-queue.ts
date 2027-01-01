@@ -31,17 +31,8 @@ import { ErrorModalContext } from '~/providers/error-modal'
 import { useModelGates } from '~/providers/model-gates'
 import { downloadErrorMessage } from '~/lib/model'
 import { usePreferenceProvider } from '~/providers/preference'
-import {
-	classifyRunFailure,
-	engineOptions,
-	errorParts,
-	jobOptions,
-	longerText,
-	missingFiles,
-	modelCapabilities,
-	ranOutOfMemory,
-	reloadOnCpu,
-} from './queue-engine'
+import { classifyRunFailure, errorParts, jobOptions, longerText, missingFiles, ranOutOfMemory, reloadOnCpu } from './queue-engine'
+import { createChecks } from './queue-checks'
 import { batchProgress, createRun, summarizeRun, runFocus, type QueueRun } from './queue-run'
 import type { BatchProgress, BatchSummary, EnqueueItem, Job, JobStage, QueuePause, TranscribeQueue } from './queue-types'
 import { useJobEdits } from './use-job-edits'
@@ -75,6 +66,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 	const [isAborting, setIsAborting] = useState(false)
 	const abortCurrentRef = useRef(false)
 	const abortAllRef = useRef(false)
+	const preflightAbortRef = useRef<AbortController | null>(null)
 	/** The most lines an attempt of the running file wrote before the backend started it over. */
 	const earlierAttemptRef = useRef<Segment[]>([])
 	const projectOperationsRef = useRef(new Map<string, Promise<unknown>>())
@@ -219,10 +211,29 @@ export function useTranscribeQueue(): TranscribeQueue {
 			const first = jobsRef.current.find((job) => job.status === 'queued')
 			if (!first || abortAllRef.current) return
 			const modelOf = (job: Job) => job.options?.modelPath ?? preferenceRef.current.modelPath
-			const current = { ...preferenceRef.current, modelPath: modelOf(first) }
+			const selected = preferenceRef.current
+			const modelPath = modelOf(first)
+			const current = { ...selected, modelPath, modelMetadata: modelPath === selected.modelPath ? selected.modelMetadata : null }
 			if (!current.modelPath) {
 				failPending(m.noModelSelected())
 				toast.error(m.noModelSelected(), { position: 'bottom-center' })
+				return
+			}
+			const abort = (preflightAbortRef.current = new AbortController())
+			const checks = createChecks(current, abort.signal)
+			/** Fail the waiting files this model cannot run as they ask, before they cost a load or an attempt. */
+			const failUnfit = async (which: (job: Job) => boolean) => {
+				for (const { id, options } of jobsRef.current.filter((job) => job.status === 'queued' && modelOf(job) === current.modelPath && which(job))) {
+					const problem = await checks.problem(options ?? jobOptions(current))
+					if (abort.signal.aborted) return
+					const waits = jobsRef.current.some((job) => job.id === id && job.status === 'queued')
+					if (problem && waits) patch(id, { status: 'error', error: problem, outOfMemory: undefined })
+				}
+			}
+			await failUnfit(() => true)
+			if (abort.signal.aborted) return
+			if (!jobsRef.current.some((job) => job.status === 'queued' && modelOf(job) === current.modelPath)) {
+				switchingModel = true
 				return
 			}
 
@@ -231,7 +242,6 @@ export function useTranscribeQueue(): TranscribeQueue {
 			// the working buffers of a long file or diarization arrive.
 			let onCpu = current.noGpu || runsOnCpuHere(current.modelPath)
 			let modelsFolder: string
-			let capabilities: Awaited<ReturnType<typeof modelCapabilities>>
 			try {
 				const loadResult = await invoke<string>('load_model', {
 					modelPath: current.modelPath,
@@ -260,7 +270,6 @@ export function useTranscribeQueue(): TranscribeQueue {
 					}
 				}
 				modelsFolder = await invoke<string>('get_models_folder')
-				capabilities = await modelCapabilities(current.modelPath, preferenceRef.current)
 			} catch (error) {
 				const { code, message } = errorParts(error)
 				const failure = classifyRunFailure(code, message)
@@ -282,6 +291,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 				if (!waiting) break
 				// Again at its turn: a long queue leaves time for a file to go.
 				await skipMissing([waiting.id])
+				await failUnfit((job) => job.id === waiting.id)
 				const next = jobsRef.current.find((job) => job.id === waiting.id && job.status === 'queued')
 				// Text from an earlier run may still be saving, and that can move this file's media.
 				if (!next || projectOperationsRef.current.has(next.id)) continue
@@ -321,7 +331,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 						options: {
 							path: next.path,
 							// Its own options, on the model this run loaded: both settings may have changed since.
-							...engineOptions(next.options ?? jobOptions(current), capabilities, modelsFolder),
+							...(await checks.request(next.options ?? jobOptions(current), modelsFolder)),
 						},
 					})
 					// An abort resolves as a success carrying the partial segments, so only these flags tell them apart.
@@ -526,8 +536,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 
 			const created: Job[] = accepted.map((file) => ({
 				id: nextJobId(),
-				// A re-transcribed project keeps its own title: prefixing it again would grow
-				// "File-multi" into "File-File-multi" on every run.
+				// A re-transcribed project keeps its own title, which may no longer be the file's name.
 				name: file.projectName ?? autoProjectName(file.name, file.source ?? 'file'),
 				path: file.path,
 				source: file.source ?? 'file',
@@ -620,6 +629,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 			abortAllRef.current = true
 			abortCurrentRef.current = true
 			setIsAborting(true)
+			preflightAbortRef.current?.abort()
 			if (activeIdRef.current) emit('abort_transcribe', activeIdRef.current)
 		}
 		commit(jobsRef.current.map((job) => (job.status === 'queued' ? { ...job, status: 'cancelled' } : job)))

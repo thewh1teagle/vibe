@@ -193,7 +193,7 @@ describe('home while the queue works', () => {
 	})
 
 	it('a model picked mid-run changes neither the options nor the record of files on the loaded one', async () => {
-		const capabilities = (on: boolean) => ({ capabilities: { text_prompts: on, translation: on, requires_vad: !on } })
+		const capabilities = (on: boolean) => ({ capabilities: { languages: [], text_prompts: on, translation: on, requires_vad: !on } })
 		engine.metadata = { '/models/model.bin': capabilities(true), '/models/other.gguf': capabilities(false) }
 		Object.assign(preference, {
 			modelOptions: { lang: 'en', init_prompt: 'names', translate: true },
@@ -253,6 +253,26 @@ describe('home while the queue works', () => {
 		await waitFor(() => expect(paths()).toEqual(['/media/a.wav', '/media/c.wav']))
 		expect(queue.current.files.map((job) => job.status)).toEqual(['done', 'error', 'running'])
 		expect(engine.loads).toEqual(['/models/model.bin'])
+	})
+
+	it('checks each file by its own language and model, also one that joins the run later', async () => {
+		const speaks = (...languages: string[]) => ({ capabilities: { languages, language_detection: false, requires_vad: false } })
+		engine.metadata = { '/models/model.bin': speaks('en'), '/models/hebrew.bin': speaks('he-IL') }
+		const queue = await start('a')
+		// The selected model knows Hebrew; the one running does not.
+		choose({ modelOptions: { lang: 'he' } })
+		act(() => queue.current.enqueue([file('b')]))
+		choose({ modelPath: '/models/hebrew.bin', modelMetadata: engine.metadata['/models/hebrew.bin'] })
+		act(() => queue.current.enqueue([file('c')]))
+		choose({ modelOptions: { lang: 'en' } })
+		act(() => queue.current.enqueue([file('d')]))
+		await finish()
+		await waitFor(() => expect(engine.calls).toHaveLength(2))
+		await finish()
+		await idle(queue)
+		expect(queue.current.files.map((job) => job.status)).toEqual(['done', 'error', 'done', 'error'])
+		expect(engine.calls.map((call) => call.lang)).toEqual(['en', 'he-IL'])
+		expect(engine.loads).toEqual(['/models/model.bin', '/models/hebrew.bin'])
 	})
 
 	it('a model that does not load fails only its own files', async () => {

@@ -25,10 +25,9 @@ export function jobOptions({ modelPath, modelOptions, diarizeEnabled, stableTime
 	return { modelPath, modelOptions: { ...modelOptions }, diarizeEnabled, stableTimestampsEnabled }
 }
 
-/** What the model at `modelPath` can do. Asked of the file itself: the preference follows the selected model, and a moment late. */
-export async function modelCapabilities(modelPath: string, preference: Preference): Promise<ModelCapabilities | undefined> {
-	const metadata = await invoke<ModelMetadata | null>('get_model_metadata', { modelPath }).catch(() => null)
-	return (metadata ?? (preference.modelPath === modelPath ? preference.modelMetadata : null))?.capabilities
+/** What the model can do, asked of its file: the preference follows the selected model, and a moment late. */
+export async function readModelMetadata({ modelPath, modelMetadata }: Preference): Promise<ModelMetadata | null> {
+	return (await invoke<ModelMetadata | null>('get_model_metadata', { modelPath }).catch(() => null)) ?? modelMetadata
 }
 
 /** One file's request options, limited to what the model loaded for the run can do. */

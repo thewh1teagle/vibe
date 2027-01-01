@@ -336,10 +336,7 @@ pub(super) struct ModelSettings {
 /// every transcription. Reading all three keys here keeps the handoff path
 /// honouring the user's GPU and unload-timeout choices too.
 pub(super) fn model_settings(app_handle: &tauri::AppHandle) -> Option<ModelSettings> {
-    use tauri_plugin_store::StoreExt;
-
-    let store = app_handle
-        .store(crate::config::STORE_FILENAME)
+    let store = crate::cmd::config::config_store(app_handle)
         .map_err(|error| tracing::warn!("handoff could not open the config store: {:?}", error))
         .ok()?;
 

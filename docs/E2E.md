@@ -32,6 +32,12 @@ Other commands: `use <window>`, `text <css>`, `type <css> <text>`, `wait <css> [
 - The driver is behind the cargo feature `e2e`. A normal or release build does not compile it.
 - Listens on loopback only.
 
+## Runs in the background (macOS)
+
+The test app never takes focus and its windows are invisible, so it does not disturb whoever is using
+the Mac. Clicks, typing and `shot` work as usual. Native dialogs still appear on screen. To see the
+windows: `VIBE_E2E_FOREGROUND=1 chore e2e-app`.
+
 ## Clean install
 
 ```sh

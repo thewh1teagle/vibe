@@ -123,11 +123,12 @@ function fileExists(path: unknown): boolean {
  * Emits `download_progress` tuples in absolute bytes, starting at `fromTick` (a resumed download).
  * Resolves false when aborted mid-flight; `onTick` may throw to cut the connection.
  */
-async function runDownloadTicks(abortEvent: string, fromTick = 0, onTick?: (tick: number) => void): Promise<boolean> {
+async function runDownloadTicks(abortEvent: string, fromTick = 0, onTick?: (tick: number) => void, filename?: string): Promise<boolean> {
 	const total = 100_000_000
 	let aborted = false
-	const unsub = onMockEvent(abortEvent, () => {
-		aborted = true
+	const unsub = onMockEvent(abortEvent, (only) => {
+		// Like the backend: a named file stops only its own download.
+		if (typeof only !== 'string' || only === filename) aborted = true
 	})
 	try {
 		for (let tick = fromTick + 1; tick <= DOWNLOAD_TICKS; tick += 1) {
@@ -288,11 +289,19 @@ export const serverHandlers: CommandHandlerMap = {
 			throw { ...serverError('disk_full', 'Not enough disk space'), needed: 1_624_555_275, available: 212_000_000, folder: MODELS_FOLDER }
 		}
 		const cutAt = injectOnce('mock-model-download', 'interrupted') ? Math.round(DOWNLOAD_TICKS * 0.62) : -1
-		const completed = await runDownloadTicks('abort_download', partialDownloads.get(path) ?? 0, (tick) => {
-			partialDownloads.set(path, tick)
-			if (tick === cutAt)
-				throw serverError('download_interrupted', `connection lost; tried ${1 + (Array.isArray(args.mirrors) ? args.mirrors.length : 0)} address(es)`)
-		})
+		const completed = await runDownloadTicks(
+			'abort_download',
+			partialDownloads.get(path) ?? 0,
+			(tick) => {
+				partialDownloads.set(path, tick)
+				if (tick === cutAt)
+					throw serverError(
+						'download_interrupted',
+						`connection lost; tried ${1 + (Array.isArray(args.mirrors) ? args.mirrors.length : 0)} address(es)`,
+					)
+			},
+			path.split('/').pop(),
+		)
 		if (!completed) {
 			// Cancelling is the user giving up on the file: the partial goes with it.
 			partialDownloads.delete(path)
@@ -329,6 +338,7 @@ export const serverHandlers: CommandHandlerMap = {
 
 	// The store mock already keeps every value; the atomic file write has nothing left to do here.
 	save_app_config: () => undefined,
+	get_config_path: () => 'app_config.json',
 
 	get_api_base_url: () => apiBaseUrl,
 

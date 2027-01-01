@@ -10,6 +10,8 @@ mod crash;
 mod diagnostics;
 mod dictation_indicator;
 mod disk_space;
+#[cfg(all(feature = "e2e", target_os = "macos"))]
+mod e2e_background;
 mod error;
 mod ffmpeg;
 #[cfg(test)]
@@ -39,6 +41,9 @@ mod custom_protocol;
 // Compiled for tests everywhere, so its logic is checked on the machines that build it.
 #[cfg(any(target_os = "linux", test))]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod linux_graphics;
+#[cfg(any(target_os = "linux", test))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod linux_media;
 
 use eyre::{eyre, Result};
@@ -58,7 +63,10 @@ async fn main() -> Result<()> {
 
     // Before any window: WebKit's processes inherit the environment they are spawned with.
     #[cfg(target_os = "linux")]
-    linux_media::enable_asset_playback();
+    {
+        linux_graphics::avoid_nvidia_wayland_crash();
+        linux_media::enable_asset_playback();
+    }
 
     #[allow(unused_mut)]
     let mut builder = tauri::Builder::default()
@@ -89,7 +97,8 @@ async fn main() -> Result<()> {
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(!StateFlags::VISIBLE)
-                .with_denylist(&["meeting-prompt"])
+                // The floating windows have one size and are placed each time they are shown.
+                .with_denylist(&["meeting-prompt", "dictation-indicator", "recording-indicator"])
                 .build(),
         )
         .plugin(tauri_plugin_store::Builder::default().build())
@@ -116,6 +125,10 @@ async fn main() -> Result<()> {
     {
         builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
     }
+    #[cfg(all(feature = "e2e", target_os = "macos"))]
+    {
+        builder = builder.plugin(e2e_background::init());
+    }
 
     let app = builder
         .invoke_handler(tauri::generate_handler![
@@ -136,6 +149,7 @@ async fn main() -> Result<()> {
             tray::set_tray,
             cmd::transcribe::transcribe,
             cmd::files::glob_files,
+            cmd::files::is_folder_available,
             cmd::files::missing_files,
             cmd::files::pick_media_paths,
             cmd::download::download_model,
@@ -212,6 +226,13 @@ async fn main() -> Result<()> {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
+
+    #[cfg(all(feature = "e2e", target_os = "macos"))]
+    let app = {
+        let mut app = app;
+        e2e_background::forbid_activation(&mut app);
+        app
+    };
 
     app.run(|app, event| match event {
         // Clicking the dock icon while the window is hidden in the tray has to bring it back;
