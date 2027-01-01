@@ -136,6 +136,7 @@
 	"hotkeyOutputMode": "Mode de sortie",
 	"hotkeyOutputClipboard": "Copier dans le presse-papiers",
 	"hotkeyOutputType": "Saisir au curseur",
+	"hotkeyOutputBoth": "Saisir et copier",
 	"hotkeyTranscriptionCopied": "Transcription copiée dans le presse-papiers",
 	"iPreferManualSetup": "Je préfère télécharger manuellement",
 	"includeSubFolders": "Inclure les sous-dossiers",

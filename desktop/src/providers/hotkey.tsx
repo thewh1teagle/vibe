@@ -23,7 +23,7 @@ import * as config from '~/lib/config'
 // Lives in lib/config so modules without a React dependency (the agent skill) can read the default.
 export const getDefaultHotkeyShortcut = config.getDefaultHotkeyShortcut
 
-export type HotkeyOutputMode = 'clipboard' | 'type'
+export type HotkeyOutputMode = 'clipboard' | 'type' | 'both'
 export type HotkeyActivationMode = 'push-to-talk' | 'toggle'
 
 interface HotkeyContextType {
@@ -259,13 +259,19 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 
 				resultText = hotkeyNormalizeOutputRef.current ? transcript.normalizeWhitespace(resultText) : resultText.trim()
 				// Output result
-				if (hotkeyOutputModeRef.current === 'type') {
+				const output = hotkeyOutputModeRef.current
+				if (output === 'both') {
+					// Copied first, so text typed into the wrong place can still be pasted; the copy is the
+					// safety net, and losing it must not stop the typing.
+					await clipboard.writeText(resultText).catch((error) => console.error('could not copy the dictated text:', error))
+				}
+				if (output === 'type' || output === 'both') {
 					await invoke('type_text', { text: resultText })
 				} else {
 					await clipboard.writeText(resultText)
 					await notify('Vibe', m.hotkeyTranscriptionCopied())
 				}
-				finishIndicator('completed', { output: hotkeyOutputModeRef.current })
+				finishIndicator('completed', { output })
 			} catch (error) {
 				console.error('Hotkey transcription error:', error)
 				const message = getErrorMessage(error)

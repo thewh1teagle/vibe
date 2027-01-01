@@ -136,6 +136,7 @@
 	"hotkeyOutputMode": "Mode de sortida",
 	"hotkeyOutputClipboard": "Copiar al portapapers",
 	"hotkeyOutputType": "Escriure on sigui el cursor",
+	"hotkeyOutputBoth": "Escriure i copiar",
 	"hotkeyTranscriptionCopied": "Transcripció copiada al portapapers",
 	"iPreferManualSetup": "Prefereixo descarregar-ho manualment",
 	"includeSubFolders": "Incloure subcarpetes",

@@ -136,6 +136,7 @@
 	"hotkeyOutputMode": "Куда выводить",
 	"hotkeyOutputClipboard": "Копировать в буфер обмена",
 	"hotkeyOutputType": "Вводить в курсор",
+	"hotkeyOutputBoth": "Ввести и скопировать",
 	"hotkeyTranscriptionCopied": "Расшифровка скопирована в буфер обмена",
 	"iPreferManualSetup": "Я предпочитаю ручную настройку",
 	"includeSubFolders": "Включите под папки",

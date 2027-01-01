@@ -136,6 +136,7 @@
 	"hotkeyOutputMode": "Режим на извеждане",
 	"hotkeyOutputClipboard": "Копиране в клипборда",
 	"hotkeyOutputType": "Въвеждане при курсора",
+	"hotkeyOutputBoth": "Въвеждане и копиране",
 	"hotkeyTranscriptionCopied": "Транскрипцията е копирана в клипборда",
 	"iPreferManualSetup": "Предпочитам да изтегля ръчно",
 	"includeSubFolders": "Включване на подпапки",

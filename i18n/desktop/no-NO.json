@@ -136,6 +136,7 @@
 	"hotkeyOutputMode": "Utdatamodus",
 	"hotkeyOutputClipboard": "Kopier til utklippstavlen",
 	"hotkeyOutputType": "Skriv ved markøren",
+	"hotkeyOutputBoth": "Skriv og kopier",
 	"hotkeyTranscriptionCopied": "Transkripsjonen er kopiert til utklippstavlen",
 	"iPreferManualSetup": "Jeg foretrekker manuell nedlasting",
 	"includeSubFolders": "Inkluderer undermapper",

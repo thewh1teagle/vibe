@@ -136,6 +136,7 @@
 	"hotkeyOutputMode": "Modalità di output",
 	"hotkeyOutputClipboard": "Copia negli appunti",
 	"hotkeyOutputType": "Scrivi al cursore",
+	"hotkeyOutputBoth": "Scrivi e copia",
 	"hotkeyTranscriptionCopied": "Trascrizione copiata negli appunti",
 	"iPreferManualSetup": "Preferisco scaricarlo manualmente",
 	"includeSubFolders": "Includi le cartelle secondarie",

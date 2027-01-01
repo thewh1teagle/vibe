@@ -136,6 +136,7 @@
 	"hotkeyOutputMode": "输出方式",
 	"hotkeyOutputClipboard": "复制到剪贴板",
 	"hotkeyOutputType": "在光标处输入",
+	"hotkeyOutputBoth": "输入并复制",
 	"hotkeyTranscriptionCopied": "转录内容已复制到剪贴板",
 	"iPreferManualSetup": "我更想手动下载模型",
 	"includeSubFolders": "包括子文件夹",
