@@ -82,13 +82,18 @@ pre mark { color: inherit; border-radius: 4px; padding: 2px 4px; background: col
 .list { display: flex; flex-wrap: wrap; gap: 6px 22px; color: var(--dim); padding: 8px 0; } bdi { direction: ltr; }
 .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 24px; } .ask b { font-size: 17px; font-weight: 600; margin-inline-end: 8px; }
 .ask button { padding: 7px 14px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--line); } .ask button:hover { background: var(--hover); } .ask button.on { background: var(--ink); color: var(--paper); }
-#chat { flex: none; max-height: 30vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 14px 36px 2px; border-top: 1px solid var(--line); } #chat:empty { display: none; }
-#chat p { margin: 0; width: fit-content; max-width: 76%; padding: 9px 15px; border-radius: 16px; background: var(--hover); white-space: pre-wrap; overflow-wrap: anywhere; } #chat .you { background: var(--ink); color: var(--paper); border-end-start-radius: 5px; } #chat .claude { align-self: flex-end; border-end-end-radius: 5px; }
-#chat .busy { display: flex; align-items: center; gap: 10px; color: var(--dim); } #chat .busy i { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--text); border-radius: 50%; animation: spin .8s linear infinite; }
+#chat, .chat { flex: none; max-height: 30vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 14px 36px 2px; border-top: 1px solid var(--line); } #chat:empty { display: none; }
+#chat p, .chat p { margin: 0; width: fit-content; max-width: 76%; padding: 9px 15px; border-radius: 16px; background: var(--hover); white-space: pre-wrap; overflow-wrap: anywhere; } #chat .you, .chat .you { background: var(--ink); color: var(--paper); border-end-start-radius: 5px; } #chat .claude, .chat .claude { align-self: flex-end; border-end-end-radius: 5px; }
+#chat .busy, .chat .busy { display: flex; align-items: center; gap: 10px; color: var(--dim); } #chat .busy i, .chat .busy i { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--text); border-radius: 50%; animation: spin .8s linear infinite; }
 
 footer { padding: 12px 36px 24px; display: flex; gap: 10px; align-items: center; } footer:empty { display: none; }
-footer textarea { flex: 1; min-width: 80px; height: 44px; resize: none; font: inherit; color: inherit; background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 11px 16px; outline: 0; } footer textarea:focus { border-color: var(--dim); } footer textarea::placeholder { color: var(--dim); }
+footer textarea { flex: 1; min-width: 80px; } footer textarea, #talk textarea { height: 44px; flex-shrink: 0; resize: none; font: inherit; color: inherit; background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 11px 16px; outline: 0 !important; } textarea:focus { border-color: var(--dim) !important; } textarea::placeholder { color: var(--dim); }
 footer button { height: 44px; padding: 0 18px; border-radius: 12px; color: var(--dim); } footer button:hover { background: var(--hover); color: var(--text); }
+#bubble { position: fixed; bottom: 24px; inset-inline-end: 24px; z-index: 20; display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 20px; border-radius: 23px; background: var(--ink); color: var(--paper); font-weight: 600; box-shadow: 0 10px 30px -8px #000a; } #bubble:hover { opacity: .9; } #bubble i { width: 9px; height: 9px; border-radius: 9px; background: var(--mark); } #bubble[hidden] { display: none; }
+#talk { position: fixed; bottom: 24px; inset-inline-end: 24px; z-index: 20; display: flex; flex-direction: column; width: min(400px, calc(100vw - 32px)); max-height: min(600px, calc(100vh - 48px)); border-radius: 20px; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 30px 80px -16px #000c; animation: in .18s ease-out; } #talk[hidden] { display: none; }
+#talk h3 { display: flex; align-items: center; margin: 0; padding: 14px 20px; font-size: 15px; font-weight: 600; border-bottom: 1px solid var(--line); } #talk h3 button { margin-inline-start: auto; width: 30px; height: 30px; margin-block: -5px; border-radius: 9px; text-align: center; color: var(--dim); } #talk h3 button:hover { background: var(--hover); }
+#talk .chat { flex: 1; max-height: none; border: 0; padding: 16px 20px; } #talk .chat p { max-width: 90%; } #talk .options { align-self: flex-end; display: flex; flex-wrap: wrap; gap: 6px; max-width: 90%; } #talk .options button { padding: 8px 14px; border-radius: 11px; box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; } #talk .options button:hover { background: var(--hover); } #talk .options button.on { background: var(--ink); color: var(--paper); } #talk .options button:disabled:not(.on) { opacity: .4; }
+#talk textarea { margin: 4px 16px 16px; }
 footer .check { color: var(--text); box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap; }
 footer .merge { background: var(--ink); color: var(--paper); font-weight: 600; padding: 0 30px; } footer .merge:hover { background: var(--ink); color: var(--paper); opacity: .88; } footer .merge:disabled { opacity: .3; cursor: default; }
 .empty { display: grid; place-items: center; height: 60vh; font-size: 18px; color: var(--dim); text-align: center; }
@@ -101,13 +106,14 @@ footer .merge { background: var(--ink); color: var(--paper); font-weight: 600; p
 <div id="top"><nav id="nav"></nav><div id="run"></div></div>
 <main id="all"></main>
 <div id="shade" hidden><button id="prev"></button><section id="modal" role="dialog" aria-modal="true" tabindex="-1"><button id="close">✕</button><div id="scroll"></div><div id="chat" aria-live="polite"></div><footer id="foot"></footer></section><button id="next"></button></div>
+<aside id="talk" hidden></aside><button id="bubble"></button>
 <script>
 const WORDS = {
-	en: { before: 'Before', after: 'After', ready: 'To review', busy: 'In progress', merged: 'Merged', done: 'Done', check: 'Check & merge', checkHint: 'Another agent reviews it, fixes what it finds, and then it is merged', close: 'Close', next: 'Next', prev: 'Previous', empty: 'Nothing here',  answered: 'Claude answered', handling: 'Claude is on it', queued: 'Claude will see this when it is back', first: 'After', kinds: { all: 'All', feat: 'Features', fix: 'Fixes' }, later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to Claude',
+	en: { before: 'Before', after: 'After', ready: 'To review', busy: 'In progress', merged: 'Merged', done: 'Done', approve: 'Approve', approveHint: 'Claude merges it as soon as it can: after the PR below it, a conflict or a fix', queuedUp: 'Approved, merged when it is its turn', write: 'Write to Claude', check: 'Check & merge', checkHint: 'Another agent reviews it, fixes what it finds, and then it is merged', close: 'Close', next: 'Next', prev: 'Previous', empty: 'Nothing here',  answered: 'Claude answered', handling: 'Claude is on it', queued: 'Claude will see this when it is back', first: 'After', kinds: { all: 'All', feat: 'Features', fix: 'Fixes' }, later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to Claude',
 		listening: 'Claude gets your clicks', away: 'Claude is busy, clicks are kept', loading: 'Starting the app…', full: 'Whole window', zoom: 'Zoom in', clear: 'Nothing is waiting for you', preparing: 'Claude is still working on this one',
 		library: 'New dependency', decision: 'Decision', data: 'User data', deploy: 'Goes live on merge', risk: 'Risk', conflict: 'Conflict', instead: 'Instead of', decisions: 'Decisions', questions: 'Questions', checked: 'Tested', of: '/', nocode: 'These lines did not change', old: 'The code changed since it was judged', levels: { ok: 'Nothing surprising', look: 'Worth a look', stop: 'Do not merge' },
 		areas: { ui: 'UI', rust: 'Rust', engine: 'Engine', website: 'Website', ci: 'CI', tests: 'Tests', other: 'Other' }, alarms: { library: 'New library', permission: 'Permission', unsafe: 'unsafe', setting: 'New setting', network: 'Address' }, ci: { ok: 'CI passed', fail: 'CI failed', wait: 'CI running', none: '' }, you: 'You', claude: 'Claude', stale: 'This card changed. Look again.' },
-	he: { before: 'לפני', after: 'אחרי', ready: 'לביקורת', busy: 'בעבודה', merged: 'מוזג', done: 'הסתיים', check: 'בדוק ומזג', checkHint: 'סוכן נוסף עובר, מתקן אם צריך, ואז זה ממוזג', close: 'סגירה', next: 'הבא', prev: 'הקודם', empty: 'אין כאן כלום',  answered: 'Claude ענה', handling: 'Claude מטפל בזה', queued: 'Claude יראה את זה כשיחזור', first: 'אחרי', kinds: { all: 'הכול', feat: 'פיצ׳רים', fix: 'תיקונים' }, later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה ל-Claude',
+	he: { before: 'לפני', after: 'אחרי', ready: 'לביקורת', busy: 'בעבודה', merged: 'מוזג', done: 'הסתיים', approve: 'לאשר', approveHint: 'Claude ימזג לבד ברגע שאפשר: אחרי ה-PR שלפניו, התנגשות או תיקון', queuedUp: 'אושר. ימוזג לבד בתורו', write: 'לכתוב ל-Claude', check: 'בדוק ומזג', checkHint: 'סוכן נוסף עובר, מתקן אם צריך, ואז זה ממוזג', close: 'סגירה', next: 'הבא', prev: 'הקודם', empty: 'אין כאן כלום',  answered: 'Claude ענה', handling: 'Claude מטפל בזה', queued: 'Claude יראה את זה כשיחזור', first: 'אחרי', kinds: { all: 'הכול', feat: 'פיצ׳רים', fix: 'תיקונים' }, later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה ל-Claude',
 		listening: 'Claude מקבל את הלחיצות', away: 'Claude עסוק, הלחיצות נשמרות', loading: 'מפעיל את האפליקציה…', full: 'כל החלון', zoom: 'התקרבות', clear: 'שום דבר לא מחכה לך', preparing: 'Claude עדיין עובד על זה',
 		library: 'ספרייה חדשה', decision: 'החלטה', data: 'נתוני משתמשים', deploy: 'עולה לאוויר במיזוג', risk: 'סיכון', conflict: 'קונפליקט', instead: 'במקום', decisions: 'החלטות', questions: 'שאלות', checked: 'נבדק', of: '/', nocode: 'השורות האלה לא השתנו', old: 'הקוד השתנה מאז הביקורת', levels: { ok: 'אין הפתעות', look: 'שווה מבט', stop: 'לא למזג' },
 		areas: { ui: 'UI', rust: 'Rust', engine: 'מנוע', website: 'אתר', ci: 'CI', tests: 'בדיקות', other: 'אחר' }, alarms: { library: 'ספרייה חדשה', permission: 'הרשאה', unsafe: 'unsafe', setting: 'הגדרה חדשה', network: 'כתובת' }, ci: { ok: 'CI עבר', fail: 'CI נכשל', wait: 'CI רץ', none: '' }, you: 'אתה', claude: 'Claude', stale: 'הכרטיס השתנה. כדאי להסתכל שוב.' },
@@ -367,14 +373,47 @@ function render() {
 	}
 	chat(item)
 	foot(item)
+	talk()
 }
+/** A Hebrew line that starts with a file name is still Hebrew. */
+const way = (text) => /[\u0590-\u07ff]/.test(text) ? 'rtl' : 'ltr'
 /** The talk about this card. It stays with it, and waits while Claude works. */
 function chat(item) {
 	const box = $('chat'), lines = item?.thread ?? [], waiting = lines.at(-1)?.who === 'you' && !['merged', 'closed'].includes(item.status), key = JSON.stringify([item?.id, lines, waiting, listening, state.unsent.includes(item?.id), state.lang])
 	if (box.dataset.key === key) return
 	box.dataset.key = key
-	box.replaceChildren(...lines.map((line) => el('p', { className: line.who, dir: 'auto', textContent: line.text })), ...(waiting ? [el('p', { className: 'claude busy' }, el('i'), !listening && state.unsent.includes(item.id) ? T.queued : T.handling)] : []))
+	box.replaceChildren(...lines.map((line) => el('p', { className: line.who, dir: way(line.text), textContent: line.text })), ...(waiting ? [el('p', { className: 'claude busy' }, el('i'), !listening && state.unsent.includes(item.id) ? T.queued : T.handling)] : []))
 	box.scrollTop = box.scrollHeight
+}
+/** The talk about the whole round. A new line from Claude opens it, over whatever is on screen. */
+let talking = false, heard = null
+function talk() {
+	const box = $('talk'), lines = state.talk ?? [], open = lines.some((line) => line.options && !line.choice)
+	if (heard !== null && lines.length < heard) heard = 0
+	if (heard === null) { talking = open; heard = lines.length }
+	if (lines.slice(heard).some((line) => line.who === 'claude')) talking = true
+	heard = lines.length
+	box.hidden = !talking; $('bubble').hidden = talking
+	$('bubble').replaceChildren(...(open ? [el('i')] : []), 'Claude')
+	const waiting = lines.at(-1)?.who === 'you', key = JSON.stringify([lines, waiting, listening, state.unsent.includes(null), state.lang])
+	if (box.dataset.key === key) return
+	box.dataset.key = key
+	const typed = box.querySelector('textarea'), had = document.activeElement === typed
+	const input = typed ?? el('textarea')
+	input.placeholder = input.ariaLabel = T.write
+	input.onkeydown = async (event) => {
+		if (event.key === 'Escape') { talking = false; return talk() }
+		if (event.key !== 'Enter' || event.shiftKey || event.isComposing || !input.value.trim()) return
+		event.preventDefault()
+		const sent = input.value; input.value = ''
+		if (!(await act({ do: 'chat', text: sent }))) input.value = sent
+	}
+	const list = el('div', { className: 'chat' }, ...lines.flatMap((line, index) => [el('p', { className: line.who, dir: way(line.text), textContent: line.text }),
+		...(line.options ? [el('div', { className: 'options' }, ...line.options.map((option) => el('button', { className: line.choice === option ? 'on' : '', disabled: Boolean(line.choice), textContent: option, onclick: () => act({ do: 'reply', line: index, text: option }) })))] : [])]),
+		...(waiting ? [el('p', { className: 'claude busy' }, el('i'), !listening && state.unsent.includes(null) ? T.queued : T.handling)] : []))
+	box.replaceChildren(el('h3', {}, 'Claude', el('button', { textContent: '✕', title: T.close, onclick: () => { talking = false; talk() } })), list, input)
+	list.scrollTop = list.scrollHeight
+	if (had) input.focus()
 }
 const nextUp = () => { const list = items(); return list[(list.findIndex((item) => item.id === current) + 1) % list.length] }
 function foot(item) {
@@ -388,10 +427,11 @@ function foot(item) {
 	const input = el('textarea', { placeholder: T.comment, ariaLabel: T.comment, value: same && text ? text : '' })
 	const send = async () => { if (input.value.trim()) { const sent = input.value; input.value = ''; if (!(await act({ do: 'comment', id: item.id, text: sent }))) input.value = sent } }
 	input.onkeydown = (event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send() } if (event.key === 'Escape') input.blur() }
-	const can = ['ready', 'later'].includes(item.status) && item.sha && !item.conflict && !blocker(item)
-	const merge = item.status === 'approved' ? el('button', { disabled: !state.unsent.includes(item.id), textContent: state.unsent.includes(item.id) ? `${T.approved} ${T.undo}` : T.approved, onclick: () => act({ do: 'undo', id: item.id }) })
+	const can = ['ready', 'later', 'fixing'].includes(item.status) && item.sha && item.verdict && item.verdict.level !== 'stop'
+	const first = item.status === 'fixing' || item.conflict || blocker(item)
+	const merge = item.status === 'approved' ? el('button', { disabled: !state.unsent.includes(item.id), textContent: `${item.queued ? T.queuedUp : T.approved}${state.unsent.includes(item.id) ? ` · ${T.undo}` : ''}`, onclick: () => act({ do: 'undo', id: item.id }) })
 		: item.status === 'merged' ? el('span', { className: 'good', textContent: `✓ ${T.merged}` })
-		: el('button', { className: 'merge', disabled: !can, title: 'M', onclick: () => approve() }, blocker(item) ? `${T.first} #${blocker(item).pr}` : T.merge)
+		: el('button', { className: 'merge', disabled: !can, title: first ? T.approveHint : 'M', onclick: () => approve() }, !first ? T.merge : blocker(item) ? `${T.approve} · ${T.first} #${blocker(item).pr}` : T.approve)
 	const check = ['ready', 'later'].includes(item.status) && item.sha && el('button', { className: 'check', title: `${T.checkHint} (R)`, onclick: async () => { const next = nextUp(); if (await act({ do: 'check', id: item.id, text: T.check })) { if (next && next.id !== item.id) go(next.id); else close() } } }, T.check)
 	const start = el('button', { className: 'merge', title: 'M', onclick: () => act({ do: 'start', id: item.id }) }, T.start)
 	box.append(isIdea(item) && ['idea', 'later'].includes(item.status) ? start : isIdea(item) ? '' : merge, !isIdea(item) && check || '', input, el('button', { onclick: send }, T.send))
@@ -416,6 +456,7 @@ addEventListener('keydown', (event) => {
 	else if (['ArrowLeft', 'ArrowRight'].includes(key)) step((key === 'ArrowRight') === (document.dir === 'rtl') ? -1 : 1)
 })
 $('shade').onclick = (event) => { if (event.target === $('shade')) close() }
+$('bubble').onclick = () => { talking = true; talk(); $('talk').querySelector('textarea').focus() }
 $('close').onclick = close; $('prev').onclick = () => step(-1); $('next').onclick = () => step(1)
 void poll(); setInterval(poll, 1000)
 </script>

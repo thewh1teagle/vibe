@@ -93,6 +93,10 @@ once. Clicks made meanwhile are kept.
 - `merge`: the user approved that PR at that commit, and nothing else.
   `gh pr merge <pr> --squash --delete-branch --match-head-commit <sha>`. On a conflict, a failed check or a
   newer commit do not merge: fix it, put the card back with `changed`. Approval never covers a release.
+- `merge` with `when_ready`: approved ahead of its turn. Finish what it waits for (the PR below it, a conflict,
+  a fix), then merge it without asking again, unless the behaviour changed beyond the card.
+  An event with `after` is stacked: never merge it before that branch is in.
+- `chat` and `reply`: the talk about the whole round. Answer with `board.py say "…"`.
 - `check`: one more review by a subagent that neither wrote nor judged the PR. It fixes what it finds and
   pushes; then merge what came out and say in the chat what was fixed. If it is not safe, or the behaviour
   changed beyond the card, put it back as `ready` with the reason instead.
@@ -101,6 +105,9 @@ once. Clicks made meanwhile are kept.
   at the `sha` in the event; "fix this and merge" approves the result of that fix.
 - `start`: build that idea, as planned, in its own branch and PR. It approves the work, not the merge.
 - `answer`: the choice for `ask`. Apply it.
+
+The user looks at the board, not at the session. Ask every question that matters there, with the answers as
+buttons: `board.py say "Split transcribe.rs?" "Split" "Leave it"`. It pops up over whatever is open.
 
 Only the user clicks. Never post to the board's API or mark a card approved yourself. To try the board out,
 use `--dir <scratch>` and another `--port`.

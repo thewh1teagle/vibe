@@ -7,6 +7,7 @@
 
   board.py serve [--port 4480]      run the board (background)
   board.py put FILE|-               add or update cards (JSON object or list); see SKILL.md
+  board.py say TEXT [OPTION…]      a question or a note that pops up on the page, whatever is open there
   board.py set ID STATUS [--say T]  idea | working | ready | fixing | merged | closed, with a short reply
   board.py wait                     block until the maintainer clicks; prints one JSON line per click
   board.py show                     one line per card, with scene problems
@@ -127,7 +128,7 @@ FAILED = {}
 
 
 def git(*args):
-    return subprocess.check_output(["git", *args], cwd=REPO, text=True).strip()
+    return subprocess.check_output(["git", *args], cwd=REPO, text=True, errors="replace").strip()
 
 
 def build_key(sha):
@@ -256,7 +257,7 @@ def sync():
             checks = [(c.get("conclusion") or c.get("state") or "").upper() for c in pull["statusCheckRollup"] or []]
             ci = "none" if not checks else "fail" if {"FAILURE", "ERROR", "TIMED_OUT"} & set(checks) else "wait" if {"", "PENDING"} & set(checks) else "ok"
             if card.get("sha") and card["sha"] != pull["headRefOid"]:
-                if card["status"] == "approved":
+                if card["status"] == "approved" and not card.get("queued"):
                     card["status"] = "ready"  # approved another version
             card.update(pr=pull["number"], sha=pull["headRefOid"], target=pull["baseRefName"], ci=ci, conflict=pull["mergeable"] == "CONFLICTING",
                         size=pull["additions"] + pull["deletions"])
@@ -337,8 +338,8 @@ class Handler(BaseHTTPRequestHandler):
                         about[card["id"]] = facts(card)
                     except subprocess.CalledProcessError:
                         pass  # not fetched yet
-            return self.reply(200, {"facts": about, **{k: state[k] for k in ("lang", "title", "v", "cards")}, "hosts": hosts, "listening": listening,
-                                     "unsent": [event["id"] for event in state["events"] if not event.get("sent")]})
+            return self.reply(200, {"facts": about, **{k: state[k] for k in ("lang", "title", "v", "cards")}, "talk": state.get("talk", []), "hosts": hosts, "listening": listening,
+                                     "unsent": [event.get("id") for event in state["events"] if not event.get("sent")]})
         if path == "/api/code":
             query = parse_qs(urlsplit(self.path).query)
             card = find(read(), query["id"][0])
@@ -379,30 +380,50 @@ class Handler(BaseHTTPRequestHandler):
         act = json.loads(self.rfile.read(size))
 
         def change(state):
+            kind, now = act.get("do"), time.time()
+            if kind in ("chat", "reply"):  # the talk about the whole round
+                talk, text = state.setdefault("talk", []), str(act.get("text", "")).strip()[:4000]
+                if not text:
+                    return 400
+                event = {"do": kind, "text": text, "at": now}
+                if kind == "reply":
+                    line = talk[act["line"]] if isinstance(act.get("line"), int) and 0 <= act["line"] < len(talk) else {}
+                    if text not in line.get("options", []) or line.get("choice"):
+                        return 409
+                    line["choice"], event["question"] = text, line["text"]
+                else:
+                    talk.append({"who": "you", "text": text})
+                state["events"].append(event)
+                return 200
             card = find(state, act.get("id"))
             if not card:
                 return 404
-            kind, now = act.get("do"), time.time()
             if kind == "scene":
                 card["problems"] = [str(p)[:120] for p in act.get("problems", [])][:5]
                 return 200
             if kind == "undo":
-                if not any(e["id"] == card["id"] and e["do"] == "merge" and not e.get("sent") for e in state["events"]):
+                if not any(e.get("id") == card["id"] and e["do"] == "merge" and not e.get("sent") for e in state["events"]):
                     return 409  # already on its way
-                state["events"] = [e for e in state["events"] if not (e["id"] == card["id"] and e["do"] == "merge" and not e.get("sent"))]
-                card["status"] = "ready"
+                state["events"] = [e for e in state["events"] if not (e.get("id") == card["id"] and e["do"] == "merge" and not e.get("sent"))]
+                card["status"] = card.pop("was", "ready")
+                card.pop("queued", None)
                 return 200
             if kind == "later":
                 card["status"] = "later" if card["status"] != "later" else "ready" if card.get("sha") else "idea"
                 return 200
             event = {"do": kind, "id": card["id"], "pr": card.get("pr"), "at": now}
+            base = find(state, card.get("on") or card.get("target"))
+            if kind in ("merge", "check", "comment") and base and base["status"] != "merged":
+                event["after"] = base["id"]  # merging this one first would take that one in with it
             if kind == "merge":
                 # What was on screen is what gets merged, and nothing newer.
-                base = find(state, card.get("on") or card.get("target"))
-                if act.get("sha") != card.get("sha") or card["status"] not in ("ready", "later") or (base and base["status"] != "merged"):
+                if not card.get("verdict") or act.get("sha") != card.get("sha") or card["status"] not in ("ready", "later", "fixing"):
                     return 409
                 event["sha"] = card["sha"]
-                card["status"] = "approved"
+                # Something has to happen first: the PR below it, a conflict, a fix. The approval waits for it.
+                if card["status"] == "fixing" or card.get("conflict") or (base and base["status"] != "merged"):
+                    event["when_ready"] = card["queued"] = True
+                card.update(was=card["status"], status="approved")
             elif kind == "check":
                 # Approves what comes out of one more review, so it needs no commit.
                 if card["status"] not in ("ready", "later") or not card.get("sha"):
@@ -470,8 +491,16 @@ def set_status(card_id, status, say):
     def change(state):
         card = find(state, card_id) or sys.exit(f"no card {card_id}")
         card["status"] = status
+        if status != "approved":
+            card.pop("queued", None)
         if say:
             card.setdefault("thread", []).append({"who": "claude", "text": say})
+    update(change)
+
+
+def say(text, options):
+    def change(state):
+        state.setdefault("talk", []).append({"who": "claude", "text": text, **({"options": options} if options else {})})
     update(change)
 
 
@@ -523,6 +552,7 @@ def main():
     commands.add_parser("serve").add_argument("--port", type=int, default=4480)
     commands.add_parser("put").add_argument("file")
     setter = commands.add_parser("set")
+    sayer = commands.add_parser("say"); sayer.add_argument("text"); sayer.add_argument("options", nargs="*")
     setter.add_argument("id"); setter.add_argument("status", choices=STATUSES); setter.add_argument("--say", default="")
     commands.add_parser("wait"); commands.add_parser("show")
     starter = commands.add_parser("new")
@@ -537,6 +567,7 @@ def main():
         print(f"http://127.0.0.1:{args.port}/", flush=True)
         server.serve_forever()
     elif args.command == "put": put(args.file)
+    elif args.command == "say": say(args.text, args.options)
     elif args.command == "set": set_status(args.id, args.status, args.say)
     elif args.command == "wait": wait()
     elif args.command == "show": show()
