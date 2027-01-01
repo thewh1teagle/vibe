@@ -97,6 +97,10 @@ openssl = { version = "0.10.75", features = ["vendored"] }
 # name: PulseAudio and PipeWire need different capture buffers (recorder/linux.rs)
 pulseaudio = "0.3.2"
 
+# Stopping yt-dlp together with the processes it starts (cmd/process_tree.rs)
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.180"
+
 # Windows
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55.0"

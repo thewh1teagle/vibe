@@ -13,13 +13,9 @@ use crate::error::LogError;
 
 use super::download::{download_client, download_to_partial, DownloadIntegrity, DownloadOutcome};
 
+use super::process_tree;
 use crate::error::CommandResult;
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
-use std::process::{ChildStderr, Command, Stdio};
-
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x08000000;
+use std::process::{ChildStderr, ChildStdout, Command, Stdio};
 
 fn get_binary_name() -> &'static str {
     if cfg!(windows) {
@@ -236,24 +232,13 @@ fn convert_audio(ffmpeg: &Path, source: &Path, out: &Path, cancel: &AtomicBool) 
             .arg(source)
             .args(["-map", "0:a:0", "-c:a", codec, "-f", "ipod"])
             .arg(out)
-            .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
-        #[cfg(windows)]
-        cmd.creation_flags(CREATE_NO_WINDOW);
 
-        let mut child = cmd.spawn().context(format!("Failed to start {}", ffmpeg.display()))?;
+        let mut child = process_tree::spawn(&mut cmd).context(format!("Failed to start {}", ffmpeg.display()))?;
         let stderr = drain_stderr(child.stderr.take());
-        let status = loop {
-            if let Some(status) = child.try_wait()? {
-                break status;
-            }
-            if cancel.load(Ordering::Relaxed) {
-                let _ = child.kill();
-                child.wait()?;
-                return Ok(());
-            }
-            std::thread::sleep(Duration::from_millis(50));
+        let Some(status) = process_tree::wait_or_cancel(&mut child, cancel)? else {
+            return Ok(());
         };
         let stderr = stderr.join().unwrap_or_default();
         if status.success() {
@@ -280,8 +265,8 @@ fn remove_staged(path: &Path) -> bool {
 
 /// Remove what yt-dlp fetched or was fetching: `source` itself, and what it keeps beside it until the
 /// download is complete (`.part`, `.ytdl`, `.part-Frag3`). The name is random, so all of it is ours.
-/// yt-dlp unpacks itself and runs as a child of the process that was killed, so on Windows its file
-/// can stay locked until it notices its output is gone: worth a few tries.
+/// On Windows a file can stay locked for a moment after the process that wrote it was killed: worth
+/// a few tries.
 fn remove_source(source: &Path) {
     let (Some(dir), Some(name)) = (source.parent(), source.file_name().and_then(|name| name.to_str())) else {
         return;
@@ -301,6 +286,29 @@ fn remove_source(source: &Path) {
             return;
         }
         std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// Passes yt-dlp's progress lines on to the webview until its output ends.
+fn report_progress(app_handle: &AppHandle, stdout: ChildStdout) {
+    // yt-dlp can print bytes that are not UTF-8 (a title in the platform's code page on
+    // Windows), and `lines()` would stop at the first one.
+    for line in BufReader::new(stdout).split(b'\n').map_while(Result::ok) {
+        let line = String::from_utf8_lossy(&line);
+        let line = line.trim();
+        if !line.starts_with("{\"progress") {
+            continue;
+        }
+        let Ok(value) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let percentage = value["progress_str"].as_str().unwrap_or_default().replace('%', "");
+        if let Ok(percentage) = percentage.trim().parse::<f32>() {
+            app_handle
+                .emit("ytdlp-progress", percentage)
+                .context("failed to emit")
+                .log_error();
+        }
     }
 }
 
@@ -334,53 +342,27 @@ pub async fn download_audio(app_handle: AppHandle, url: String, out_path: String
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
-    #[cfg(windows)]
-    let cmd = cmd.creation_flags(CREATE_NO_WINDOW);
-
     let cancel_flag = std::sync::Arc::new(AtomicBool::new(false));
     let cancel_flag_c = cancel_flag.clone();
     app_handle.once("ytdlp-cancel", move |_| {
         cancel_flag_c.store(true, Ordering::Relaxed);
     });
 
-    let mut child = cmd.spawn()?;
+    let mut child = process_tree::spawn(cmd)?;
     let stderr = drain_stderr(child.stderr.take());
 
-    if let Some(stdout) = child.stdout.take() {
-        let reader = BufReader::new(stdout);
+    let progress = child.stdout.take().map(|stdout| {
+        let app_handle = app_handle.clone();
+        std::thread::spawn(move || report_progress(&app_handle, stdout))
+    });
 
-        // yt-dlp can print bytes that are not UTF-8 (a title in the platform's code page on
-        // Windows), and `lines()` would abort the whole download on the first one.
-        for line in reader.split(b'\n') {
-            if cancel_flag.load(Ordering::Relaxed) {
-                let _ = child.kill();
-                break;
-            }
-
-            let mut line = String::from_utf8_lossy(&line?).into_owned();
-            line = line.replace("\r", "").trim().to_string();
-
-            if line.starts_with("{\"progress") {
-                // try parse progress
-                let result: Result<Value, _> = serde_json::from_str(&line);
-                if let Ok(value) = result {
-                    // remove % and parse to number
-                    let percentage_str = value["progress_str"].as_str().unwrap_or_default().trim().replace("%", "");
-                    if let Ok(percentage_number) = percentage_str.parse::<f32>() {
-                        app_handle
-                            .emit("ytdlp-progress", percentage_number)
-                            .context("failed to emit")
-                            .log_error();
-                    }
-                }
-            }
-        }
-    }
-
-    let ret = child.wait()?;
-    if cancel_flag.load(Ordering::Relaxed) {
+    let Some(ret) = process_tree::wait_or_cancel(&mut child, &cancel_flag)? else {
         remove_source(&source);
         return Ok(());
+    };
+    // Its last lines belong to this link, not to the next one.
+    if let Some(progress) = progress {
+        let _ = progress.join();
     }
     if !ret.success() {
         let stderr = stderr.join().unwrap_or_default();

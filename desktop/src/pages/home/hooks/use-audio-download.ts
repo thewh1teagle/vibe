@@ -241,7 +241,7 @@ export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>)
 			return
 		}
 		notify.warning(m.linksSkipped({ count: String(failed.length), total: String(urls.length) }), {
-			description: reasons.map(({ url, reason }) => (reason ? `${url}\n${reason}` : url)).join('\n'),
+			description: reasons.map(({ url, error, reason }) => `${url}\n${reason ?? ytDlp.linkFailureLine(error)}`).join('\n'),
 			descriptionClassName: 'whitespace-pre-line break-words',
 			position: 'bottom-center',
 			duration: 10000,

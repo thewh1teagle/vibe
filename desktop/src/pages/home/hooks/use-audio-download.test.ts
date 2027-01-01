@@ -82,4 +82,14 @@ describe('useAudioDownload', () => {
 		await act(() => result.current.downloadAudio())
 		expect(setErrorModal).toHaveBeenCalledWith({ open: true, log: expect.stringContaining('Unable to extract title') })
 	})
+
+	it('says why a link was skipped when others landed, also for an unknown failure', async () => {
+		vi.mocked(ytDlp.exists).mockResolvedValue(true)
+		vi.mocked(ytDlp.downloadAudio).mockRejectedValueOnce('Failed to download audio: WARNING: old\nERROR: Unable to extract title\nmore')
+		const { result } = render()
+		act(() => result.current.setAudioUrl(`${LINK} https://a.example/2`))
+		await act(() => result.current.downloadAudio())
+		expect(transcribe).toHaveBeenCalledWith(['/staging/audio.m4a'])
+		expect(toast.warning).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ description: `${LINK}\nERROR: Unable to extract title` }))
+	})
 })

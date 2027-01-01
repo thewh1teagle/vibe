@@ -73,12 +73,21 @@ const linkFailures: [RegExp, () => string][] = [
 	[/sign in to|log ?in required|--cookies|only available for registered users/i, () => m.linkErrorLogin()],
 ]
 
+function failureText(error: unknown) {
+	const text = String(error)
+	return text.slice(Math.max(0, text.indexOf('ERROR:')))
+}
+
+/** The first line of a failure in yt-dlp's own words, for one that is not known. */
+export function linkFailureLine(error: unknown): string {
+	return failureText(error).split('\n', 1)[0].trim()
+}
+
 /**
  * A short explanation of a failed download, or `null` when it is not a known failure. Only what
  * follows `ERROR:` counts: yt-dlp also warns about problems it then gets around.
  */
 export function linkFailureMessage(error: unknown): string | null {
-	const text = String(error)
-	const reason = text.slice(Math.max(0, text.indexOf('ERROR:')))
+	const reason = failureText(error)
 	return linkFailures.find(([pattern]) => pattern.test(reason))?.[1]() ?? null
 }
