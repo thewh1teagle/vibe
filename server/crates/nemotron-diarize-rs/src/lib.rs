@@ -29,6 +29,9 @@ use runtime::Runtime;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    /// The caller's cancel check fired.
+    #[error("diarization cancelled")]
+    Cancelled,
     #[error("path contains an interior NUL")]
     InvalidPath,
     #[error("failed to load GGUF model {0}")]
@@ -125,7 +128,13 @@ impl Diarizer {
 
     /// Diarizes mono samples at the model's sample rate.
     pub fn diarize_samples(&mut self, samples: &[f32]) -> Result<Vec<Segment>> {
-        let probs = self.probabilities(samples)?;
+        self.diarize_samples_cancellable(samples, &|| false)
+    }
+
+    /// [`Self::diarize_samples`], giving up with [`Error::Cancelled`] once `cancel` returns true.
+    /// It is asked before every chunk: a long recording takes minutes.
+    pub fn diarize_samples_cancellable(&mut self, samples: &[f32], cancel: &dyn Fn() -> bool) -> Result<Vec<Segment>> {
+        let probs = self.probabilities_cancellable(samples, cancel)?;
         let segments = segment::extract(
             &probs.data,
             probs.num_speakers,
@@ -140,6 +149,10 @@ impl Diarizer {
 
     /// Runs the model over a whole recording (offline mode) and returns per-frame speaker probabilities.
     pub fn probabilities(&mut self, samples: &[f32]) -> Result<Probabilities> {
+        self.probabilities_cancellable(samples, &|| false)
+    }
+
+    fn probabilities_cancellable(&mut self, samples: &[f32], cancel: &dyn Fn() -> bool) -> Result<Probabilities> {
         let h = self.model.hparams.clone();
         let audio_seconds = samples.len() as f64 / h.sample_rate as f64;
         let _span = tracing::info_span!("diarize", audio_s = format_args!("{audio_seconds:.2}")).entered();
@@ -175,6 +188,9 @@ impl Diarizer {
         let num_chunks = num_embeds.div_ceil(h.chunk_length);
 
         for (index, start) in (0..num_embeds).step_by(h.chunk_length).enumerate() {
+            if cancel() {
+                return Err(Error::Cancelled);
+            }
             let chunk_started = Instant::now();
             let end = (start + h.chunk_length).min(num_embeds);
             let num_chunk_frames = end - start;
