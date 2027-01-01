@@ -34,6 +34,11 @@ export function speakerName(speaker: number, label: string, names?: SpeakerNames
 	return chosen || `${label} ${speaker + 1}`
 }
 
+/** Marks a line nobody was recognized on where it follows a named one, which would otherwise seem to go on. */
+export function unknownSpeaker(label: string): string {
+	return `${label} ?`
+}
+
 export function formatTimestamp(seconds: number, alwaysIncludeHours: boolean, decimalMarker: string, includeMilliseconds: boolean = true): string {
 	if (seconds < 0) {
 		throw new Error('Non-negative timestamp expected')

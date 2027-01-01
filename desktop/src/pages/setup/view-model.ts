@@ -13,7 +13,6 @@ import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
 import { catalogFilename, defaultModelsFor, type CatalogModel } from '~/lib/model-catalog'
 import { STALL_MS } from '~/lib/model-install'
-import { isDownloadInterrupted } from '~/lib/server-errors'
 import { bundledHelperModel, bundledCatalog } from '~/lib/model-catalog-source'
 import type { SetupState } from './state'
 
@@ -26,14 +25,13 @@ interface Attempt {
 	model?: CatalogModel
 }
 
-
 export function viewModel() {
 	const location = useLocation()
 	const state = (location?.state ?? {}) as SetupState
 	const [downloadProgress, setDownloadProgress] = useState(0)
 	const [isOnline, setIsOnline] = useState<boolean | null>(null)
-	/** The download gave up after its own retries: "Connection lost." with Retry, not a bug report. */
-	const [interrupted, setInterrupted] = useState(false)
+	/** Why the download stopped when a retry can finish it (connection lost, disk full): shown with Retry, not as a bug report. */
+	const [stopped, setStopped] = useState<string | null>(null)
 	/** The backend is between retries; the bar stays where it was. */
 	const [stalled, setStalled] = useState(false)
 	const downloadProgressRef = useRef(0)
@@ -132,7 +130,7 @@ export function viewModel() {
 
 	async function downloadModel() {
 		let lastError = null
-		setInterrupted(false)
+		setStopped(null)
 		setStalled(false)
 		downloadingRef.current = true
 		lastProgressAtRef.current = Date.now()
@@ -155,21 +153,22 @@ export function viewModel() {
 					if (state.select === false) {
 						// An unverified file from a link is kept, but never made the active model behind the user's back.
 						toast.success(m.downloadComplete())
-						navigate('/#settings', { replace: true })
+						navigate('/#settings/models', { replace: true })
 						return
 					}
 					if (!(await selectDownloadedModel(path))) {
-						navigate('/#settings', { replace: true })
+						navigate('/#settings/models', { replace: true })
 						return
 					}
 					navigate('/', { replace: true, state: { disableBack: true } })
 					return
 				} catch (err) {
 					console.error(`[model] Failed to download from ${source.url}:`, err)
-					// The connection is gone, so the next model would fail the same way. What was
-					// downloaded is kept; Retry carries on from it.
-					if (isDownloadInterrupted(err)) {
-						setInterrupted(true)
+					// The connection is gone or the disk is full, so the next model would fail the same
+					// way. What was downloaded is kept; Retry carries on from it.
+					const reason = utils.downloadStoppedMessage(err)
+					if (reason) {
+						setStopped(reason)
 						return
 					}
 					lastError = err
@@ -198,10 +197,10 @@ export function viewModel() {
 	}
 
 	async function cancelSetup() {
-		// Cancel and go to settings
+		// Cancel and go to the models, where the download can be picked up again
 		preference.setSkippedSetup(true)
 		emit('abort_download')
-		navigate('/#settings', { replace: true, state: { disableBack: true } })
+		navigate('/#settings/models', { replace: true, state: { disableBack: true } })
 	}
 
 	useEffect(() => {
@@ -214,7 +213,7 @@ export function viewModel() {
 		setErrorModal,
 		downloadProgress,
 		downloadIfOnline,
-		interrupted,
+		stopped,
 		stalled,
 		setDownloadProgress,
 		downloadProgressRef,

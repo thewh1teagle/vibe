@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import { cn } from '~/lib/style'
+import { lineDirection } from '~/lib/text-direction'
 
 /** Where an edit should put the caret when the editor opens. */
 export type CaretIntent = { start: number; end: number } | 'start' | 'end'
@@ -59,9 +60,12 @@ export function selectionRangeIn(element: HTMLElement): { start: number; end: nu
 }
 
 interface SegmentEditorProps {
+	/** The transcript's text direction, as for the line this replaces. */
+	direction: 'ltr' | 'rtl'
 	initialText: string
 	caret: CaretIntent
 	textSizeClassName: string
+	/** The line's new text; empty when it was cleared, which deletes the line. */
 	onCommit: (text: string, then?: 'next' | 'previous') => void
 	onCancel: () => void
 	onMove: (direction: 1 | -1, caret: CaretIntent) => void
@@ -71,11 +75,12 @@ interface SegmentEditorProps {
  * Mounted only while a line is being edited, so every edit starts from the segment's current text —
  * and the caret lands where the click did instead of at the end.
  */
-export function SegmentEditor({ initialText, caret, textSizeClassName, onCommit, onCancel, onMove }: SegmentEditorProps) {
+export function SegmentEditor({ initialText, caret, textSizeClassName, direction, onCommit, onCancel, onMove }: SegmentEditorProps) {
 	const textareaRef = useRef<HTMLTextAreaElement>(null)
 	// Set once the edit ended, so the blur that follows a commit or a cancel does not commit again.
 	const settledRef = useRef(false)
 	const [draft, setDraft] = useState(initialText)
+	const [touched, setTouched] = useState(false)
 
 	useEffect(() => {
 		const textarea = textareaRef.current
@@ -102,8 +107,7 @@ export function SegmentEditor({ initialText, caret, textSizeClassName, onCommit,
 		if (settledRef.current) return
 		settledRef.current = true
 		const next = draft.trim()
-		// An empty segment would be lost text, not an edit: fall back to what was there.
-		if (next && next !== initialText) onCommit(next, then)
+		if (next !== initialText) onCommit(next, then)
 		else if (then) onMove(then === 'next' ? 1 : -1, then === 'next' ? 'start' : 'end')
 		else onCancel()
 	}
@@ -150,16 +154,22 @@ export function SegmentEditor({ initialText, caret, textSizeClassName, onCommit,
 			ref={textareaRef}
 			value={draft}
 			rows={1}
+			dir={lineDirection(draft, direction)}
 			autoComplete="off"
 			autoCorrect="off"
 			autoCapitalize="none"
 			spellCheck={false}
 			aria-label={m.editLine()}
-			onChange={(event) => setDraft(event.target.value)}
+			data-untouched={touched ? undefined : ''}
+			onChange={(event) => {
+				setTouched(true)
+				setDraft(event.target.value)
+			}}
 			onBlur={() => commit()}
 			onKeyDown={onKeyDown}
 			className={cn(
 				'block w-full resize-none overflow-hidden rounded-md border-0 bg-transparent p-0 text-foreground outline-none focus:outline-none focus:ring-0',
+				direction === 'rtl' ? 'text-right' : 'text-left',
 				textSizeClassName,
 			)}
 		/>

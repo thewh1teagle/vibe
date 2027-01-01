@@ -50,6 +50,26 @@ describe('serializeTranscriptExport', () => {
 		expect(serialize('normal', { ...named, showSpeakers: false })).not.toContain('Jim')
 	})
 
+	it('names a speaker in plain text only when the speaker changes', () => {
+		const talk = [0, 0, 1, 1, 0].map((speaker, index): Segment => ({ start: index * 100, stop: index * 100 + 50, speaker, text: `Line ${index}` }))
+		const text = { ...options, showTimestamps: false }
+		expect(serializeTranscriptExport('normal', talk, undefined, text)).toBe(
+			'Speaker 1\nLine 0\n\nLine 1\n\nSpeaker 2\nLine 2\n\nLine 3\n\nSpeaker 1\nLine 4',
+		)
+		expect(serializeTranscriptExport('normal', talk, undefined, options)).toContain('00:01.000 --> 00:01.500\nLine 1')
+		for (const format of ['srt', 'vtt'] as const) expect(serializeTranscriptExport(format, talk, undefined, text).match(/\[Speaker \d\]/g)).toHaveLength(5)
+	})
+
+	it('marks plain-text lines without a speaker that follow a named one', () => {
+		const talk = [undefined, 0, undefined, undefined, 0].map((speaker, index): Segment => ({ start: index, stop: index, speaker, text: `Line ${index}` }))
+		const text = { ...options, showTimestamps: false }
+		expect(serializeTranscriptExport('normal', talk, undefined, text)).toBe(
+			'Line 0\n\nSpeaker 1\nLine 1\n\nSpeaker ?\nLine 2\n\nLine 3\n\nSpeaker 1\nLine 4',
+		)
+		expect(serializeTranscriptExport('normal', talk, undefined, { ...text, showSpeakers: false })).not.toContain('Speaker')
+		expect(serializeTranscriptExport('srt', talk, undefined, text)).not.toContain('Speaker ?')
+	})
+
 	it('makes transcript, summary, and both explicit', () => {
 		expect(serialize('normal', { content: 'summary' })).toBe('A short summary.')
 		const both = serialize('normal', { content: 'both' })
@@ -78,6 +98,31 @@ describe('serializeTranscriptExport', () => {
 		expect(vtt).toMatch(/^WEBVTT\n\n/)
 		expect(vtt).toContain('00:01.250 --> 00:03.500\n[Speaker 1] Hello')
 		expect(vtt).toContain('NOTE Summary\nA short summary.')
+	})
+
+	it('keeps every line of an edited subtitle inside its cue', () => {
+		const edited: Segment[] = [
+			{ start: 125, stop: 350, speaker: 0, text: 'First line\nSecond line\n\nThird line\r\n \t\r\nFinal line\n' },
+			{ start: 360, stop: 725, speaker: 1, text: 'Next cue' },
+		]
+		const summary = 'One --> two.\n\nThree.'
+		expect(serializeTranscriptExport('vtt', edited, summary, { ...options, content: 'both' })).toBe(
+			'WEBVTT\n\n00:01.250 --> 00:03.500\n[Speaker 1] First line\nSecond line\nThird line\nFinal line\n\n' +
+				'00:03.600 --> 00:07.250\n[Speaker 2] Next cue\n\nNOTE Summary\nOne -> two.\nThree.',
+		)
+		expect(serializeTranscriptExport('srt', edited, undefined, options)).toBe(
+			'1\n00:00:01,250 --> 00:00:03,500\n[Speaker 1] First line\nSecond line\nThird line\nFinal line\n\n' +
+				'2\n00:00:03,600 --> 00:00:07,250\n[Speaker 2] Next cue',
+		)
+		// Only subtitles need it: a readable export keeps the paragraphs.
+		expect(serializeTranscriptExport('normal', edited, undefined, options)).toContain('Second line\n\nThird line')
+	})
+
+	it('keeps text that WebVTT would read as markup or timing', () => {
+		const text = 'x < 5, <b> R&D a ---> b'
+		const vtt = serializeTranscriptExport('vtt', [{ start: 0, stop: 100, text }], undefined, options)
+		expect(vtt).toBe('WEBVTT\n\n00:00.000 --> 00:01.000\nx &lt; 5, &lt;b> R&amp;D a --&gt; b')
+		expect(serializeTranscriptExport('srt', [{ start: 0, stop: 100, text: 'x < 5 R&D' }], undefined, options)).toContain('\nx < 5 R&D')
 	})
 
 	it('escapes HTML data and applies direction without mounting DOM', () => {

@@ -8,12 +8,13 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { m } from '~/paraglide/messages.js'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
+import { ShortcutHint } from '~/components/shortcut-hint'
+import { ariaShortcut } from '~/lib/app-shortcut'
 import { cn } from '~/lib/style'
 import {
 	deleteTranscript,
 	listTranscripts,
 	readTranscript,
-	renameTranscript,
 	resolveProjectAudio,
 	TRANSCRIPTS_CHANGED_EVENT,
 	type TranscriptEntry,
@@ -21,7 +22,7 @@ import {
 
 import { openSettingsSection } from '~/lib/app'
 import { TOGGLE_SIDEBAR_EVENT } from '~/components/layout'
-import { getTextDirection } from '~/paraglide/runtime.js'
+import { getLocale, getTextDirection } from '~/paraglide/runtime.js'
 import { UpdaterContext } from '~/providers/updater'
 import { Spinner } from '~/components/ui/spinner'
 import { useSession } from '../session'
@@ -139,7 +140,7 @@ function relativeDate(date: Date) {
 	const days = Math.floor(hours / 24)
 	if (days < 7) return m.daysAgo({ days: String(days) })
 	const sameYear = date.getFullYear() === new Date().getFullYear()
-	return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) })
+	return date.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) })
 }
 
 interface RowMenuState {
@@ -151,14 +152,12 @@ interface RowMenuState {
 function RecentRow({
 	entry,
 	active,
-	disabled,
 	onOpen,
 	onDeleted,
 	onRenamed,
 }: {
 	entry: TranscriptEntry
 	active: boolean
-	disabled: boolean
 	onOpen: () => void
 	onDeleted: () => void
 	onRenamed: () => void
@@ -219,7 +218,8 @@ function RecentRow({
 		const next = draftName.trim()
 		setRenaming(false)
 		if (!next || next === entry.name) return
-		if (await renameTranscript(entry.path, next)) onRenamed()
+		// Through the queue: a project that is open or waiting there then follows the moved files.
+		if (await queue.renameProject(entry.path, next)) onRenamed()
 	}
 
 	if (renaming) {
@@ -244,12 +244,7 @@ function RecentRow({
 	return (
 		<div className={cn('group relative flex items-center rounded-xl transition-colors duration-150', active ? 'bg-muted' : 'hover:bg-muted/60')}>
 			<RetranscribeDialog open={retranscribing} onOpenChange={setRetranscribing} name={entry.name} onConfirm={retranscribe} />
-			<button
-				type="button"
-				onClick={onOpen}
-				disabled={disabled}
-				title={entry.name}
-				className="min-w-0 flex-1 cursor-pointer px-3 py-2 text-start disabled:cursor-default disabled:opacity-50">
+			<button type="button" onClick={onOpen} title={entry.name} className="min-w-0 flex-1 cursor-pointer px-3 py-2 text-start">
 				<p className="truncate text-[13px] font-medium text-foreground">{entry.name}</p>
 				<p className="mt-0.5 truncate text-[11px] text-muted-foreground">{relativeDate(entry.createdAt)}</p>
 			</button>
@@ -270,7 +265,7 @@ function RecentRow({
 					</button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="w-48">
-					<DropdownMenuItem disabled={disabled || !menu.sourceExists} onSelect={() => setRetranscribing(true)}>
+					<DropdownMenuItem disabled={!menu.sourceExists} onSelect={() => setRetranscribing(true)}>
 						{m.reTranscribe()}
 					</DropdownMenuItem>
 					<DropdownMenuItem
@@ -303,7 +298,7 @@ function SessionRow({ job, active, onOpen }: { job: Job; active: boolean; onOpen
 				: job.status === 'error'
 					? m.error()
 					: job.status === 'cancelled'
-						? m.cancel()
+						? m.cancelled()
 						: ''
 
 	return (
@@ -329,14 +324,12 @@ function RecentsList({
 	entries,
 	activePath,
 	activeName,
-	disabled,
 	onOpen,
 	onChanged,
 }: {
 	entries: TranscriptEntry[]
 	activePath: string | null
 	activeName: string | null
-	disabled: boolean
 	onOpen: (entry: TranscriptEntry) => void
 	onChanged: () => void
 }) {
@@ -368,7 +361,6 @@ function RecentsList({
 							<RecentRow
 								entry={active && activeName ? { ...entry, name: activeName } : entry}
 								active={active}
-								disabled={disabled}
 								onOpen={() => onOpen(entry)}
 								onDeleted={onChanged}
 								onRenamed={onChanged}
@@ -384,7 +376,7 @@ function RecentsList({
 export default function RecentsSidebar() {
 	const { queue, startNew, preference } = useSession()
 	const { updateApp, availableUpdate, state: updateState } = useContext(UpdaterContext)
-	const downloadingUpdate = updateState.phase === 'downloading' 
+	const downloadingUpdate = updateState.phase === 'downloading'
 	const { width, dragging, handleProps } = useResizableWidth()
 	const [entries, setEntries] = useState<TranscriptEntry[]>([])
 	const [query, setQuery] = useState('')
@@ -431,13 +423,22 @@ export default function RecentsSidebar() {
 				<span className="select-none text-[17px] font-semibold tracking-[-0.03em] text-foreground">{m.appTitle()}</span>
 			</div>
 			<div className="px-2">
-				<button
-					type="button"
-					onClick={startNew}
-					className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-[13px] font-medium text-foreground transition-colors duration-150 hover:bg-muted/60">
-					<Plus className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
-					{m.newTranscription()}
-				</button>
+				<Tooltip>
+					<TooltipTrigger asChild>
+						<button
+							type="button"
+							onClick={startNew}
+							aria-keyshortcuts={ariaShortcut('new')}
+							className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-[13px] font-medium text-foreground transition-colors duration-150 hover:bg-muted/60">
+							<Plus className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
+							{m.newTranscription()}
+						</button>
+					</TooltipTrigger>
+					<TooltipContent side="bottom">
+						{m.newTranscription()}
+						<ShortcutHint name="new" />
+					</TooltipContent>
+				</Tooltip>
 			</div>
 
 			{entries.length > 8 && (
@@ -478,8 +479,6 @@ export default function RecentsSidebar() {
 					entries={filtered}
 					activePath={activePath}
 					activeName={queue.selectedJob?.name ?? null}
-					// Loading another transcript mid-run would fight the queue for the view.
-					disabled={queue.running}
 					onOpen={(entry) => void open(entry)}
 					onChanged={refresh}
 				/>
@@ -488,13 +487,22 @@ export default function RecentsSidebar() {
 			{/* Footer, ChatGPT-style: Settings row with a small update badge when one is waiting. */}
 			<div className="mt-auto border-t border-border/60 p-2">
 				<div className="flex items-center gap-1">
-					<button
-						type="button"
-						onClick={() => openSettingsSection('')}
-						className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-foreground transition-colors duration-150 hover:bg-muted/60">
-						<Settings className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
-						{m.settings()}
-					</button>
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<button
+								type="button"
+								onClick={() => openSettingsSection('')}
+								aria-keyshortcuts={ariaShortcut('settings')}
+								className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-foreground transition-colors duration-150 hover:bg-muted/60">
+								<Settings className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
+								{m.settings()}
+							</button>
+						</TooltipTrigger>
+						<TooltipContent side="top">
+							{m.settings()}
+							<ShortcutHint name="settings" />
+						</TooltipContent>
+					</Tooltip>
 					<Tooltip>
 						<TooltipTrigger asChild>
 							<button

@@ -80,6 +80,9 @@ export interface SaveTranscriptInput {
 	language?: string
 	modelPath?: string | null
 	createdAt?: Date
+	speakerNames?: SpeakerNames
+	summary?: string
+	thread?: AiThreadEntry[]
 }
 
 export interface SaveTranscriptResult {
@@ -281,6 +284,9 @@ export async function saveTranscript(input: SaveTranscriptInput): Promise<SaveTr
 			language: input.language,
 			modelPath: input.modelPath ?? null,
 			segments: input.segments,
+			speakerNames: input.speakerNames,
+			summary: input.summary,
+			thread: input.thread,
 		}
 
 		let media: { audioFile: string; path: string } | undefined
@@ -404,6 +410,19 @@ export async function updateTranscriptSegments(path: string, segments: Segment[]
 		return true
 	} catch (error) {
 		console.warn('failed to update transcript segments:', path, error)
+		return false
+	}
+}
+
+/** Replace the text after another run, together with its summary: an old one describes the old text. */
+export async function updateTranscriptText(path: string, segments: Segment[], summary: string | undefined): Promise<boolean> {
+	try {
+		const record = await readTranscript(path)
+		if (!record) return false
+		await writeRecordAtomic(path, { ...record, segments, summary })
+		return true
+	} catch (error) {
+		console.warn('failed to update transcript text:', path, error)
 		return false
 	}
 }

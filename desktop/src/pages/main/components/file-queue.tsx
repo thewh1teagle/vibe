@@ -23,6 +23,7 @@ function StatusIcon({ job }: { job: Job }) {
 }
 
 function statusLabel(job: Job) {
+	if (job.saveFailed && job.status !== 'running') return m.transcriptNotSaved()
 	switch (job.status) {
 		case 'running':
 			return isPreparing(job) ? stageLabel(job) : `${Math.round(job.progress)}%`
@@ -44,9 +45,9 @@ function statusLabel(job: Job) {
 		case 'error':
 			return job.error ?? m.error()
 		case 'cancelled':
-			return m.cancel()
+			return m.cancelled()
 		default:
-			return m.loading()
+			return m.queued()
 	}
 }
 
@@ -57,9 +58,9 @@ export default function FileQueue() {
 		<div className="flex h-full min-h-0 flex-col">
 			<div className="flex items-center justify-between px-4 pt-4 pb-3">
 				<p className="text-[11px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
-					{m.files()} · {queue.batch ? m.batchProgress({ done: String(queue.batch.done), total: String(queue.batch.total) }) : queue.jobs.length}
+					{m.files()} · {queue.batch ? m.batchProgress({ done: String(queue.batch.done), total: String(queue.batch.total) }) : queue.files.length}
 				</p>
-				{queue.running && (
+				{(queue.running || queue.pause) && (
 					<button
 						type="button"
 						onClick={queue.cancelAll}
@@ -71,8 +72,9 @@ export default function FileQueue() {
 			</div>
 
 			<div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-				{queue.jobs.map((job) => {
+				{queue.files.map((job) => {
 					const selected = job.id === queue.selectedId
+					const drop = job.status === 'running' ? queue.cancelCurrent : job.status === 'queued' ? () => queue.removeJob(job.id) : null
 					return (
 						<button
 							type="button"
@@ -87,24 +89,34 @@ export default function FileQueue() {
 									<StatusIcon job={job} />
 								</span>
 								<span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">{job.name}</span>
-								{job.status === 'running' && (
+								{drop && (
 									<span
 										role="button"
 										tabIndex={0}
+										aria-label={job.status === 'running' ? m.cancel() : m.removeLink()}
+										title={job.status === 'running' ? m.cancel() : m.removeLink()}
 										onClick={(event) => {
 											event.stopPropagation()
-											queue.cancelCurrent()
+											drop()
 										}}
 										onKeyDown={(event) => {
-											if (event.key === 'Enter') queue.cancelCurrent()
+											if (event.key !== 'Enter' && event.key !== ' ') return
+											// The row around it is a button too, and would open the file it just removed.
+											event.preventDefault()
+											event.stopPropagation()
+											drop()
 										}}
-										className="cursor-pointer text-muted-foreground opacity-0 transition-opacity duration-150 group-hover:opacity-100 hover:text-destructive">
+										className="cursor-pointer text-muted-foreground opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-visible:opacity-100 hover:text-destructive">
 										<X className="h-3.5 w-3.5" />
 									</span>
 								)}
 							</div>
 
-							<p className={cn('mt-1 ps-6 truncate text-[11px]', job.status === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
+							<p
+								className={cn(
+									'mt-1 ps-6 truncate text-[11px]',
+									job.status === 'error' || job.saveFailed ? 'text-destructive' : 'text-muted-foreground',
+								)}>
 								{statusLabel(job)}
 							</p>
 

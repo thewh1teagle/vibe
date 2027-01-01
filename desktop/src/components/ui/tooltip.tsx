@@ -9,7 +9,20 @@ const TooltipProvider = TooltipPrimitive.Provider
 
 const Tooltip = TooltipPrimitive.Root
 
-const TooltipTrigger = TooltipPrimitive.Trigger
+const TooltipTrigger = React.forwardRef<React.ElementRef<typeof TooltipPrimitive.Trigger>, React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Trigger>>(
+	({ onFocus, ...props }, ref) => (
+		<TooltipPrimitive.Trigger
+			ref={ref}
+			onFocus={(event) => {
+				onFocus?.(event)
+				// A dialog closed with the mouse hands focus back here; only keyboard focus asks for the hint.
+				if (!event.currentTarget.matches(':focus-visible')) event.preventDefault()
+			}}
+			{...props}
+		/>
+	),
+)
+TooltipTrigger.displayName = TooltipPrimitive.Trigger.displayName
 
 const TooltipContent = React.forwardRef<React.ElementRef<typeof TooltipPrimitive.Content>, React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Content>>(
 	({ className, sideOffset = 4, ...props }, ref) => (

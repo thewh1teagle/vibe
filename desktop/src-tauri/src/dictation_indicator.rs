@@ -1,13 +1,11 @@
-use crate::config::STORE_FILENAME;
+use crate::cmd::config::config_store;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
-use tauri::webview::PageLoadEvent;
 use tauri::{Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
-use tauri_plugin_store::StoreExt;
 
 const WINDOW_LABEL: &str = "dictation-indicator";
 const ENABLED_KEY: &str = "dictation_indicator_enabled";
-const WIDTH: f64 = 280.0;
+const WIDTH: f64 = 320.0;
 const HEIGHT: f64 = 64.0;
 const BOTTOM_MARGIN: f64 = 48.0;
 
@@ -18,6 +16,8 @@ pub struct DictationIndicatorPayload {
     pub status: String,
     pub output: Option<String>,
     pub message: Option<String>,
+    /// The microphone that records instead of the one that was asked for.
+    pub replacement_microphone: Option<String>,
 }
 
 #[derive(Default)]
@@ -26,7 +26,7 @@ pub struct DictationIndicatorRuntime {
 }
 
 pub fn is_enabled(app: &tauri::AppHandle) -> bool {
-    app.store(STORE_FILENAME)
+    config_store(app)
         .ok()
         .and_then(|store| store.get(ENABLED_KEY))
         .and_then(|value| value.as_bool())
@@ -49,29 +49,14 @@ fn create_window(app: &tauri::AppHandle) -> Result<WebviewWindow, String> {
     .skip_taskbar(true)
     .transparent(true)
     .shadow(false)
-    .visible(true)
+    .visible(false)
     .on_navigation(crate::setup::navigation_guard(app))
-    .on_page_load(|window, payload| {
-        if payload.event() == PageLoadEvent::Finished {
-            tracing::info!("Dictation indicator page loaded: {}", payload.url());
-            let has_active_state = window
-                .app_handle()
-                .state::<DictationIndicatorRuntime>()
-                .current
-                .lock()
-                .is_ok_and(|state| state.is_some());
-            if !has_active_state {
-                let _ = window.hide();
-            }
-        }
-    })
     .build()
     .map_err(|error| error.to_string())?;
 
     window
         .set_size(LogicalSize::new(WIDTH, HEIGHT))
         .map_err(|error| error.to_string())?;
-    window.set_ignore_cursor_events(true).map_err(|error| error.to_string())?;
 
     #[cfg(target_os = "macos")]
     unsafe {
@@ -134,7 +119,7 @@ pub fn get_dictation_indicator_enabled(app: tauri::AppHandle) -> bool {
 
 #[tauri::command]
 pub fn set_dictation_indicator_enabled(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
-    let store = app.store(STORE_FILENAME).map_err(|error| error.to_string())?;
+    let store = config_store(&app).map_err(|error| error.to_string())?;
     store.set(ENABLED_KEY, serde_json::Value::Bool(enabled));
     crate::cmd::config::save_store(&app).map_err(|error| error.to_string())?;
     if !enabled {
@@ -177,6 +162,9 @@ pub fn show_dictation_indicator(app: tauri::AppHandle, state: DictationIndicator
         tracing::error!("Could not position dictation indicator: {error}");
     }
     window.show().map_err(|error| error.to_string())?;
+    // Only once it is shown: on Linux a window that never was has no native window yet, and tao
+    // panics on it.
+    window.set_ignore_cursor_events(true).map_err(|error| error.to_string())?;
     #[cfg(target_os = "macos")]
     unsafe {
         use objc2_app_kit::{NSStatusWindowLevel, NSWindow};

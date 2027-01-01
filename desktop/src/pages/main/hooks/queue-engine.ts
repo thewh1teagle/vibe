@@ -1,21 +1,43 @@
 import { invoke } from '@tauri-apps/api/core'
 import { m } from '~/paraglide/messages.js'
 import * as config from '~/lib/config'
-import { fatalRunError, isUserError, serverErrorCodes } from '~/lib/server-errors'
+import { withoutUnsupportedOptions, type ModelCapabilities, type ModelMetadata } from '~/lib/model'
+import { fatalRunError, isGpuOutOfMemory, isUserError, serverErrorCodes } from '~/lib/server-errors'
+import type { Segment } from '~/lib/transcript'
 import type { Preference } from '~/providers/preference'
-import type { QueuePause } from './queue-types'
+import type { Job, JobOptions, QueuePause } from './queue-types'
 
 /** What a queue run asks of the engine, and how it reads the engine's failures. */
 
-/** Options shared by every file of a run (diarize / vad model paths). */
-export async function buildSharedOptions(preference: Preference) {
-	const requiresVad = preference.modelMetadata?.capabilities.requires_vad ?? false
-	const needsFolder = preference.diarizeEnabled || preference.stableTimestampsEnabled || requiresVad
-	const modelsFolder = needsFolder ? await invoke<string>('get_models_folder') : null
+/** Which of `paths` are gone from disk. A failed check blocks nothing: each file still fails on its own. */
+export async function missingFiles(paths: string[]): Promise<string[]> {
+	if (paths.length === 0) return []
+	try {
+		return (await invoke<string[] | null>('missing_files', { paths })) ?? []
+	} catch (error) {
+		console.error('could not check the queued files:', error)
+		return []
+	}
+}
+
+/** The settings a file joining the queue now will run with. */
+export function jobOptions({ modelPath, modelOptions, diarizeEnabled, stableTimestampsEnabled }: Preference): JobOptions {
+	return { modelPath, modelOptions: { ...modelOptions }, diarizeEnabled, stableTimestampsEnabled }
+}
+
+/** What the model can do, asked of its file: the preference follows the selected model, and a moment late. */
+export async function readModelMetadata({ modelPath, modelMetadata }: Preference): Promise<ModelMetadata | null> {
+	return (await invoke<ModelMetadata | null>('get_model_metadata', { modelPath }).catch(() => null)) ?? modelMetadata
+}
+
+/** One file's request options, limited to what the model loaded for the run can do. */
+export function engineOptions(options: JobOptions, capabilities: ModelCapabilities | undefined, modelsFolder: string) {
+	const requiresVad = capabilities?.requires_vad ?? false
 	return {
-		...(preference.diarizeEnabled ? { diarize_model: `${modelsFolder}/${config.diarizeModelFilename}` } : {}),
-		...(preference.stableTimestampsEnabled || requiresVad ? { vad_model: `${modelsFolder}/${config.vadModelFilename}` } : {}),
-		...(preference.stableTimestampsEnabled ? { stable_timestamps: true } : {}),
+		...withoutUnsupportedOptions(options.modelOptions, capabilities),
+		...(options.diarizeEnabled ? { diarize_model: `${modelsFolder}/${config.diarizeModelFilename}` } : {}),
+		...(options.stableTimestampsEnabled || requiresVad ? { vad_model: `${modelsFolder}/${config.vadModelFilename}` } : {}),
+		...(options.stableTimestampsEnabled ? { stable_timestamps: true } : {}),
 	}
 }
 
@@ -38,6 +60,21 @@ export async function reloadOnCpu(preference: Preference): Promise<boolean> {
 export function errorParts(error: unknown) {
 	const object = typeof error === 'object' && error !== null ? (error as { code?: string; message?: string }) : null
 	return { code: object?.code, message: object?.message || String(error) }
+}
+
+/** The model did not fit, on either device: picking a smaller one is the way on. */
+export function ranOutOfMemory(code: string | undefined, message: string) {
+	return code === serverErrorCodes.OUT_OF_MEMORY || isGpuOutOfMemory(code, message)
+}
+
+/** A run that stopped early replaces the text only when it wrote more: the old one may hold edits. */
+export function longerText(written: Segment[], before: Segment[]) {
+	return before.length >= written.length ? before : written
+}
+
+/** Closing now would lose this job's text: saving is off, or it failed. */
+export function hasUnsavedText(job: Job) {
+	return Boolean(job.saveFailed) || (!job.hydrated && !job.savedPath && (job.status === 'done' || job.segments.length > 0))
 }
 
 /** What the queue does about a failed transcription or model load. */

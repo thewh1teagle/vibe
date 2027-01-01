@@ -12,7 +12,6 @@ export const changelogURL = (version?: string) => `https://thewh1teagle.github.i
 export const discordURL = 'https://discord.gg/EcxWSstQN8'
 export const supportVibeURL = 'https://thewh1teagle.github.io/vibe/?action=support-vibe'
 export const privacyPolicyURL = 'https://thewh1teagle.github.io/vibe/?action=open-privacy-policy'
-export const storeFilename = 'app_config.json'
 
 /** What the catalog knows about a finished download, beyond the bytes themselves. */
 export interface ModelIntegrity {

@@ -255,13 +255,5 @@ export function AiSection({ vm, onOpenPrompt }: { vm: SettingsViewModel; onOpenP
 
 /** A row for another section that points into the AI page: state on the right, arrow to go. */
 export function AiTaskLink({ label, enabled, onClick }: { label: string; enabled: boolean; onClick: () => void }) {
-	return (
-		<ActionRow
-			label={label}
-			description={enabled ? m.on() : m.off()}
-			icon={<ChevronRight className="h-4 w-4 rtl:rotate-180" />}
-			onClick={onClick}
-			activateOnClick
-		/>
-	)
+	return <ActionRow label={label} description={enabled ? m.on() : m.off()} icon={<ChevronRight className="h-4 w-4 rtl:rotate-180" />} onClick={onClick} />
 }
