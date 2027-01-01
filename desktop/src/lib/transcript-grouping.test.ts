@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Segment, Word } from './transcript'
-import { deleteSentence, groupSegments, linesForExport, replaceSentence, segmentsOf, toParagraphs, toSentences, type LinesMode, type Sentence } from './transcript-grouping'
+import { deleteSentence, groupSegments, idAfterDelete, linesForExport, replaceSentence, segmentsOf, toParagraphs, toSentences, type LinesMode, type Sentence } from './transcript-grouping'
 
 /** A segment as an engine with word timings delivers it: every word keeps its leading space, time shared by length. */
 function timed(text: string, start: number, stop: number, speaker?: number): Segment {
@@ -332,6 +332,28 @@ describe('deleteSentence', () => {
 			const next = deleteSentence([segment], toSentences([segment])[0])
 			expect(next.map(({ text }) => text)).toEqual(['Two.'])
 			expect(next[0]).not.toHaveProperty('words')
+		}
+	})
+})
+
+describe('idAfterDelete', () => {
+	it('finds the next sentence when its neighbours merge', () => {
+		const segments = [plain('Hello. I was just', 0, 100, 0), plain('Right.', 100, 120, 1), plain('about to leave. Then it rained.', 120, 300, 0)]
+		const sentences = toSentences(segments)
+		const [, , interjection, rest, last] = sentences
+		const next = deleteSentence(segments, interjection)
+		const after = toSentences(next)
+		expect(after.map((sentence) => sentence.text)).toEqual(['Hello.', 'I was just about to leave.', 'Then it rained.'])
+		expect(idAfterDelete(sentences, interjection, rest, next, 'sentences')).toBe(1)
+		expect(idAfterDelete(sentences, interjection, last, next, 'paragraphs')).toBe(2)
+	})
+
+	it('moves up by one when nothing merges, blank lines included', () => {
+		const segments = [plain('One.', 0, 100), plain('Two.', 100, 200), plain(' ', 200, 210), plain('Three.', 210, 300)]
+		for (const mode of ['original', 'sentences'] as LinesMode[]) {
+			const sentences = groupSegments(segments, mode).flatMap((row) => row.sentences)
+			const next = deleteSentence(segments, sentences[0])
+			for (const target of sentences.slice(1)) expect(idAfterDelete(sentences, sentences[0], target, next, mode)).toBe(target.id - 1)
 		}
 	})
 })

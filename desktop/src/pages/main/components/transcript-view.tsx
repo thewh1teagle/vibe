@@ -5,8 +5,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { m } from '~/paraglide/messages.js'
 import { getLocale, getTextDirection } from '~/paraglide/runtime.js'
 import { Button } from '~/components/ui/button'
-import { deleteSentence, groupSegments, replaceSentence, segmentsOf, type Paragraph, type Sentence } from '~/lib/transcript-grouping'
+import { deleteSentence, groupSegments, idAfterDelete, replaceSentence, segmentsOf, type Paragraph, type Sentence } from '~/lib/transcript-grouping'
 import { cn } from '~/lib/style'
+import type { Segment } from '~/lib/transcript'
 import { usePreferenceProvider } from '~/providers/preference'
 import { useEditHistory } from '../hooks/use-edit-history'
 import { useSession } from '../session'
@@ -282,23 +283,24 @@ export default function TranscriptView({
 
 	/** Move the editor to the neighbouring visible sentence, so a transcript can be fixed without the mouse. */
 	const moveEdit = useCallback(
-		(id: number, direction: 1 | -1, caret: CaretIntent, deleted = false) => {
+		(id: number, direction: 1 | -1, caret: CaretIntent, afterDelete?: Segment[]) => {
 			const at = visibleSentences.findIndex((sentence) => sentence.id === id)
 			const next = visibleSentences[at + direction]
-			// The lines after a deleted one move up by one.
-			const nextId = next && (deleted && direction === 1 ? next.id - 1 : next.id)
+			const moved = afterDelete && next && direction === 1
+			const nextId = moved ? idAfterDelete(sentences, visibleSentences[at], next, afterDelete, options.lines) : next?.id
 			setEditing(nextId == null ? null : { id: nextId, caret, session: ++editSession.current })
-			const position = next ? rowOf.get(next.id) : undefined
+			const position = nextId == null ? undefined : rowOf.get(nextId)
 			if (position != null) rowVirtualizer.scrollToIndex(position, { align: 'auto' })
 		},
-		[rowOf, rowVirtualizer, visibleSentences],
+		[options.lines, rowOf, rowVirtualizer, sentences, visibleSentences],
 	)
 
 	const commitEdit = useCallback(
 		(sentence: Sentence, text: string, then?: 'next' | 'previous') => {
 			const deleted = !text
-			history.setSegments(deleted ? deleteSentence(job.segments, sentence) : replaceSentence(job.segments, sentence, text), { deleted })
-			if (then) moveEdit(sentence.id, then === 'next' ? 1 : -1, then === 'next' ? 'start' : 'end', deleted)
+			const next = deleted ? deleteSentence(job.segments, sentence) : replaceSentence(job.segments, sentence, text)
+			history.setSegments(next, { deleted })
+			if (then) moveEdit(sentence.id, then === 'next' ? 1 : -1, then === 'next' ? 'start' : 'end', deleted ? next : undefined)
 			else setEditing(null)
 		},
 		[history, job.segments, moveEdit],

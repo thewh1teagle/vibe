@@ -409,6 +409,20 @@ export function deleteSentence(segments: Segment[], sentence: Sentence): Segment
 	})
 }
 
+/**
+ * The id a later sentence goes by once `deleted` is gone. Its neighbours can merge ("I was" / "Right." /
+ * "about to leave."), so it is found by how much text comes before it, which no layout changes.
+ */
+export function idAfterDelete(before: Sentence[], deleted: Sentence, target: Sentence, next: Segment[], mode: LinesMode): number {
+	// A stored line never merges with another, and a blank one has no text to be found by.
+	if (mode === 'original') return target.id - 1
+	const length = (sentence: Sentence) => sentence.text.replace(/\s+/g, '').length
+	let ahead = 0
+	for (const sentence of before) if (sentence.id < target.id && sentence.id !== deleted.id) ahead += length(sentence)
+	const found = toSentences(next).find((sentence) => (ahead -= length(sentence)) < 0)
+	return found?.id ?? -1
+}
+
 /** The segments a row touches (for assigning a speaker). */
 export function segmentsOf(paragraph: Paragraph): number[] {
 	const indexes = new Set<number>()
