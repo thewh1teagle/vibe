@@ -10,6 +10,12 @@ export function openSettingsSection(scrollTo: string) {
 	window.dispatchEvent(new CustomEvent('vibe:open-settings', { detail: { scrollTo } }))
 }
 
+/** `#settings` opens Settings on its first page, `#settings/models` on that section. */
+export function settingsFromHash(hash: string): { section?: string } | null {
+	const match = hash.match(/^#settings(?:\/([\w-]+))?$/)
+	return match ? { section: match[1] } : null
+}
+
 export async function resetApp() {
 	const modelPath = localStorage.getItem('model_path')
 	try {

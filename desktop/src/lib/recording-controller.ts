@@ -113,6 +113,8 @@ export interface RecordingDeps {
 		error: (title: string, options?: ToastOptions) => void
 	}
 	deviceFallback: (name: string, fallback: string | null) => void
+	/** Warns about every device the recorder itself replaced while starting. */
+	startFallbacks: (outcome: StartRecordOutcome | null | undefined) => void
 	/** A failure worth a bug report (the error modal). */
 	reportError: (message: string) => void
 	saveProject: (finish: RecordFinishEvent) => Promise<SavedRecordingFiles | null>
@@ -282,10 +284,11 @@ export function createRecordingController(deps: RecordingDeps) {
 				set({ phase: 'recording', sources: snapshot.sources.length > 0 ? snapshot.sources : planned })
 			}
 			for (const device of sources.missing) deps.deviceFallback(device.name, device.fallback)
-			// Unplugged between reading the list and starting: the recorder used the default instead.
-			for (const fallback of outcome?.deviceFallbacks ?? []) deps.deviceFallback(fallback.requested, fallback.used)
+			// Unplugged between reading the list and starting, or a default microphone that did not open.
+			deps.startFallbacks(outcome)
 			if (origin === 'shortcut') {
-				const started = startedNotification(planned)
+				const used = (role: SourceRole) => outcome?.deviceFallbacks.find((fallback) => fallback.isInput === (role === 'mic'))?.used
+				const started = startedNotification(planned.map((source) => ({ ...source, name: used(source.role) ?? source.name })))
 				deps.notify(started.title, started.body)
 			}
 			void deps.recorder

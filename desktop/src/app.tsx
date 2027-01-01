@@ -42,7 +42,9 @@ function AppContent() {
 
 	useEffect(() => {
 		document.body.dir = dir
-	}, [dir])
+		// Screen readers, hyphenation, CJK glyphs and letter case all follow this, not the text.
+		document.documentElement.lang = displayLanguage
+	}, [dir, displayLanguage])
 
 	useEffect(() => {
 		setMeetingDetectionEnabled(meetingDetectionEnabled).catch((error) => console.error('Failed to sync meeting detection:', error))

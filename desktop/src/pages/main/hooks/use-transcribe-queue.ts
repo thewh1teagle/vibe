@@ -32,7 +32,7 @@ import { ErrorModalContext } from '~/providers/error-modal'
 import { useModelGates } from '~/providers/model-gates'
 import { downloadErrorMessage, withoutUnsupportedOptions } from '~/lib/model'
 import { usePreferenceProvider } from '~/providers/preference'
-import { buildSharedOptions, classifyRunFailure, errorParts, longerText, ranOutOfMemory, reloadOnCpu } from './queue-engine'
+import { buildSharedOptions, classifyRunFailure, errorParts, longerText, missingFiles, ranOutOfMemory, reloadOnCpu } from './queue-engine'
 import type { BatchProgress, BatchSummary, EnqueueItem, Job, JobStage, QueuePause, TranscribeQueue } from './queue-types'
 import { useJobEdits } from './use-job-edits'
 import { useJobSaving } from './use-job-saving'
@@ -67,6 +67,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 	const [isAborting, setIsAborting] = useState(false)
 	const abortCurrentRef = useRef(false)
 	const abortAllRef = useRef(false)
+	/** The most lines an attempt of the running file wrote before the backend started it over. */
+	const earlierAttemptRef = useRef<Segment[]>([])
 	const projectOperationsRef = useRef(new Map<string, Promise<unknown>>())
 	const [pause, setPauseState] = useState<QueuePause | null>(null)
 	const pauseRef = useRef<QueuePause | null>(null)
@@ -130,7 +132,10 @@ export function useTranscribeQueue(): TranscribeQueue {
 			}),
 			// The backend runs this job again (on the CPU after a GPU failure): its lines arrive anew.
 			listen<string | null>('transcribe_restart', ({ payload }) => {
-				if (payload && payload === activeIdRef.current) patch(payload, { progress: 0, stage: 'preparing', segments: [] })
+				if (!payload || payload !== activeIdRef.current) return
+				const written = jobsRef.current.find((job) => job.id === payload)?.segments ?? []
+				earlierAttemptRef.current = longerText(written, earlierAttemptRef.current)
+				patch(payload, { progress: 0, stage: 'preparing', segments: [] })
 			}),
 		]
 
@@ -195,6 +200,20 @@ export function useTranscribeQueue(): TranscribeQueue {
 		setIsAborting(false)
 		startKeepAwake(KEEP_AWAKE.queue)
 		let completedAny = false
+		let missingCount = 0
+		/** Skip the files that are not found: one message with the count, not a failure each. */
+		const skipMissing = async (ids: string[]) => {
+			// Renaming a project moves its media: let one in progress finish, then read the new path.
+			await Promise.allSettled(ids.map((id) => projectOperationsRef.current.get(id)))
+			const gone = new Set(await missingFiles(jobsRef.current.filter((job) => ids.includes(job.id)).map((job) => job.path)))
+			const isGone = (job: Job) => job.status === 'queued' && gone.has(job.path)
+			const count = jobsRef.current.filter(isGone).length
+			if (count === 0) return
+			missingCount += count
+			commit(jobsRef.current.map((job) => (isGone(job) ? { ...job, status: 'error', error: m.fileMissing(), outOfMemory: undefined } : job)))
+			toast.error(m.filesMissingSkipped({ count: String(missingCount) }), { id: 'files-missing', position: 'bottom-center' })
+		}
+		await skipMissing(jobsRef.current.filter((job) => job.status === 'queued').map((job) => job.id))
 		const runStartedAt = Date.now()
 		const runTotal = jobsRef.current.filter((job) => job.status === 'queued').length
 		const runIds = new Set(jobsRef.current.filter((job) => job.status === 'queued').map((job) => job.id))
@@ -207,6 +226,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 		}
 
 		try {
+			if (runTotal === 0) return
 			const current = preferenceRef.current
 			if (!current.modelPath) {
 				failPending(m.noModelSelected())
@@ -259,20 +279,20 @@ export function useTranscribeQueue(): TranscribeQueue {
 			}
 
 			while (!abortAllRef.current) {
-				const next = jobsRef.current.find((job) => job.status === 'queued')
-				if (!next) break
+				const waiting = jobsRef.current.find((job) => job.status === 'queued')
+				if (!waiting) break
+				// Again at its turn: a long queue leaves time for a file to go.
+				await skipMissing([waiting.id])
+				const next = jobsRef.current.find((job) => job.id === waiting.id && job.status === 'queued')
 				// Text from an earlier run may still be saving, and that can move this file's media.
-				const saving = projectOperationsRef.current.get(next.id)
-				if (saving) {
-					await saving.catch(() => undefined)
-					continue
-				}
+				if (!next || projectOperationsRef.current.has(next.id)) continue
 
 				activeIdRef.current = next.id
 				setActiveId(next.id)
 				if (!pinnedRef.current) select(next.id)
 				patch(next.id, { status: 'running', progress: 0, stage: 'preparing', segments: [], error: undefined, outOfMemory: undefined })
 				abortCurrentRef.current = false
+				earlierAttemptRef.current = []
 
 				const startedAt = performance.now()
 				/** What changes with a new text: the summary of the old one goes. */
@@ -282,7 +302,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 				 * transcript, unless the file had more before this run. A summary goes with the text it was made from.
 				 */
 				const stop = (changes: Partial<Job>, written = jobsRef.current.find((job) => job.id === next.id)?.segments ?? []) => {
-					const segments = longerText(written, next.segments)
+					const segments = longerText(longerText(written, earlierAttemptRef.current), next.segments)
 					const replaced = segments !== next.segments
 					patch(next.id, { ...changes, progress: 0, segments, ...(replaced ? newText : {}) })
 					if (replaced) autoSaveJob(next.id)
@@ -327,7 +347,9 @@ export function useTranscribeQueue(): TranscribeQueue {
 							toast.warning(m.gpuFallbackToCpu(), { position: 'bottom-center', duration: 8000 })
 							// Back to the queue for one more try; on the CPU an overflow is the plain error.
 							// The lines it has are saved first: the CPU run may be cancelled before it gets this far.
-							stop({ status: 'queued' })
+							const cancelled = abortCurrentRef.current || abortAllRef.current
+							stop({ status: cancelled ? 'cancelled' : 'queued' })
+							if (cancelled) trackTranscribeCancelled('main', next.path)
 							continue
 						}
 						const failure = classifyRunFailure(code, message)
@@ -369,6 +391,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 						}
 					}
 				} finally {
+					activeIdRef.current = null
 					abortCurrentRef.current = false
 					setIsAborting(false)
 				}

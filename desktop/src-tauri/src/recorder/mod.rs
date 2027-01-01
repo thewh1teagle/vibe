@@ -2,7 +2,8 @@
 //!
 //! - `engine`, `live`, `writer`, `finish`, `session`, `manifest`, `wav`, `status`, `io`: the core.
 //!   No audio API and no Tauri in them; they run against a fake clock and filesystem in tests.
-//! - `capture`: the cpal streams. `linux`: what a PulseAudio/PipeWire server offers.
+//! - `capture`: the cpal streams. `mic_fallback`: what to try when a microphone does not open.
+//!   `linux`: what a PulseAudio/PipeWire server offers.
 //! - this file: the Tauri side — managed state, commands, events, the session's writer thread.
 //!
 //! A session lives in `<app_local_data_dir>/recordings/<id>/` until the project is saved.
@@ -17,6 +18,7 @@ pub mod io;
 pub mod linux;
 pub mod live;
 pub mod manifest;
+pub mod mic_fallback;
 pub mod session;
 pub mod status;
 pub mod wav;
@@ -222,36 +224,39 @@ pub fn start(
 
     let host = cpal::default_host();
     let mut outcome = StartRecordOutcome::default();
-    let mut opened = Vec::new();
-    for device in &devices {
-        let mut source = capture::open(&host, device)
+    let (tx, rx) = mpsc::channel();
+    let mut streams = Vec::new();
+    let mut specs: Vec<engine::SourceSpec> = Vec::new();
+    for (index, device) in devices.iter().enumerate() {
+        let sink = capture::Sink {
+            source: index,
+            tx: tx.clone(),
+            clock: recorder.clock.clone(),
+        };
+        let source = capture::open(&host, device, &sink)
             .map_err(|error| eyre!("Could not open the {} \"{}\": {error:#}", source_label(device), device.name))?;
-        outcome.device_fallbacks.extend(source.fallback.take());
-        opened.push(source);
+        outcome.device_fallbacks.extend(source.fallback);
+        streams.push(source.stream);
+        specs.push(source.spec);
     }
 
     let name = recording_name
         .as_deref()
         .map(crate::cmd::files::sanitize_filename_stem)
         .filter(|name| !name.is_empty());
-    let specs: Vec<engine::SourceSpec> = opened.iter().map(|source| source.spec.clone()).collect();
     let (info, writer) = engine.begin(name, ephemeral, &specs).map_err(|message| eyre!(message))?;
     drop(reservation);
 
-    let (tx, rx) = mpsc::channel();
-    let mut streams = Vec::new();
-    for (index, (source, device)) in opened.iter().zip(&devices).enumerate() {
-        match capture::start_stream(source, index, tx.clone(), recorder.clock.clone()) {
-            Ok(stream) => streams.push(stream),
-            Err(error) => {
-                drop(streams);
-                engine.abort(writer);
-                return Err(eyre!(
-                    "Could not start the {} \"{}\": {error:#}",
-                    source_label(device),
-                    source.spec.device_name
-                ));
-            }
+    // Only now does audio flow: the session has to exist before its first buffer.
+    for (index, device) in devices.iter().enumerate() {
+        if let Err(error) = streams[index].play() {
+            drop(streams);
+            engine.abort(writer);
+            return Err(eyre!(
+                "Could not start the {} \"{}\": {error:#}",
+                source_label(device),
+                specs[index].device_name
+            ));
         }
     }
 
