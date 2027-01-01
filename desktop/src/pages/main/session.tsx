@@ -141,7 +141,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			if (!saved.open) return
 			setPanel('none')
 			const jobId = hydrate(saved.record, saved.recordPath, saved.mediaPath, 'record')
-			if (!jobId) return
 			if (saved.recovered) {
 				// An interrupted recording opens by itself with its banner; it is never transcribed unasked.
 				setRecoveredRecordings((previous) => ({ ...previous, [jobId]: { startedAt: saved.startedAt, durationMs: saved.durationMs } }))
@@ -186,7 +185,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	}, [enqueuePaths])
 
 	const startNew = useCallback(async () => {
-		if (queue.jobs.some((job) => job.saveFailed) && !(await dialog.ask(m.transcriptNotSavedDiscard(), { kind: 'warning' }))) return
+		if (!queue.keepsJobs() && queue.jobs.some((job) => job.saveFailed) && !(await dialog.ask(m.transcriptNotSavedDiscard(), { kind: 'warning' }))) return
 		queue.reset()
 		setPanel('none')
 	}, [queue])
@@ -261,7 +260,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	)
 	useConfirmExit(preference.closeToTray, queue.running || hasUnsavedResults, recordingGuard)
 
-	const mode: SessionMode = queue.jobs.length === 0 ? 'idle' : queue.running || queue.jobs.some((job) => job.status === 'queued') ? 'working' : 'done'
+	// Home is where nothing is selected: the queue may well be working behind it.
+	const mode: SessionMode = !queue.selectedJob ? 'idle' : queue.running || queue.jobs.some((job) => job.status === 'queued') ? 'working' : 'done'
 
 	const value = useMemo<Session>(
 		() => ({

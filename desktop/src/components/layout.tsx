@@ -90,9 +90,11 @@ interface LayoutProps {
 	sidebar?: ReactNode
 	/** Full-width bar docked at the very bottom of the window (player). */
 	bottomBar?: ReactNode
+	/** Small status at the end of the title bar strip. */
+	titlebarEnd?: ReactNode
 }
 
-export default function Layout({ children, sidebar, bottomBar }: LayoutProps) {
+export default function Layout({ children, sidebar, bottomBar, titlebarEnd }: LayoutProps) {
 	const [settingsVisible, setSettingsVisible] = useState(false)
 	const [settingsScrollTo, setSettingsScrollTo] = useState<string | undefined>(undefined)
 	// Only the main page renders a Recents sidebar, so only it gets the toggle.
@@ -136,7 +138,10 @@ export default function Layout({ children, sidebar, bottomBar }: LayoutProps) {
 			<div className="flex min-h-0 flex-1" style={{ direction: 'ltr' }}>
 				{sidebar}
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background" style={{ direction: getTextDirection() }}>
-					<header data-tauri-drag-region className="flex h-14 shrink-0 items-center justify-end gap-4 pe-4"></header>
+					{/* On the physical right in every locale: the recording bar is centred on this strip. */}
+					<header data-tauri-drag-region style={{ direction: 'ltr' }} className="flex h-14 shrink-0 items-center justify-end gap-4 pe-4">
+						{titlebarEnd}
+					</header>
 					{/* Below the drag strip, so the titlebar and traffic lights stay put; above every page's content. */}
 					<UpdateBanner />
 					{/*
