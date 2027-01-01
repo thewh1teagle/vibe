@@ -67,10 +67,10 @@ pub struct ServerProcess {
 pub struct LoadedModel {
     pub path: String,
     pub gpu_device: Option<i32>,
-    /// Asked for with the GPU allowed. The engine may still run on the CPU when no GPU
-    /// backend is available, or when the server kept a CPU copy of the same model (a load
-    /// that does not send `no_gpu` reuses it); the server does not say, so this errs
-    /// towards "GPU" and at worst costs one needless CPU retry.
+    /// Loaded with the GPU allowed; false as well when the server kept a CPU copy of the same
+    /// model (a load that does not send `no_gpu` reuses it). The engine may still run on the CPU
+    /// when no GPU backend is available; the server does not say, so this errs towards "GPU" and
+    /// at worst costs one needless CPU retry.
     pub gpu: bool,
 }
 

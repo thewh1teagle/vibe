@@ -4,18 +4,18 @@ import { autoProjectName, projectExportFilename } from './project-name'
 describe('autoProjectName', () => {
 	it.each([
 		['record', 'capture.wav', 'Record-capture'],
-		['url', 'video-title.m4a', 'Url-video-title'],
-		['file', 'interview-final.mp3', 'File-interview-final'],
-	] as const)('uses the stable ASCII prefix for %s projects', (source, name, expected) => {
+		['url', 'video-title.m4a', 'video-title'],
+		['file', 'interview-final.mp3', 'interview-final'],
+	] as const)('names %s projects', (source, name, expected) => {
 		expect(autoProjectName(name, source)).toBe(expected)
 	})
 
 	it('defaults unannotated transcription inputs to files', () => {
-		expect(autoProjectName('meeting.wav')).toBe('File-meeting')
+		expect(autoProjectName('meeting.wav')).toBe('meeting')
 	})
 
 	it('preserves dots that are not supported media extensions', () => {
-		expect(autoProjectName('meeting.notes')).toBe('File-meeting.notes')
+		expect(autoProjectName('meeting.notes')).toBe('meeting.notes')
 	})
 })
 

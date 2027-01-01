@@ -1,4 +1,4 @@
-use crate::config::STORE_FILENAME;
+use crate::cmd::config::config_store;
 use crate::ffmpeg;
 use eyre::Context;
 
@@ -22,7 +22,6 @@ use crate::error::CommandResult;
 use serde_json::Value;
 use std::path::PathBuf;
 use tauri::Manager;
-use tauri_plugin_store::StoreExt;
 
 #[tauri::command]
 pub fn get_commit_hash() -> String {
@@ -75,7 +74,7 @@ pub async fn show_temp_path() -> CommandResult<()> {
 
 #[tauri::command]
 pub fn get_models_folder(app_handle: tauri::AppHandle) -> CommandResult<PathBuf> {
-    let store = app_handle.store(STORE_FILENAME)?;
+    let store = config_store(&app_handle)?;
 
     let models_folder = store.get("models_folder").and_then(|p| p.as_str().map(PathBuf::from));
     if let Some(models_folder) = models_folder {

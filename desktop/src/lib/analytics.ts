@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
-import { load } from '@tauri-apps/plugin-store'
-import { audioExtensions, storeFilename, videoExtensions } from '~/lib/config'
+import { audioExtensions, videoExtensions } from '~/lib/config'
+import { openConfigStore } from '~/lib/config-store'
 import { getMediaDurationSeconds } from '~/lib/media'
 
 export const analyticsEvents = {
@@ -19,7 +19,7 @@ type AnalyticsProps = Record<string, string | number>
 export async function trackAnalyticsEvent(eventName: string, props?: AnalyticsProps) {
 	// Fails closed: a setting that cannot be read means no tracking. The backend checks again.
 	try {
-		const store = await load(storeFilename)
+		const store = await openConfigStore()
 		const enabled = await store.get<boolean>('analytics_enabled')
 		if (enabled === false) {
 			return
@@ -58,25 +58,36 @@ export function errorCode(error: unknown): string {
 }
 
 /**
+ * A random id for one run of one file, sent with its start and its outcome so the two can be
+ * matched. It means nothing outside that pair. The backend accepts exactly ten hex digits.
+ */
+export function newAttemptId(): string {
+	return crypto.randomUUID().replace(/-/g, '').slice(0, 10)
+}
+
+/**
  * Every transcription must report exactly one terminal event — succeeded, failed or cancelled — so
  * a start without one means the app died mid-run rather than "the user stopped it".
  *
  * The start event carries what is known before the run: the file's extension and how long the audio
  * is. Those are the denominator; attaching them only to successes made "do long files fail more?"
- * unanswerable.
+ * unanswerable. The backend adds the engine and the device to starts and failures, and reports the
+ * run as cancelled when the app quits under it (`src-tauri/src/analytics/run.rs`).
  */
-export async function trackTranscribeStarted(source: TranscribeSource, path: string) {
+export async function trackTranscribeStarted(source: TranscribeSource, path: string, attemptId: string) {
 	// The duration read is a metadata load, which is why the event is not awaited by its callers.
 	const seconds = await getMediaDurationSeconds(path)
 	await trackAnalyticsEvent(analyticsEvents.TRANSCRIBE_STARTED, {
+		attempt_id: attemptId,
 		source,
 		file_ext: fileExt(path),
 		...(seconds === null ? {} : { audio_duration_seconds: seconds }),
 	})
 }
 
-export function trackTranscribeSucceeded(source: TranscribeSource, options: { durationSeconds: number; segmentsCount: number }) {
+export function trackTranscribeSucceeded(source: TranscribeSource, options: { attemptId: string; durationSeconds: number; segmentsCount: number }) {
 	return trackAnalyticsEvent(analyticsEvents.TRANSCRIBE_SUCCEEDED, {
+		attempt_id: options.attemptId,
 		source,
 		duration_seconds: options.durationSeconds,
 		segments_count: options.segmentsCount,
@@ -92,9 +103,10 @@ export function trackTranscribeSucceeded(source: TranscribeSource, options: { du
 export function trackTranscribeFailed(
 	source: TranscribeSource,
 	path: string,
-	options: { errorCode: string; errorMessage: string; userError?: boolean },
+	options: { attemptId: string; errorCode: string; errorMessage: string; userError?: boolean },
 ) {
 	return trackAnalyticsEvent(analyticsEvents.TRANSCRIBE_FAILED, {
+		attempt_id: options.attemptId,
 		source,
 		error_code: options.errorCode,
 		error_message: options.errorMessage,
@@ -104,17 +116,20 @@ export function trackTranscribeFailed(
 }
 
 /**
- * The GPU ran out of memory mid-run and the model was reloaded on the CPU. `signal` tells these from
- * the `process_death` ones of 3.4.0 and earlier, which were system memory.
+ * The GPU ran out of memory mid-run and the model was reloaded on the CPU. It ends this attempt: the
+ * file starts again under a new id. `signal` tells these from the `process_death` ones of 3.4.0 and
+ * earlier, which were system memory.
  */
-export function trackGpuOutOfMemory(source: TranscribeSource) {
-	void trackAnalyticsEvent(analyticsEvents.GPU_OUT_OF_MEMORY, { source, signal: 'error_code' })
+export function trackGpuOutOfMemory(source: TranscribeSource, options: { attemptId: string }) {
+	void trackAnalyticsEvent(analyticsEvents.GPU_OUT_OF_MEMORY, { attempt_id: options.attemptId, source, signal: 'error_code' })
 }
 
 /** The user stopped this run. The backend returns the partial result as a success, so only the UI knows. */
-export function trackTranscribeCancelled(source: TranscribeSource, path: string) {
+export function trackTranscribeCancelled(source: TranscribeSource, path: string, options: { attemptId: string; elapsedSeconds: number }) {
 	return trackAnalyticsEvent(analyticsEvents.TRANSCRIBE_CANCELLED, {
+		attempt_id: options.attemptId,
 		source,
 		file_ext: fileExt(path),
+		elapsed_seconds: options.elapsedSeconds,
 	})
 }

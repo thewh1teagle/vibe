@@ -1,13 +1,13 @@
 mod client;
+pub mod run;
 mod sanitize;
 
 use std::sync::OnceLock;
 use std::time::Duration;
 
 use tauri::{App, AppHandle, Manager};
-use tauri_plugin_store::StoreExt;
 
-use crate::config::STORE_FILENAME;
+use crate::cmd::config::config_store;
 
 pub const APTABASE_APP_KEY: &str = match option_env!("APTABASE_APP_KEY") {
     Some(v) => v,
@@ -21,7 +21,8 @@ pub const APTABASE_BASE_URL: &str = match option_env!("APTABASE_BASE_URL") {
 
 pub mod events {
     pub const APP_STARTED: &str = "app_started";
-    /// Clean shutdown. Its absence after `app_started` means the app crashed.
+    /// Clean shutdown. Its absence after `app_started` means the app crashed. Neither is sent for
+    /// a CLI run, which reports `cli_started` and `cli_finished` instead.
     pub const APP_EXITED: &str = "app_exited";
     pub const CLI_STARTED: &str = "cli_started";
     /// Server finished under the CLI: carries the exit code and wall-clock duration.
@@ -33,6 +34,13 @@ pub mod events {
     pub const SERVER_CPU_BASELINE_FALLBACK: &str = "server_cpu_baseline_fallback";
     /// A transcription failed with the GPU enabled and was run again with the model on the CPU.
     pub const SERVER_GPU_TRANSCRIBE_FALLBACK: &str = "server_gpu_transcribe_fallback";
+    /// A model did not load, the CPU retry included: `error_code`, `error_message`, `engine`,
+    /// `device`. An engine that does not start at all is `SERVER_SPAWN_FAILED`.
+    pub const MODEL_LOAD_FAILED: &str = "model_load_failed";
+    /// A model download ended without the file, other than by the user's cancel.
+    pub const MODEL_DOWNLOAD_FAILED: &str = "model_download_failed";
+    /// Sent by the webview, and from here (`reason: quit`) when the app exits under a run.
+    pub const TRANSCRIBE_CANCELLED: &str = "transcribe_cancelled";
     // The updater's funnel, in order (see `updater/telemetry.rs`).
     /// A newer version came back from a check, once per version: `from`, `to`, `channel`.
     pub const UPDATE_FOUND: &str = "update_found";
@@ -109,7 +117,7 @@ fn is_analytics_enabled(app_handle: &AppHandle) -> bool {
     if env_opted_out(|key| std::env::var(key).ok()) {
         return false;
     }
-    let Ok(store) = app_handle.store(STORE_FILENAME) else {
+    let Ok(store) = config_store(app_handle) else {
         return false;
     };
     match store.get("analytics_enabled") {
@@ -153,7 +161,7 @@ fn install_id(app_handle: &AppHandle) -> Option<String> {
     if let Some(id) = INSTALL_ID.get() {
         return Some(id.clone());
     }
-    let store = app_handle.store(STORE_FILENAME).ok()?;
+    let store = config_store(app_handle).ok()?;
     let existing = store
         .get(INSTALL_ID_KEY)
         .and_then(|value: serde_json::Value| value.as_str().map(str::to_string))
@@ -230,8 +238,18 @@ pub fn track_event_handle(app_handle: &AppHandle, event_name: &str) {
 /// (see `sanitize::webview_event`); anything else is dropped without an error.
 pub fn track_webview_event(app_handle: &AppHandle, event_name: &str, props: Option<serde_json::Value>) {
     match sanitize::webview_event(event_name, props) {
-        Some((name, props)) => track_event_handle_with_props(app_handle, name, Some(props)),
+        Some((name, mut props)) => {
+            run::observe(name, &mut props);
+            track_event_handle_with_props(app_handle, name, Some(props));
+        }
         None => tracing::debug!("analytics event from the webview dropped: not on the allowlist"),
+    }
+}
+
+/// The transcription the app is quitting under. Without this it looks the same as a crash.
+pub fn track_unfinished_transcriptions(app_handle: &AppHandle) {
+    for props in run::take_unfinished() {
+        track_event_handle_with_props(app_handle, events::TRANSCRIBE_CANCELLED, Some(props));
     }
 }
 

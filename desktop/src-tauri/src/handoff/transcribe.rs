@@ -86,6 +86,8 @@ impl HandoffHandler {
         }
         if let Err(ref failure) = *result {
             props["error_code"] = failure.code.as_str().into();
+            // Scrubbed of paths and file names like every `error_message`.
+            props["error_message"] = failure.message.as_str().into();
         }
         crate::analytics::track_event_handle_with_props(
             &self.app_handle,
@@ -147,8 +149,8 @@ impl HandoffHandler {
         write_event(send, &HandoffEvent::status(protocol::PHASE_LOADING_MODEL)).await?;
         self.emit_activity("loading_model", None);
         tracing::debug!("handoff loading model {}", settings.path);
-        // File name only, and only if it looks like a distributed model.
-        stats.model_name = Some(safe_model_name(&settings.path));
+        // `custom` unless it is a distributed model.
+        stats.model_name = Some(crate::analytics::run::model_name(&settings.path));
         crate::cmd::server_cmd::load_model(
             self.app_handle.clone(),
             settings.path.clone(),
@@ -317,27 +319,6 @@ fn size_bucket(bytes: Option<u64>) -> &'static str {
     }
 }
 
-/// The model's file name, never its path — a path would carry the user's home
-/// directory. Anything that is not shaped like a distributed model file is
-/// reported as `custom`, so a model someone renamed to something personal never
-/// leaves the machine.
-fn safe_model_name(model_path: &str) -> String {
-    let name = std::path::Path::new(model_path)
-        .file_name()
-        .map(|name| name.to_string_lossy().to_string())
-        .unwrap_or_default();
-    let plausible = !name.is_empty()
-        && name.len() <= 64
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
-    if plausible {
-        name
-    } else {
-        "custom".to_string()
-    }
-}
-
 /// The model settings the desktop UI persists, as `load_model` wants them.
 #[derive(Debug, Clone)]
 pub(super) struct ModelSettings {
@@ -355,10 +336,7 @@ pub(super) struct ModelSettings {
 /// every transcription. Reading all three keys here keeps the handoff path
 /// honouring the user's GPU and unload-timeout choices too.
 pub(super) fn model_settings(app_handle: &tauri::AppHandle) -> Option<ModelSettings> {
-    use tauri_plugin_store::StoreExt;
-
-    let store = app_handle
-        .store(crate::config::STORE_FILENAME)
+    let store = crate::cmd::config::config_store(app_handle)
         .map_err(|error| tracing::warn!("handoff could not open the config store: {:?}", error))
         .ok()?;
 
@@ -431,27 +409,5 @@ mod tests {
         assert_eq!(size_bucket(Some(50 * MB - 1)), "10-50MB");
         assert_eq!(size_bucket(Some(50 * MB)), ">50MB");
         assert_eq!(size_bucket(Some(MAX_AUDIO_BYTES)), ">50MB");
-    }
-
-    #[test]
-    fn model_name_never_leaks_a_path_or_a_personal_filename() {
-        assert_eq!(
-            safe_model_name("/Users/alice/models/ggml-large-v3-turbo.bin"),
-            "ggml-large-v3-turbo.bin"
-        );
-        // A Windows path on a unix host is not split into components, so the
-        // whole string fails the shape check and degrades to "custom" — the
-        // failure direction we want.
-        assert!(!safe_model_name("C:\\Users\\alice\\ggml-medium.bin").contains("alice"));
-        // Anything not shaped like a distributed model is reported generically.
-        assert_eq!(safe_model_name("/models/alice's therapy notes model.bin"), "custom");
-        assert_eq!(safe_model_name("/models/модель.bin"), "custom");
-        assert_eq!(safe_model_name(&format!("/models/{}.bin", "x".repeat(80))), "custom");
-        assert_eq!(safe_model_name(""), "custom");
-        // Whatever happens, no directory component survives.
-        for path in ["/Users/alice/models/ggml-large-v3-turbo.bin", "/models/alice's model.bin"] {
-            assert!(!safe_model_name(path).contains("alice"), "{path} leaked a path component");
-            assert!(!safe_model_name(path).contains('/'));
-        }
     }
 }

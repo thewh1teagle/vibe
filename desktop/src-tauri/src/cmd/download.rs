@@ -13,7 +13,9 @@ use std::{
 use tauri::{Emitter, Listener, Manager};
 
 use super::app::get_models_folder;
-use super::download_transfer::{discard_partial, meta_path, transfer, RetryPolicy, Transfer, TransferEnd, TransferError};
+use super::download_transfer::{
+    discard_partial, meta_path, transfer, DiskFull, RetryPolicy, Transfer, TransferEnd, TransferError,
+};
 use super::model_paths::resolve_model_destination;
 use super::ui::set_progress_bar;
 use super::CommandError;
@@ -40,11 +42,17 @@ const PARTIAL_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// out. The `.part` is kept, so asking again continues where this stopped.
 pub const DOWNLOAD_INTERRUPTED: &str = "download_interrupted";
 
+/// The code `download_model` fails with when the drive has no room for the rest of the file. The
+/// `.part` is kept as well.
+pub const DISK_FULL: &str = "disk_full";
+
 /// Why a download did not finish.
 #[derive(Debug)]
 pub(super) enum DownloadFailure {
     /// The network gave out; trying again later continues the same file.
     Interrupted(String),
+    /// No room on the drive holding this folder.
+    DiskFull(DiskFull, PathBuf),
     Other(eyre::Report),
 }
 
@@ -52,6 +60,13 @@ impl std::fmt::Display for DownloadFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Interrupted(reason) => write!(f, "The connection was lost while downloading: {reason}"),
+            Self::DiskFull(full, folder) => {
+                write!(f, "Not enough disk space in {}: ", folder.display())?;
+                if let Some(needed) = full.needed {
+                    write!(f, "the download still needs {needed} bytes, ")?;
+                }
+                write!(f, "{} bytes are free", full.available)
+            }
             Self::Other(report) => write!(f, "{report:#}"),
         }
     }
@@ -66,11 +81,20 @@ impl From<eyre::Report> for DownloadFailure {
 }
 
 /// What `download_model` hands the webview on failure. An interrupted download is
-/// `{ code: "download_interrupted", message }`, for the inline "Connection lost — Retry"; every
-/// other failure is the plain text it has always been, which the existing handling reads.
-#[derive(Debug)]
+/// `{ code: "download_interrupted", message }`, for the inline "Connection lost — Retry"; a full
+/// disk is `{ code: "disk_full", message, needed, available, folder }`, sizes in bytes; every other
+/// failure is the plain text it has always been, which the existing handling reads.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
 pub enum DownloadError {
     Interrupted(CommandError),
+    DiskFull {
+        code: &'static str,
+        message: String,
+        needed: Option<u64>,
+        available: u64,
+        folder: PathBuf,
+    },
     Other(crate::error::Error),
 }
 
@@ -81,23 +105,35 @@ impl DownloadError {
                 code: DOWNLOAD_INTERRUPTED.to_string(),
                 message: failure.to_string(),
             }),
+            DownloadFailure::DiskFull(full, ref folder) => Self::DiskFull {
+                code: DISK_FULL,
+                message: failure.to_string(),
+                needed: full.needed,
+                available: full.available,
+                folder: folder.clone(),
+            },
             DownloadFailure::Other(report) => Self::Other(report.into()),
         }
+    }
+}
+
+/// What a failed download is called in analytics. The webview gets a code only for an interruption.
+fn failure_code(failure: &DownloadFailure) -> &'static str {
+    let out_of_space = |report: &eyre::Report| {
+        let mut causes = report.chain().filter_map(|cause| cause.downcast_ref::<std::io::Error>());
+        causes.any(crate::recorder::io::is_disk_full)
+    };
+    match failure {
+        DownloadFailure::Interrupted(_) => DOWNLOAD_INTERRUPTED,
+        DownloadFailure::Other(report) if !out_of_space(report) => "internal_error",
+        // A full disk, however it is reported.
+        _ => "disk_full",
     }
 }
 
 impl<E: Into<eyre::Report>> From<E> for DownloadError {
     fn from(error: E) -> Self {
         Self::Other(crate::error::Error::from(error.into()))
-    }
-}
-
-impl Serialize for DownloadError {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        match self {
-            Self::Interrupted(error) => error.serialize(serializer),
-            Self::Other(error) => error.serialize(serializer),
-        }
     }
 }
 
@@ -430,7 +466,7 @@ pub(super) async fn download_to_partial(
 }
 
 /// Transfer, then verify. What happens to the `.part` is decided here: kept when the network
-/// gave out (the next try continues it), removed on cancel and when the content is wrong.
+/// gave out or the disk is full (the next try continues it), removed on cancel and when the content is wrong.
 pub(super) async fn fill_and_verify(
     client: &reqwest::Client,
     urls: &[String],
@@ -449,6 +485,7 @@ pub(super) async fn fill_and_verify(
             expected_size: integrity.size,
             hash_checked: integrity.sha256.is_some(),
             from_zero,
+            free_space: crate::disk_space::free_space,
         };
         match transfer(client, &job, &policy, abort, &mut *progress).await {
             Ok(TransferEnd::Cancelled) => {
@@ -456,6 +493,10 @@ pub(super) async fn fill_and_verify(
                 return Ok(DownloadOutcome::Cancelled);
             }
             Err(TransferError::Interrupted(reason)) => return Err(DownloadFailure::Interrupted(reason)),
+            Err(TransferError::DiskFull(full)) => {
+                let folder = partial.parent().unwrap_or(partial).to_path_buf();
+                return Err(DownloadFailure::DiskFull(full, folder));
+            }
             Err(TransferError::Failed(report)) => return Err(DownloadFailure::Other(report)),
             Ok(TransferEnd::Completed { resumed }) => match verify_finished_download(partial, destination, integrity) {
                 Ok(()) => return Ok(DownloadOutcome::Completed),
@@ -505,6 +546,17 @@ pub async fn download_model(
     }
     let outcome = download_to_partial(&app_handle, &urls, &destination, &integrity, true)
         .await
+        .inspect_err(|failure| {
+            crate::analytics::track_event_handle_with_props(
+                &app_handle,
+                crate::analytics::events::MODEL_DOWNLOAD_FAILED,
+                Some(serde_json::json!({
+                    "error_code": failure_code(failure),
+                    "error_message": failure.to_string(),
+                    "model_name": crate::analytics::run::model_name(&path),
+                })),
+            );
+        })
         .map_err(DownloadError::from_failure)?;
     match outcome {
         DownloadOutcome::Completed => Ok(DownloadModelResult::Completed { path }),

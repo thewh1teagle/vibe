@@ -289,20 +289,22 @@ fn silence_is_filled_while_it_lasts() {
 }
 
 #[test]
-fn mismatched_rates_end_together() {
+fn mismatched_formats_end_together() {
     let end = 90 * SEC;
-    let usb_mic = spec(Role::Mic, "USB Microphone", 44_100, 1, SampleFormat::F32);
-    let out = Sim::new(
-        vec![usb_mic, system()],
-        vec![steady(44_100, 10, 0, end, 0), steady(48_000, 10, 0, end, 0)],
-        end,
-    )
-    .run();
-    out.check();
-    assert_eq!(out.frames(0), 90 * 44_100);
-    assert_eq!(out.frames(1), 90 * 48_000);
-    near(out.end_ms(0), out.end_ms(1), 15, "sources end together");
-    near(out.finish().duration_ms, 90_000, 20, "mixed length");
+    for (rate, channels, sample_format) in [
+        (44_100, 1, SampleFormat::F32),
+        (16_000, 2, SampleFormat::I16),
+        (32_000, 4, SampleFormat::F32),
+        (96_000, 2, SampleFormat::F32),
+    ] {
+        let specs = vec![spec(Role::Mic, "USB Microphone", rate, channels, sample_format), system()];
+        let schedules = vec![steady(rate, 10, 0, end, 0), steady(48_000, 10, 0, end, 0)];
+        let out = Sim::new(specs, schedules, end).run();
+        out.check();
+        assert_eq!((out.frames(0), out.frames(1)), (90 * u64::from(rate), 90 * 48_000));
+        near(out.end_ms(0), out.end_ms(1), 15, "sources end together");
+        near(out.finish().duration_ms, 90_000, 20, "mixed length");
+    }
 }
 
 /// Some drivers hand over half a second at a time, as fifty buffers in the same instant.

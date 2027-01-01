@@ -1,12 +1,6 @@
 import type { ProjectSource } from './types'
 import { audioExtensions, videoExtensions } from './config'
 
-const sourcePrefixes: Record<ProjectSource, string> = {
-	record: 'Record-',
-	url: 'Url-',
-	file: 'File-',
-}
-
 const mediaExtensions = new Set([...audioExtensions, ...videoExtensions])
 
 function withoutMediaExtension(name: string): string {
@@ -15,9 +9,13 @@ function withoutMediaExtension(name: string): string {
 	return mediaExtensions.has(extension) ? name.slice(0, dot) : name
 }
 
-/** Build the default saved-project name. User-entered names never pass through this helper. */
+/**
+ * Build the default saved-project name: files and downloads keep their own name, while a recording,
+ * which has only a timestamp, is marked as one. User-entered names never pass through this helper.
+ */
 export function autoProjectName(name: string, source: ProjectSource = 'file'): string {
-	return `${sourcePrefixes[source]}${withoutMediaExtension(name)}`
+	const own = withoutMediaExtension(name)
+	return source === 'record' ? `Record-${own}` : own
 }
 
 /** Turn the visible project title into a safe, recognizable export filename. */

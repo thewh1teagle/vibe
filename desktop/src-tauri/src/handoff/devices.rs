@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use tauri::AppHandle;
-use tauri_plugin_store::StoreExt;
 
 const CONFIG_KEY: &str = "handoff.pairing";
 const MAX_DEVICES: usize = 100;
@@ -204,7 +203,7 @@ fn with_config<T>(app: &AppHandle, operation: impl FnOnce(&mut PairingConfig) ->
     let _guard = PAIRING_LOCK
         .lock()
         .map_err(|_| eyre::eyre!("Phone pairing store lock failed"))?;
-    let store = app.store(crate::config::STORE_FILENAME)?;
+    let store = crate::cmd::config::config_store(app)?;
     let previous = store.get(CONFIG_KEY);
     let mut config = match &previous {
         Some(value) => {

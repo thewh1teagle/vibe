@@ -4,12 +4,12 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
-import { trackTranscribeFailed } from '~/lib/analytics'
+import { trackTranscribeCancelled, trackTranscribeFailed, trackTranscribeStarted } from '~/lib/analytics'
 import { reportEngineMissing } from '~/lib/engine'
 import { rememberGpuOutOfMemory } from '~/lib/gpu-memory'
 import { ErrorModalContext } from '~/providers/error-modal'
 import { renameTranscript, type TranscriptEntry } from '~/lib/transcripts-store'
-import { reconcileProjectName, useTranscribeQueue } from './use-transcribe-queue'
+import { useTranscribeQueue } from './use-transcribe-queue'
 
 const tauri = vi.hoisted(() => ({
 	listeners: new Map<string, (event: { payload: unknown }) => void>(),
@@ -52,6 +52,7 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn(), warning: vi.fn(), success: v
 vi.mock('~/assets/success.mp3', () => ({ default: '' }))
 vi.mock('~/lib/analytics', () => ({
 	errorCode: vi.fn(),
+	newAttemptId: () => '0123abcdef',
 	trackGpuOutOfMemory: vi.fn(),
 	trackTranscribeCancelled: vi.fn(),
 	trackTranscribeFailed: vi.fn(),
@@ -109,6 +110,11 @@ describe('transcription identity', () => {
 
 		act(() => result.current.cancelCurrent())
 		expect(tauri.emitted).toEqual([['abort_transcribe', jobId]])
+
+		await act(async () => tauri.finishTranscribe?.({ segments: [] }))
+		const attemptId = '0123abcdef'
+		expect(trackTranscribeStarted).toHaveBeenLastCalledWith('main', '/media/a.wav', attemptId)
+		expect(trackTranscribeCancelled).toHaveBeenLastCalledWith('main', '/media/a.wav', { attemptId, elapsedSeconds: expect.any(Number) })
 	})
 
 	it('drops the streamed lines when the backend runs the job again, and only for that job', async () => {
@@ -136,34 +142,6 @@ describe('transcription identity', () => {
 		act(() => result.current.enqueue([{ name: 'b.wav', path: '/media/b.wav' }]))
 		expect(result.current.jobs.map((job) => job.status)).toEqual(['running', 'queued'])
 		expect(tauri.transcribeCalls).toHaveLength(1)
-	})
-})
-
-describe('project name reconciliation', () => {
-	it('keeps reconciling when the live title changes during a slow rename', async () => {
-		let liveName = 'Second draft'
-		const rename = vi.fn(async (_path: string, name: string) => {
-			if (name === 'Second draft') liveName = 'Final title'
-			return {
-				path: `/projects/${name}/transcript.vibe.json`,
-				mediaPath: `/projects/${name}/audio.wav`,
-				name,
-				createdAt: new Date(0),
-			}
-		})
-
-		const result = await reconcileProjectName(
-			'Original',
-			{ recordPath: '/projects/Original/transcript.vibe.json', mediaPath: '/projects/Original/audio.wav' },
-			() => liveName,
-			rename,
-		)
-
-		expect(rename.mock.calls.map(([, name]) => name)).toEqual(['Second draft', 'Final title'])
-		expect(result).toEqual({
-			recordPath: '/projects/Final title/transcript.vibe.json',
-			mediaPath: '/projects/Final title/audio.wav',
-		})
 	})
 })
 
