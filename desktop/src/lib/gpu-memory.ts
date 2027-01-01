@@ -8,8 +8,8 @@ import { deleteConfig, readConfig, usePersisted, writeConfig } from './config-st
  * smaller one may still fit, and the user did not ask to give up the GPU everywhere.
  *
  * Two lists, because the two reasons age differently. Running out of GPU memory is a fact about
- * the model and the card, so it stays (under its original key: models remembered by earlier
- * versions still start on the CPU). Any other GPU failure followed by a CPU retry that worked may
+ * the model and the card, so it stays (what 3.4.0 and earlier remembered was cleared once, see
+ * `migrations/clear-gpu-memory-list`). Any other GPU failure followed by a CPU retry that worked may
  * be a driver problem or a bug, so it is stored with the app version and forgotten by the next one.
  * Either is cleared for a model when the user turns "Transcribe on the CPU" off.
  */

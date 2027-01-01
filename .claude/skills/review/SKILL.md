@@ -121,8 +121,16 @@ once. Clicks made meanwhile are kept.
 - `start`: build that idea, as planned, in its own branch and PR. It approves the work, not the merge.
 - `answer`: the choice for `ask`. Apply it.
 
+The user works on the same computer while the agents do. Tell every agent to start builds, tests and linters with
+`.claude/skills/review/heavy.py CMD…`, and anything that runs a speech model with `heavy.py --gpu CMD…`: they take turns,
+so the computer stays cool and timings are true. Speed comes from agents thinking in parallel, not from parallel builds.
+
 The user looks at the board, not at the session. Ask every question that matters there, with the answers as
-buttons: `board.py say "Split transcribe.rs?" "Split" "Leave it"`. It pops up over whatever is open; without answers it is a note, which only puts a dot on the button.
+buttons: `board.py ask "Split transcribe.rs?" "Split at the end" "Leave it" --why "It passed 700 lines"`. Your advice is
+the first answer. It stays above the cards, one question at a time, until it is answered, and the answer is kept in the
+talk; it comes as a `reply` with the `question`, in their own words if they typed it. Answers
+offered on a card are listed there too. When something settles a question elsewhere: `board.py answered "transcribe.rs"`.
+`board.py show` ends with what is open. `say` is for notes only.
 
 Only the user clicks. Never post to the board's API or mark a card approved yourself. To try the board out,
 use `--dir <scratch>` and another `--port`.

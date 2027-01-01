@@ -362,7 +362,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 						const { code, message } = errorParts(error)
 						if (!onCpu && isGpuOutOfMemory(code, message) && (await reloadOnCpu(current))) {
 							onCpu = true
-							rememberGpuOutOfMemory(current.modelPath)
+							// A process that died on an allocation ran out of system memory: no reason to leave the GPU for good.
+							if (code === serverErrorCodes.GPU_OUT_OF_MEMORY) rememberGpuOutOfMemory(current.modelPath)
 							trackGpuOutOfMemory('main', { attemptId, signal: code === serverErrorCodes.GPU_OUT_OF_MEMORY ? 'error_code' : 'process_death' })
 							toast.warning(m.gpuFallbackToCpu(), { position: 'bottom-center', duration: 8000 })
 							// Back to the queue for one more try; on the CPU an overflow is the plain error.
