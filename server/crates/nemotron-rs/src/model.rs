@@ -226,7 +226,7 @@ impl Model {
         mut on_segment: impl FnMut(&Transcription),
         mut on_progress: impl FnMut(i32),
     ) -> Result<LongFormTranscription> {
-        let ranges = vad.segments(samples)?;
+        let ranges = vad.segments_cancellable(samples, &mut should_abort)?;
         let total_samples = ranges
             .iter()
             .map(|range| range.end_sample.saturating_sub(range.start_sample))

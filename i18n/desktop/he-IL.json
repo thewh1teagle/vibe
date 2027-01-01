@@ -236,8 +236,8 @@
 	"recordingShortcutEnabledInfo": "התחלה או עצירה של הקלטה מכל מקום.",
 	"recordingShortcut": "קיצור דרך",
 	"recordingShortcutInfo": "מקליט את המקורות שנבחרו בלשונית ההקלטה. לחצו פעם אחת כדי להתחיל ופעם נוספת כדי לעצור.",
-	"meetPermission": "זיהוי Google Meet",
-	"meetPermissionInfo": "דורש הרשאת הקלטת מסך. Zoom ו-Teams עובדים גם בלעדיה.",
+	"meetPermission": "זיהוי Google Meet ו-Cal Video",
+	"meetPermissionInfo": "דורש הרשאת הקלטת מסך כדי לקרוא את כותרות חלונות הדפדפן. Zoom ו-Teams עובדים גם בלעדיה.",
 	"microphonePermission": "מיקרופון",
 	"microphonePermissionInfo": "נדרשת הרשאה להקלטת שמע מהמיקרופון.",
 	"systemAudioPermission": "שמע המערכת",
@@ -676,7 +676,8 @@
 	"exportAllFinished": "ייצוא כל המושלמים ({count})",
 	"batchLabel": "אצווה",
 	"batchProgress": "{done} מתוך {total}",
-	"batchTimeLeft": "כ-{minutes} דקות נותרו",
+	"batchTimeLeft": "עוד בערך {time}",
+	"timeLeftUnderMinute": "נותרה פחות מדקה",
 	"batchFinishedTitle": "האצווה הסתיימה",
 	"batchFinishedHeadline": "האצווה הסתיימה · {total} קבצים תוך {minutes} דקות",
 	"batchFinishedFiles": "{count} קבצים תומללו",
@@ -841,5 +842,11 @@
 	"rosettaNoticeTitle": "Vibe פועל במצב Intel על Mac עם Apple silicon",
 	"rosettaNoticeBody": "הגרסה ל-Apple silicon מהירה בהרבה.",
 	"rosettaNoticeDownload": "הורדה",
-	"close": "סגירה"
+	"close": "סגירה",
+	"dictionary": "מילון",
+	"dictionaryInfo": "תיקון שמות ומונחים שהמודל טועה בהם.",
+	"dictionaryNote": "מחליף מילים שלמות בתמלולים חדשים ובהכתבה. תמלולים שמורים לא משתנים.",
+	"dictionaryFrom": "נשמע כמו",
+	"dictionaryTo": "לכתוב כך",
+	"dictionaryAdd": "הוספה"
 }

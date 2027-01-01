@@ -96,7 +96,7 @@ function isSpace(char: string): boolean {
 }
 
 /** Character ranges of the segment's words, or null when they do not spell the segment's text. */
-function wordRanges(segment: Segment): Timed[] | null {
+export function wordRanges(segment: Segment): Timed[] | null {
 	const words = segment.words
 	if (!words?.length) return null
 	const text = segment.text
@@ -201,7 +201,18 @@ function wordStream(segments: Segment[]): Unit[] {
 				const stop = Math.max(start, Math.min(segmentStop, Math.round(ends)))
 				clock = start
 				const ideographic = wide && NO_SPACE_SCRIPT.test(text.slice(from, to))
-				units.push({ segment: index, from, to, start, stop, end: stop, speaker, spaced: piece === 0, timed: words !== null, weight: (to - from) * (ideographic ? 2 : 1) })
+				units.push({
+					segment: index,
+					from,
+					to,
+					start,
+					stop,
+					end: stop,
+					speaker,
+					spaced: piece === 0,
+					timed: words !== null,
+					weight: (to - from) * (ideographic ? 2 : 1),
+				})
 				median.add(stop - start)
 			}
 		}
