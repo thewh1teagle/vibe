@@ -496,6 +496,8 @@
 	"fromLink": "लिंक से",
 	"newSession": "नया",
 	"editLine": "पंक्ति संपादित करें",
+	"lineDeleted": "पंक्ति हटाई गई",
+	"undo": "पूर्ववत करें",
 	"noMatchingLines": "कोई मेल खाती पंक्ति नहीं।",
 	"play": "चलाएँ",
 	"pause": "रोकें",

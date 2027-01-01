@@ -496,6 +496,8 @@
 	"fromLink": "Von Link",
 	"newSession": "Neu",
 	"editLine": "Zeile bearbeiten",
+	"lineDeleted": "Zeile gelöscht",
+	"undo": "Rückgängig",
 	"noMatchingLines": "Keine passenden Zeilen.",
 	"play": "Abspielen",
 	"pause": "Pause",

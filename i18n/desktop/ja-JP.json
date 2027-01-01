@@ -496,6 +496,8 @@
 	"fromLink": "リンクから",
 	"newSession": "新規",
 	"editLine": "行を編集",
+	"lineDeleted": "行を削除しました",
+	"undo": "元に戻す",
 	"noMatchingLines": "一致する行はありません。",
 	"play": "再生",
 	"pause": "一時停止",

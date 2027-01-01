@@ -496,6 +496,8 @@
 	"fromLink": "Do link",
 	"newSession": "Novo",
 	"editLine": "Editar linha",
+	"lineDeleted": "Linha excluída",
+	"undo": "Desfazer",
 	"noMatchingLines": "Nenhuma linha encontrada.",
 	"play": "Reproduzir",
 	"pause": "Pausar",

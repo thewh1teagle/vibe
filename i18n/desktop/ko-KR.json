@@ -496,6 +496,8 @@
 	"fromLink": "링크에서",
 	"newSession": "새로 만들기",
 	"editLine": "줄 편집",
+	"lineDeleted": "줄을 삭제했습니다",
+	"undo": "실행 취소",
 	"noMatchingLines": "일치하는 줄이 없습니다.",
 	"play": "재생",
 	"pause": "일시정지",

@@ -385,6 +385,30 @@ export function replaceSentence(segments: Segment[], sentence: Sentence, text: s
 	})
 }
 
+/**
+ * The stored segments without one sentence. A segment left empty is removed; one that only lost a
+ * part keeps the timings of the words that stay and no longer covers the time of the ones that went.
+ */
+export function deleteSentence(segments: Segment[], sentence: Sentence): Segment[] {
+	const spans = new Map(sentence.spans.map((span) => [span.segment, span]))
+	return segments.flatMap((segment, index) => {
+		const span = spans.get(index)
+		if (!span) return [segment]
+		const text = splice(segment.text, span.from, span.to, null)
+		if (!text.trim()) return []
+		const changed: Segment = { ...segment, text }
+		const inside = (time: number) => Math.min(Math.max(time, segment.start), segment.stop)
+		if (!segment.text.slice(0, span.from).trim()) changed.start = inside(sentence.stop)
+		else if (!segment.text.slice(span.to).trim()) changed.stop = inside(sentence.start)
+		const ranges = wordRanges(segment)
+		changed.words = segment.words
+			?.filter((word) => word.text.trim())
+			.filter((_, position) => ranges && (ranges[position].to <= span.from || ranges[position].from >= span.to))
+		if (!wordRanges(changed)) delete changed.words
+		return [changed]
+	})
+}
+
 /** The segments a row touches (for assigning a speaker). */
 export function segmentsOf(paragraph: Paragraph): number[] {
 	const indexes = new Set<number>()
