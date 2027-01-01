@@ -38,6 +38,7 @@ server reads PR number, commit, CI, conflicts and merges from GitHub by branch n
                 "cost": "Does nothing in the phone page", "at": "desktop/src/lib/copy.ts:12-30"}],
  "notes": [{"kind": "library", "text": "fs4, a small Rust crate, on every OS"}],
  "qa": [{"q": "What about summaries?", "a": "The open tab is copied."}],
+ "replies": ["⌨️ Without the shortcut", "📄 Copy the summary too"],
  "ask": {"q": "Keep the shortcut?", "options": ["Yes", "No"]},
  "tested": [{"on": "Unit tests", "ok": true}, {"on": "Windows", "ok": false}]}
 ```
@@ -55,6 +56,8 @@ server reads PR number, commit, CI, conflicts and merges from GitHub by branch n
   cost. A click opens those lines as a diff. `put` refuses `ready` without them.
 - The server adds what the diff itself says (new libraries, permissions, settings, `unsafe`, addresses, size),
   so a card cannot leave it out.
+- **replies** are answers the maintainer is likely to want on this very card, in their words, as buttons: up to 4,
+  44 characters each, with an emoji. Never generic ones ("Explain", "What are the risks?"): leave them out instead.
 - **notes** are what the maintainer would be angry to learn later: `library` (new dependency or shipped
   binary, on which OS), `data` (user data, telemetry), `deploy` (live on merge), `risk`.
   None? Leave it out.

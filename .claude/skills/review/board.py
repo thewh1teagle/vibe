@@ -28,7 +28,7 @@ STATUSES = ("idea", "working", "ready", "fixing", "approved", "later", "merged",
 UNDO_SECONDS = 4
 # Limits are the point of the board: a card is looked at, not read.
 LIMITS = {"why": 40, "title": 60, "impact": 90, "note": 90, "q": 70, "a": 180, "reply": 400, "say": 40, "chip": 34, "changed": 90,
-          "verdict": 90, "what": 60, "instead": 60, "cost": 80}
+          "verdict": 90, "what": 60, "instead": 60, "cost": 80, "replies": 44}
 NOTE_KINDS = ("library", "data", "deploy", "risk")
 LEVELS = ("ok", "look", "stop")
 
@@ -93,9 +93,11 @@ def check(card):
             limit(key, item.get(key, ""), key)
         if not re.fullmatch(r"[^:]+:\d+(-\d+)?", item.get("at", "")):
             problems.append(f"decision '{item.get('what')}': at must be path:from-to")
+    for text in card.get("replies", []):
+        limit("replies", text, "reply")
     for item in card.get("qa", []):
         limit("q", item["q"], "question"); limit("a", item["a"], "answer")
-    for count, key in ((3, "notes"), (4, "qa"), (4, "decisions"), (4, "plan")):
+    for count, key in ((3, "notes"), (4, "qa"), (4, "decisions"), (4, "plan"), (4, "replies")):
         if len(card.get(key, [])) > count:
             problems.append(f"{key}: at most {count}, keep the ones that could change the decision")
     visual = card.get("visual") or {}
