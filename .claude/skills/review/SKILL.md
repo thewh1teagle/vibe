@@ -42,7 +42,8 @@ server reads PR number, commit, CI, conflicts and merges from GitHub by branch n
  "tested": [{"on": "Unit tests", "ok": true}, {"on": "Windows", "ok": false}]}
 ```
 
-- **why**: the reason in a few plain words, as you would say it aloud. It is shown in handwriting.
+- **why**: the reason in a few plain words that stand on their own (no "because"). It is shown in handwriting
+  under the title. `impact` holds the evidence and appears only in the opened details.
 - **visual** `app`: the real frontend of both versions with Tauri mocked, live and clickable. `steps`:
   `click T`, `type T << text`, `key Meta+f`, `wait 500`, where T is `text=…`, `label=…` (an icon's name) or a CSS selector.
   Also `beforeSteps`, `afterSteps`, `lang` ("he-IL"), `settings` (keys of app_config.json), `storage`
@@ -63,8 +64,9 @@ server reads PR number, commit, CI, conflicts and merges from GitHub by branch n
 - A PR built on another one waits for it: Merge stays off until then. When GitHub shows `main` as its base
   anyway, name the other branch in `"on"`.
 - Work in progress gets a card with only `id` and `title`.
-- When a PR changes after a comment: `put` it again with `"changed": "what is different"` and
-  `"status": "ready"`.
+- When a PR changes after a comment: `put` it again with `"changed": "what is different now"` and
+  `"status": "ready"`. It comes back first in line, with the comment and your `changed` side by side. Always
+  close the loop: a comment never ends without `changed` or a `--say` answer.
 
 ## Ideas
 

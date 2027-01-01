@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Review</title>
 <!-- The handwriting, Hebrew and Latin. Offline the line shows in the system's cursive. -->
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gveret+Levin&display=swap" referrerpolicy="no-referrer">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playpen+Sans+Hebrew:wght@600&display=swap" referrerpolicy="no-referrer">
 <style>
 /* One screen, three things: the title, the picture, one sentence. Everything else opens on a click. */
 :root { color-scheme: light dark; --bg: light-dark(#fff, #0c0c0d); --soft: light-dark(#f7f7f8, #141416); --hover: light-dark(#f0f0f2, #1c1c1f); --line: light-dark(#00000014, #ffffff14);
 	--text: light-dark(#111113, #f2f2f3); --dim: light-dark(#6e6e76, #8f8f98); --ink: light-dark(#111113, #fff); --paper: light-dark(#fff, #0c0c0d);
 	--good: light-dark(#1a7f4b, #4cc38a); --warn: light-dark(#a15c00, #f0b456); --bad: light-dark(#c62f2f, #ff7b72); --mark: #ff5c38; }
 * { box-sizing: border-box; }
-body { margin: 0; height: 100vh; display: grid; grid-template-columns: 284px minmax(0, 1fr); background: var(--bg); color: var(--text); font: 14px/1.5 Inter, -apple-system, 'Segoe UI', system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow: hidden; }
+body { margin: 0; height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--bg); color: var(--text); font: 14px/1.5 Inter, -apple-system, 'Segoe UI', system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow: hidden; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: start; }
 :focus-visible { outline: 2px solid color-mix(in srgb, var(--ink) 55%, transparent); outline-offset: 2px; }
 a { color: inherit; text-decoration: none; } a:hover { color: var(--text); }
@@ -20,33 +20,44 @@ a { color: inherit; text-decoration: none; } a:hover { color: var(--text); }
 .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
 .dot { flex: none; width: 7px; height: 7px; border-radius: 9px; background: var(--level, var(--line)); }
 
-nav { background: var(--soft); border-inline-end: 1px solid var(--line); padding: 20px 10px; overflow: auto; scrollbar-width: none; }
-nav h1 { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; margin: 0 10px 18px; }
-#live { width: 7px; height: 7px; border-radius: 9px; background: var(--warn); } #live.on { background: var(--good); }
-nav h1 span { margin-inline-start: auto; color: var(--dim); font-weight: 400; font-variant-numeric: tabular-nums; }
-nav button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border-radius: 8px; color: var(--dim); }
-nav button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-nav .kinds { display: flex; gap: 2px; margin: -6px 0 12px; padding: 3px; border-radius: 10px; background: var(--hover); } nav .kinds button { justify-content: center; padding: 4px 6px; border-radius: 7px; font-size: 13px; } nav .kinds button[aria-pressed=true] { background: var(--bg); color: var(--text); box-shadow: 0 1px 2px #0003; }
-nav .ready button { color: var(--text); }
-nav button:hover { background: var(--hover); } nav button.on { background: light-dark(#e9e9ec, #232327); color: var(--text); }
-nav summary { list-style: none; cursor: pointer; color: var(--dim); font-size: 13px; padding: 7px 10px; margin-top: 8px; border-radius: 8px; } nav summary:hover { color: var(--text); } nav summary::-webkit-details-marker { display: none; }
+nav { display: flex; align-items: center; gap: 4px; padding: 14px 48px; border-bottom: 1px solid var(--line); }
+nav button { padding: 7px 14px; border-radius: 9px; color: var(--dim); font-size: 15px; white-space: nowrap; } nav button:hover { color: var(--text); }
+nav button[aria-selected=true] { background: var(--hover); color: var(--text); font-weight: 500; } nav button sup { font-size: 12px; font-weight: 400; color: var(--dim); margin-inline-start: 6px; vertical-align: 1px; font-variant-numeric: tabular-nums; }
+#live { width: 7px; height: 7px; border-radius: 9px; background: var(--warn); margin-inline-end: 12px; } #live.on { background: var(--good); }
+nav .end { margin-inline-start: auto; display: flex; align-items: center; gap: 2px; } nav .end button { padding: 5px 10px; font-size: 13px; } nav .end button[aria-pressed=true] { color: var(--text); }
+nav .step { display: flex; align-items: center; margin-inline-start: 14px; padding-inline-start: 14px; border-inline-start: 1px solid var(--line); } nav .step button { font-variant-numeric: tabular-nums; }
 
-main { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
-#scroll { flex: 1; overflow: auto; padding: 44px 48px 24px; }
+/* How far along the round is: one piece per PR, always in sight. */
+#run { display: flex; align-items: center; gap: 20px; padding: 12px 48px 0; } #run:empty { display: none; }
+#run strong { font-size: 22px; font-weight: 600; letter-spacing: -.02em; white-space: nowrap; font-variant-numeric: tabular-nums; } #run strong small { font-size: 13px; font-weight: 400; color: var(--dim); letter-spacing: 0; margin-inline-start: 8px; }
+#run .bar { flex: 1; display: flex; gap: 3px; } #run .bar button { position: relative; flex: 1; min-width: 4px; height: 30px; display: grid; align-items: center; }
+#run .bar i { height: 7px; border-radius: 4px; background: light-dark(#dcdce0, #2c2c31); transition: height .15s, background .3s; } #run .bar button:hover i { height: 13px; background: var(--dim); }
+#run .bar .gone i { background: var(--good); } #run .bar .asked i { background: var(--warn); } #run .bar .here i { height: 15px; background: var(--ink); }
+#run .bar button:hover::after { content: attr(aria-label); position: absolute; top: 30px; inset-inline-start: 50%; transform: translateX(50%); z-index: 5; padding: 5px 11px; border-radius: 8px; background: var(--ink); color: var(--paper); font-size: 13px; white-space: nowrap; pointer-events: none; } [dir=ltr] #run .bar button:hover::after { transform: translateX(-50%); }
+#run .bar button:nth-child(-n+5):hover::after { inset-inline: 0 auto; transform: none; } #run .bar button:nth-last-child(-n+5):hover::after { inset-inline: auto 0; transform: none; }
+
+/* The overview of a tab: what there is, before opening one. */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; max-width: 1240px; margin: auto; }
+.grid button { display: flex; flex-direction: column; min-height: 132px; padding: 20px 22px; border-radius: 14px; background: var(--soft); transition: background .12s, transform .12s; } .grid button:hover { background: var(--hover); transform: translateY(-2px); }
+.grid .why { font-size: 16px; margin: 8px 0 12px; } .grid b { font-size: 17px; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; } .grid p:not(.why) { margin: 6px 0 14px; color: var(--dim); font-size: 13.5px; }
+.grid small { display: flex; align-items: center; gap: 8px; margin-top: auto; font-size: 12.5px; color: var(--dim); }
+
+main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#scroll { flex: 1; overflow: auto; padding: 30px 48px 20px; }
 .card { max-width: 1240px; margin: auto; } .card.new { animation: in .18s ease-out; }
 @keyframes in { from { opacity: 0; transform: translateY(4px); } }
-.why { width: fit-content; margin: -14px 0 8px; font: 27px/1.2 'Gveret Levin', 'Bradley Hand', 'Segoe Print', cursive; color: var(--mark); transform: rotate(-1.2deg); }
+.why { width: fit-content; margin: 8px 0 24px; font: 600 20px/1.35 'Playpen Sans Hebrew', 'Bradley Hand', 'Segoe Print', cursive; color: var(--mark); transform: rotate(-.8deg); }
 header { display: flex; align-items: baseline; gap: 14px; }
 header h2 { font-size: 30px; font-weight: 600; line-height: 1.2; letter-spacing: -.022em; margin: 0; }
 header small { margin-inline-start: auto; display: flex; gap: 12px; font-size: 13px; color: var(--dim); white-space: nowrap; }
-.impact { color: var(--dim); font-size: 16px; margin: 6px 0 28px; }
-.changed { margin: -14px 0 24px; } .changed::before { content: '↻ '; color: var(--good); }
+.impact { color: var(--dim); margin: 0 0 12px; }
+.back { margin: -12px 0 24px; padding: 14px 18px; border-radius: 12px; background: var(--soft); } .back p { margin: 0; } .back p + p { margin-top: 4px; font-weight: 500; } .back b { font-weight: 500; color: var(--dim); margin-inline-end: 8px; }
 
 .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .sides.one { grid-template-columns: 1fr; }
 .side { min-width: 0; } .side > b { display: block; font-size: 13px; font-weight: 500; color: var(--dim); margin-bottom: 10px; } .side.after > b { color: var(--text); }
-.frame { position: relative; height: clamp(260px, calc(100vh - 400px), 560px); border-radius: 12px; overflow: hidden; background: var(--soft); box-shadow: 0 0 0 1px var(--line), 0 12px 32px -12px #0006; }
-.sides.full .frame { height: calc(100vh - 290px); }
+.frame { position: relative; height: clamp(240px, calc(100vh - 520px), 620px); border-radius: 12px; overflow: hidden; background: var(--soft); box-shadow: 0 0 0 1px var(--line), 0 12px 32px -12px #0006; }
+.sides.full .frame { height: calc(100vh - 400px); }
 .frame iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; transition: opacity .25s; }
 .frame.loading iframe { opacity: 0; }
 .frame.loading::after { content: ''; position: absolute; inset: 0; margin: auto; width: 18px; height: 18px; border: 2px solid var(--line); border-top-color: var(--dim); border-radius: 50%; animation: spin .8s linear infinite; }
@@ -81,22 +92,22 @@ footer textarea { flex: 1; min-width: 80px; height: 44px; resize: none; font: in
 footer button { height: 44px; padding: 0 18px; border-radius: 12px; color: var(--dim); } footer button:hover { background: var(--hover); color: var(--text); }
 footer .merge { background: var(--ink); color: var(--paper); font-weight: 600; padding: 0 30px; } footer .merge:hover { background: var(--ink); color: var(--paper); opacity: .88; } footer .merge:disabled { opacity: .3; cursor: default; }
 .empty { display: grid; place-items: center; height: 60vh; font-size: 18px; color: var(--dim); text-align: center; }
-@media (max-width: 1000px) { body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); } nav { display: flex; padding: 8px; border: 0; } nav h1 { margin: 6px 10px; } nav > div { display: flex; } nav button span { max-width: 180px; } nav details { display: none; } main { height: auto; min-height: 0; } #scroll { padding: 20px; } footer { padding: 10px 20px 16px; } header h2 { font-size: 24px; } }
+@media (max-width: 1000px) { #run { padding: 8px 16px 0; } nav { padding: 10px 16px; overflow-x: auto; scrollbar-width: none; } #scroll { padding: 20px; } footer { padding: 10px 20px 16px; } header h2 { font-size: 24px; } }
 @media (max-width: 760px) { .sides { grid-template-columns: 1fr; } .frame { height: 34vh; } .plain { height: auto; } footer { flex-wrap: wrap; } footer textarea { flex-basis: 100%; order: -1; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
-<nav id="nav"></nav>
+<div id="top"><nav id="nav"></nav><div id="run"></div></div>
 <main><div id="scroll"></div><footer id="foot"></footer></main>
 <script>
 const WORDS = {
-	en: { before: 'Before', after: 'After', ready: 'Waiting for you', busy: 'Claude is on it', merged: 'Merged', first: 'After', kinds: { all: 'All', feat: 'Features', fix: 'Fixes' }, later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to Claude',
-		listening: 'Claude gets your clicks', away: 'Claude is busy, clicks are kept', loading: 'Starting the app…', full: 'Whole window', zoom: 'Zoom in', done: 'Nothing is waiting for you', preparing: 'Claude is still working on this one',
+	en: { before: 'Before', after: 'After', ready: 'To review', busy: 'In progress', merged: 'Merged', done: 'Done', list: 'Show all', empty: 'Nothing here', left: 'left', passed: (n) => `${n} done`, asked: 'You asked', handling: 'Working on your comment', first: 'After', kinds: { all: 'All', feat: 'Features', fix: 'Fixes' }, later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to Claude',
+		listening: 'Claude gets your clicks', away: 'Claude is busy, clicks are kept', loading: 'Starting the app…', full: 'Whole window', zoom: 'Zoom in', clear: 'Nothing is waiting for you', preparing: 'Claude is still working on this one',
 		library: 'New dependency', decision: 'Decision', data: 'User data', deploy: 'Goes live on merge', risk: 'Risk', conflict: 'Conflict', instead: 'Instead of', decisions: 'Decisions', questions: 'Questions', checked: 'Tested', of: '/', nocode: 'These lines did not change', old: 'The code changed since it was judged', levels: { ok: 'Nothing surprising', look: 'Worth a look', stop: 'Do not merge' },
 		areas: { ui: 'UI', rust: 'Rust', engine: 'Engine', website: 'Website', ci: 'CI', tests: 'Tests', other: 'Other' }, alarms: { library: 'New library', permission: 'Permission', unsafe: 'unsafe', setting: 'New setting', network: 'Address' }, ci: { ok: 'CI passed', fail: 'CI failed', wait: 'CI running', none: '' }, you: 'You', claude: 'Claude', stale: 'This card changed. Look again.' },
-	he: { before: 'לפני', after: 'אחרי', ready: 'מחכה לך', busy: 'Claude עובד על זה', merged: 'מוזג', first: 'אחרי', kinds: { all: 'הכול', feat: 'פיצ׳רים', fix: 'תיקונים' }, later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה ל-Claude',
-		listening: 'Claude מקבל את הלחיצות', away: 'Claude עסוק, הלחיצות נשמרות', loading: 'מפעיל את האפליקציה…', full: 'כל החלון', zoom: 'התקרבות', done: 'שום דבר לא מחכה לך', preparing: 'Claude עדיין עובד על זה',
+	he: { before: 'לפני', after: 'אחרי', ready: 'לביקורת', busy: 'בעבודה', merged: 'מוזג', done: 'הסתיים', list: 'להציג הכול', empty: 'אין כאן כלום', left: 'נשארו', passed: (n) => `עברת על ${n}`, asked: 'ביקשת', handling: 'מטפל בהערה שלך', first: 'אחרי', kinds: { all: 'הכול', feat: 'פיצ׳רים', fix: 'תיקונים' }, later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה ל-Claude',
+		listening: 'Claude מקבל את הלחיצות', away: 'Claude עסוק, הלחיצות נשמרות', loading: 'מפעיל את האפליקציה…', full: 'כל החלון', zoom: 'התקרבות', clear: 'שום דבר לא מחכה לך', preparing: 'Claude עדיין עובד על זה',
 		library: 'ספרייה חדשה', decision: 'החלטה', data: 'נתוני משתמשים', deploy: 'עולה לאוויר במיזוג', risk: 'סיכון', conflict: 'קונפליקט', instead: 'במקום', decisions: 'החלטות', questions: 'שאלות', checked: 'נבדק', of: '/', nocode: 'השורות האלה לא השתנו', old: 'הקוד השתנה מאז הביקורת', levels: { ok: 'אין הפתעות', look: 'שווה מבט', stop: 'לא למזג' },
 		areas: { ui: 'UI', rust: 'Rust', engine: 'מנוע', website: 'אתר', ci: 'CI', tests: 'בדיקות', other: 'אחר' }, alarms: { library: 'ספרייה חדשה', permission: 'הרשאה', unsafe: 'unsafe', setting: 'הגדרה חדשה', network: 'כתובת' }, ci: { ok: 'CI עבר', fail: 'CI נכשל', wait: 'CI רץ', none: '' }, you: 'אתה', claude: 'Claude', stale: 'הכרטיס השתנה. כדאי להסתכל שוב.' },
 }
@@ -112,11 +123,17 @@ const blocker = (item) => state.cards.find((other) => other.id === (item.on ?? i
 /** Feature or fix, from the branch name. */
 let kind = localStorage.getItem('kind') ?? 'all'
 const shown = (item) => kind === 'all' || item.id.startsWith(`${kind}/`)
-const waiting = () => state.cards.filter((item) => item.status === 'ready' && shown(item))
+const GROUPS = { ready: ['ready'], idea: ['idea'], busy: ['approved', 'fixing', 'working'], later: ['later'], done: ['merged', 'closed'] }
+let group = 'ready', listing = true
+const groupOf = (item) => Object.keys(GROUPS).find((name) => GROUPS[name].includes(item.status))
+/** What came back after a comment is first in line. */
+const items = (name = group) => state.cards.filter((item) => GROUPS[name].includes(item.status) && shown(item)).sort((a, b) => Boolean(b.asked) - Boolean(a.asked))
+const waiting = () => items('ready')
+/** Every tab opens on all it holds. */
+function openGroup(name) { group = name; listing = true; full = false; tab = null; render(); $('scroll').scrollTop = 0 }
 function pick(name) {
 	kind = name; localStorage.setItem('kind', name)
-	const next = card() && shown(card()) ? card() : waiting()[0] ?? state.cards.find(shown)
-	if (next && next.id !== current) go(next.id); else render()
+	if (listing) render(); else openGroup(group)
 }
 
 async function act(body) {
@@ -131,9 +148,9 @@ async function poll() {
 		if (next.v !== state.v || next.listening !== listening) { state = next; listening = next.listening; render() }
 	} catch { if (listening !== false) { listening = false; render() } }
 }
-function go(id) { current = id; full = false; tab = isIdea(card(id)) ? 'plan' : null; render(); $('scroll').scrollTop = 0 }
+function go(id) { current = id; listing = false; group = groupOf(card(id)) ?? group; full = false; tab = isIdea(card(id)) ? 'plan' : null; render(); $('scroll').scrollTop = 0 }
 function step(by) {
-	const list = waiting().length ? waiting() : state.cards.filter(shown)
+	const list = items()
 	const index = list.findIndex((item) => item.id === current)
 	if (list.length) go(list[(index + by + list.length) % list.length].id)
 }
@@ -159,7 +176,7 @@ function frame(item, side) {
 }
 const sidesOf = (item) => item.visual.only ? [item.visual.only] : ['before', 'after']
 /** The part of the window both sides show: around everything an arrow points at. */
-function focus(item) {
+function around(item) {
 	const [width, height] = size(item)
 	const all = [...frames.values()].filter((entry) => entry.item.id === item.id && entry.item.sha === item.sha).flatMap((entry) => entry.rects.filter((rect) => !rect.missing))
 	if (full || !all.length || item.visual.focus === 'full') return { x: 0, y: 0, w: width, h: height }
@@ -171,7 +188,7 @@ function focus(item) {
 function place(entry) {
 	const W = entry.box.clientWidth, H = entry.box.clientHeight
 	if (!W) return
-	const area = focus(entry.item), [width, height] = size(entry.item)
+	const area = around(entry.item), [width, height] = size(entry.item)
 	const scale = Math.min(W / area.w, H / area.h)
 	const offset = (start, length, room, total) => { const middle = room / 2 - (start + length / 2) * scale; return total * scale <= room ? (room - total * scale) / 2 : Math.min(0, Math.max(room - total * scale, middle)) }
 	const left = offset(area.x, area.w, W, width), top = offset(area.y, area.h, H, height)
@@ -205,6 +222,8 @@ addEventListener('message', (event) => {
 	entry.rects = event.data.rects.filter((rect) => entry.item.visual.marks?.[rect.index])
 	if (event.data.done && !entry.done) {
 		entry.done = true
+		// The scene clicked inside the app; the keyboard belongs to the board until the maintainer clicks there.
+		if (document.activeElement === entry.view) { entry.view.blur(); window.focus() }
 		entry.box.classList.remove('loading')
 		// Tell Claude when a scene or an arrow did not work, so the maintainer never has to.
 		if (entry.side === 'after' || event.data.problems.length) void fetch('/api/act', { method: 'POST', headers: { 'X-Board': '1' }, body: JSON.stringify({ do: 'scene', id: entry.item.id, problems: event.data.problems }) })
@@ -233,6 +252,12 @@ function visual(item) {
 	}
 	return sides
 }
+function tile(item) {
+	const said = (item.thread ?? []).findLast((line) => line.who === 'claude')?.text
+	return el('button', { onclick: () => go(item.id) }, el('b', { textContent: item.title || item.id }), item.why && el('p', { className: 'why', textContent: item.why }),
+		['fixing', 'working'].includes(item.status) && said && el('p', { textContent: said }),
+		el('small', {}, item.asked && el('span', { className: item.status === 'ready' ? 'good' : 'warn', textContent: item.status === 'ready' ? `✓ ${T.asked}` : T.handling }), el('i', { className: `dot ${item.verdict?.level ?? ''}` }), item.pr ? `#${item.pr}` : item.minutes ? `~${item.minutes} ${T.minutes}` : '', item.pr && item.ci === 'fail' && el('span', { className: 'bad', textContent: T.ci.fail })))
+}
 /** What opens under the sentence, one at a time. Each entry: name, label, content, and whether it needs attention. */
 function tabs(item) {
 	const found = state.facts?.[item.id] ?? { areas: {}, alarms: {} }, list = []
@@ -254,7 +279,7 @@ function more(item) {
 		box.querySelector('.panel')?.remove()
 		bar.replaceChildren(...list.map(([name, label, , attention]) => el('button', { className: attention ? 'warn' : '', ariaExpanded: String(tab === name), textContent: label, onclick: () => { tab = tab === name ? null : name; draw(); box.querySelector('.panel')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) } })))
 		const open = list.find(([name]) => name === tab)
-		if (open) box.append(el('div', { className: 'panel' }, open[2]()))
+		if (open) box.append(el('div', { className: 'panel' }, item.impact && el('p', { className: 'impact', textContent: item.impact }), open[2]()))
 	}
 	box.append(bar); draw()
 	return box
@@ -283,41 +308,42 @@ function render() {
 	T = WORDS[state.lang] ?? WORDS.en
 	document.documentElement.lang = state.lang; document.dir = state.lang === 'he' ? 'rtl' : 'ltr'
 	document.title = `(${state.cards.filter((item) => item.status === 'ready').length}) ${state.title || 'Review'}`
-	if (!card()) current = (waiting()[0] ?? state.cards[0])?.id ?? null
+	if (!card() && !listing) current = items()[0]?.id ?? null
 
-	const nav = $('nav'), opened = new Set(nav.children.length ? [...nav.querySelectorAll('details[open]')].map((node) => node.className) : ['idea'])
-	const handled = state.cards.filter((item) => ['approved', 'merged'].includes(item.status)).length
-	nav.replaceChildren(el('h1', {}, el('i', { id: 'live', className: listening ? 'on' : '', title: listening ? T.listening : T.away }), state.title || 'Review', el('span', { textContent: `${handled}/${state.cards.filter((item) => item.pr).length}` })))
-	nav.append(el('div', { className: 'kinds' }, ...Object.entries(T.kinds).map(([name, label]) => el('button', { ariaPressed: String(kind === name), textContent: label, onclick: () => pick(name) }))))
-	for (const [name, statuses] of [['ready', ['ready']], ['idea', ['idea']], ['busy', ['approved', 'fixing', 'working']], ['later', ['later']], ['merged', ['merged']]]) {
-		const list = state.cards.filter((item) => statuses.includes(item.status) && shown(item))
-		const items = list.map((item) => el('button', { className: item.id === current ? 'on' : '', title: item.title || item.id, onclick: () => go(item.id) }, el('i', { className: `dot ${item.verdict?.level ?? ''}` }), el('span', { textContent: item.title || item.id })))
-		if (!list.length) continue
-		if (name === 'ready') nav.append(el('div', { className: name }, ...items))
-		else nav.append(el('details', { className: name, open: opened.has(name) }, el('summary', { textContent: `${T[name]} ${list.length}` }), ...items))
-	}
+	const nav = $('nav'), list = items(), at = list.findIndex((item) => item.id === current)
+	nav.replaceChildren(el('i', { id: 'live', className: listening ? 'on' : '', title: listening ? T.listening : T.away }),
+		...Object.keys(GROUPS).filter((name) => name === 'ready' || name === group || items(name).length).map((name) => el('button', { ariaSelected: String(name === group), onclick: () => openGroup(name) }, T[name], el('sup', { textContent: items(name).length }))),
+		el('div', { className: 'end' }, ...Object.entries(T.kinds).map(([name, label]) => el('button', { ariaPressed: String(kind === name), textContent: label, onclick: () => pick(name) })),
+			list.length > 0 && el('div', { className: 'step' }, !listing && el('button', { textContent: document.dir === 'rtl' ? '→' : '←', onclick: () => step(-1) }), el('button', { dir: 'ltr', title: T.list, textContent: listing ? list.length : `${at < 0 ? '·' : at + 1} / ${list.length}`, onclick: () => { listing = !listing; if (!listing && !card()) current = list[0].id; render() } }), !listing && el('button', { textContent: document.dir === 'rtl' ? '←' : '→', onclick: () => step(1) }))))
 
-	const item = card()
+	// The whole round, in an order that does not move: green is behind you, yellow went back to Claude.
+	const round = state.cards.filter((item) => item.pr && shown(item) && (['ready', 'approved', 'later', 'merged'].includes(item.status) || (item.asked && item.status === 'fixing')))
+	const left = round.filter((item) => item.status === 'ready').length, number = state.lang === 'he' ? `${T.left} ${left}` : `${left} ${T.left}`
+	$('run').replaceChildren(...(round.length ? [el('strong', {}, number, el('small', { textContent: T.passed(round.length - left) })),
+		el('div', { className: 'bar' }, ...round.map((item) => el('button', { ariaLabel: item.title, className: [!listing && item.id === current && 'here', item.status !== 'ready' && (item.status === 'fixing' ? 'asked' : 'gone')].filter(Boolean).join(' '), onclick: () => go(item.id) }, el('i'))))] : []))
+
+	const item = listing ? null : card()
 	// Redraw the card only when it changed, so a running app keeps its state.
-	const key = JSON.stringify([item, state.facts?.[item?.id], full, T === WORDS.he])
+	const key = JSON.stringify([listing && [group, list], item, state.facts?.[item?.id], full, T === WORDS.he])
 	if (key !== drawn) {
 		drawn = key
 		const scroll = $('scroll')
-		if (!item) scroll.replaceChildren(el('div', { className: 'empty', textContent: T.done }))
+		if (listing && list.length) { frames.clear(); scroll.replaceChildren(el('div', { className: 'grid' }, ...list.map(tile))) }
+		else if (!item) scroll.replaceChildren(el('div', { className: 'empty', textContent: group === 'ready' ? T.clear : T.empty }))
 		else {
 			const look = JSON.stringify([item.id, item.sha, item.visual, T === WORDS.he]), same = scroll.querySelector('.card')?.dataset.id === item.id
 			let body = scroll.querySelector('.card'), middle = body?.querySelector(':scope > .middle')
 			if (!same) { body = el('div', { className: 'card new' }, el('div'), middle = el('div', { className: 'middle' }), el('div')); body.dataset.id = item.id; scroll.replaceChildren(body) }
 			const top = [], bottom = []
-			if (item.why) top.push(el('p', { className: 'why', textContent: item.why }))
 			top.push(el('header', {}, el('h2', { textContent: item.title || item.id }), el('small', {},
 				item.conflict && el('span', { className: 'bad', textContent: T.conflict }),
 				['fail', 'wait'].includes(item.ci) && el('span', { className: item.ci === 'fail' ? 'bad' : 'warn', textContent: T.ci[item.ci] }),
 				isIdea(item) && el('span', { textContent: `~${item.minutes} ${T.minutes}` }),
 				...(item.refs ?? []).map((ref) => el('a', { href: `https://github.com/thewh1teagle/vibe/issues/${ref}`, target: '_blank', rel: 'noreferrer', textContent: `#${ref}` })),
 				item.pr && el('a', { href: `https://github.com/thewh1teagle/vibe/pull/${item.pr}`, target: '_blank', rel: 'noreferrer', textContent: `#${item.pr}` }))),
-				el('p', { className: 'impact', textContent: item.impact ?? '' }))
-			if (item.changed) top.push(el('p', { className: 'changed', textContent: item.changed }))
+				el('p', { className: 'why', textContent: item.why ?? '' }))
+			const reply = item.changed ?? (item.status === 'ready' && item.asked ? item.thread?.findLast((line) => line.who === 'claude')?.text : null)
+			if (item.asked || reply) top.push(el('div', { className: 'back' }, item.asked && el('p', {}, el('b', { textContent: T.asked }), item.asked), el('p', { className: item.status === 'ready' ? 'good' : 'warn' }, item.status === 'ready' ? `✓ ${reply ?? ''}` : T.handling)))
 			if (middle.dataset.look !== look) {
 				frames.clear()
 				middle.dataset.look = look
@@ -336,7 +362,7 @@ function render() {
 	}
 	foot(item)
 }
-const nextUp = () => { const list = waiting(); return list[(list.findIndex((item) => item.id === current) + 1) % list.length] }
+const nextUp = () => { const list = items(); return list[(list.findIndex((item) => item.id === current) + 1) % list.length] }
 function foot(item) {
 	const box = $('foot'), key = item ? `${item.id}|${item.status}|${item.sha}|${item.conflict}|${blocker(item)?.id}|${state.lang}` : ''
 	if (box.dataset.key === key) return
@@ -361,6 +387,7 @@ async function approve() {
 	if (await act({ do: 'merge', id: item.id, sha: item.sha }) && next && next.id !== item.id) go(next.id)
 }
 addEventListener('keydown', (event) => {
+	if (event.key === 'Escape' && !/TEXTAREA/.test(event.target.tagName)) { listing = true; return render() }
 	if (/TEXTAREA|INPUT/.test(event.target.tagName) || event.metaKey || event.ctrlKey || event.altKey) return
 	const key = event.code
 	if (key === 'KeyM') document.querySelector('.merge:not(:disabled)')?.click()

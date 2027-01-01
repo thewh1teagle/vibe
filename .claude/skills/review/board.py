@@ -404,6 +404,8 @@ class Handler(BaseHTTPRequestHandler):
             elif kind == "comment" and str(act.get("text", "")).strip():
                 event["text"] = str(act["text"]).strip()[:4000]
                 card.setdefault("thread", []).append({"who": "you", "text": event["text"]})
+                card["asked"] = event["text"][:160]  # stays on the card until it is merged
+                card.pop("changed", None)
                 card["status"] = card["status"] if card["status"] in ("working", "idea") else "fixing"
             elif kind == "answer" and act.get("choice") in card.get("ask", {}).get("options", []):
                 card["ask"]["choice"] = event["choice"] = act["choice"]
