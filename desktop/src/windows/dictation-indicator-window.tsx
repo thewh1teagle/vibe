@@ -48,7 +48,14 @@ export default function DictationIndicatorWindow() {
 				<img src={logoUrl} alt="" className="h-6 w-6 shrink-0 rounded-full" />
 				<span className="h-5 w-px bg-white/12" />
 				<span className="shrink-0">{content.icon}</span>
-				<span className="truncate">{content.label}</span>
+				{state.status === 'recording' && state.replacementMicrophone ? (
+					<span className="min-w-0 text-xs leading-4">
+						<span className="block truncate text-amber-300">{m.recordingDeviceNotOpenedTitle()}</span>
+						<bdi className="block truncate text-zinc-400">{state.replacementMicrophone}</bdi>
+					</span>
+				) : (
+					<span className="truncate">{content.label}</span>
+				)}
 			</div>
 		</div>
 	)

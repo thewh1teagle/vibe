@@ -1,6 +1,7 @@
 mod devices;
 mod exit;
 mod process;
+mod recovery;
 #[cfg(test)]
 mod tests;
 
@@ -16,6 +17,7 @@ use tokio_util::codec::{FramedRead, LinesCodec};
 use tokio_util::io::{ReaderStream, StreamReader};
 
 pub use devices::list_gpu_devices;
+pub use recovery::{is_out_of_memory, load_with_recovery, Failure, Recovery, Setup};
 
 const MAX_EVENT_LINE_LENGTH: usize = 64 * 1024 * 1024;
 
@@ -129,6 +131,30 @@ pub async fn death_report(state: &tokio::sync::Mutex<crate::setup::ServerState>,
         .as_mut()?
         .death_report(context, exit::DeathPhase::Transcribing)
         .await
+}
+
+/// How the engine is set up right now and how it died, if it did.
+pub struct FailedEngine {
+    pub setup: Setup,
+    pub illegal_instruction: bool,
+    /// See [`exit::is_killed`].
+    pub killed: bool,
+}
+
+/// What to know about the engine before trying again after a failed transcription. `None` when no
+/// engine was started.
+pub async fn engine_after_failure(state: &tokio::sync::Mutex<crate::setup::ServerState>) -> Option<FailedEngine> {
+    let mut state = state.lock().await;
+    let process = state.process.as_mut()?;
+    let setup = Setup {
+        no_gpu: !process.loaded_model()?.gpu,
+        cpu_variant: process.cpu_variant(),
+    };
+    Some(FailedEngine {
+        setup,
+        illegal_instruction: process.died_with_illegal_instruction(),
+        killed: process.was_killed(),
+    })
 }
 
 /// What the sidecar printed lately, for an error that is not a death but that its

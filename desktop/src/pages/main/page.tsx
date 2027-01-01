@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
+import { useAppShortcut } from '~/lib/app-shortcut'
 import Layout, { SIDEBAR_STORAGE_KEY, TOGGLE_SIDEBAR_EVENT } from '~/components/layout'
 import IdleHero from './components/idle-hero'
 import PlayerBar from './components/player-bar'
@@ -115,6 +116,9 @@ function PlayerSlot() {
 
 function Shell() {
 	const showSidebar = useShowSidebar()
+	const { browse, startNew } = useSession()
+	useAppShortcut('new', startNew)
+	useAppShortcut('open', () => void browse())
 
 	return (
 		<Layout

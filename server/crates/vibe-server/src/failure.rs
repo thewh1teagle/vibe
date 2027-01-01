@@ -18,24 +18,39 @@ pub fn failure_code(err: &anyhow::Error, on_gpu: bool) -> &'static str {
 }
 
 fn cause_code(cause: &(dyn std::error::Error + 'static), on_gpu: bool) -> Option<&'static str> {
-    let backend = if let Some(error) = cause.downcast_ref::<whisper_rs::Error>() {
+    let backend: Option<&str> = if let Some(error) = cause.downcast_ref::<whisper_rs::Error>() {
         match error {
             whisper_rs::Error::OutOfMemory { gpu: true, .. } => return Some("gpu_out_of_memory"),
             whisper_rs::Error::OutOfMemory { gpu: false, .. } | whisper_rs::Error::InsufficientMemory { .. } => {
                 return Some("out_of_memory")
             }
-            other => matches!(other, whisper_rs::Error::Backend(_)),
+            whisper_rs::Error::Backend(what) => Some(what),
+            _ => None,
         }
     } else if let Some(error) = cause.downcast_ref::<parakeet_rs::Error>() {
-        matches!(error, parakeet_rs::Error::Backend(_))
+        match error {
+            parakeet_rs::Error::Backend(what) => Some(what),
+            _ => None,
+        }
     } else if let Some(error) = cause.downcast_ref::<nemotron_rs::Error>() {
-        matches!(error, nemotron_rs::Error::Backend(_))
+        match error {
+            nemotron_rs::Error::Backend(what) => Some(what),
+            _ => None,
+        }
     } else if let Some(error) = cause.downcast_ref::<zipformer_rs::Error>() {
-        matches!(error, zipformer_rs::Error::Backend(_))
+        match error {
+            zipformer_rs::Error::Backend(what) => Some(what),
+            _ => None,
+        }
     } else {
-        false
+        None
     };
-    (backend && on_gpu).then_some("gpu_error")
+    match backend? {
+        _ if on_gpu => Some("gpu_error"),
+        // On the CPU, placing a graph only fails when its buffer cannot be allocated.
+        "ggml_gallocr_alloc_graph" | "ggml_backend_sched_alloc_graph" => Some("out_of_memory"),
+        _ => None,
+    }
 }
 
 /// Whether an io error means the volume is full. The kind covers what std maps;
@@ -63,13 +78,26 @@ mod tests {
         let errors: [anyhow::Error; 4] = [
             whisper_rs::Error::Backend("encoder graph compute").into(),
             parakeet_rs::Error::Backend("ggml graph compute").into(),
-            nemotron_rs::Error::Backend("ggml_backend_sched_alloc_graph").into(),
-            zipformer_rs::Error::Backend("ggml_gallocr_alloc_graph").into(),
+            nemotron_rs::Error::Backend("ggml graph compute").into(),
+            zipformer_rs::Error::Backend("ggml graph compute").into(),
         ];
         for error in &errors {
             assert_eq!(failure_code(error, true), "gpu_error", "{error}");
             // Nothing to fall back to from the CPU.
             assert_eq!(failure_code(error, false), "internal_error", "{error}");
+        }
+    }
+
+    #[test]
+    fn a_graph_that_found_no_memory_says_so_on_the_cpu() {
+        let errors: [anyhow::Error; 3] = [
+            parakeet_rs::Error::Backend("ggml_gallocr_alloc_graph").into(),
+            nemotron_rs::Error::Backend("ggml_backend_sched_alloc_graph").into(),
+            zipformer_rs::Error::Backend("ggml_gallocr_alloc_graph").into(),
+        ];
+        for error in &errors {
+            assert_eq!(failure_code(error, false), "out_of_memory", "{error}");
+            assert_eq!(failure_code(error, true), "gpu_error", "{error}");
         }
     }
 

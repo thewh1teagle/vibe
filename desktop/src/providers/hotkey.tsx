@@ -5,7 +5,7 @@ import { listen } from '@tauri-apps/api/event'
 import { register, unregister, isRegistered } from '@tauri-apps/plugin-global-shortcut'
 import * as clipboard from '@tauri-apps/plugin-clipboard-manager'
 import { errorCode, trackTranscribeFailed, trackTranscribeStarted, trackTranscribeSucceeded } from '~/lib/analytics'
-import { AudioDevice, selectInputDevice } from '~/lib/audio'
+import { AudioDevice, selectInputDevice, warnStartFallbacks, type StartRecordOutcome } from '~/lib/audio'
 import { CONFIG_KEYS } from '~/lib/config-keys'
 import { runsOnCpuHere } from '~/lib/gpu-memory'
 import { dictationSession } from '~/lib/dictation-session'
@@ -17,7 +17,7 @@ import { isUserError } from '~/lib/server-errors'
 import * as transcript from '~/lib/transcript'
 import { usePreferenceProvider } from '~/providers/preference'
 import { m } from '~/paraglide/messages.js'
-import { hideDictationIndicator, showDictationIndicator } from '~/lib/dictation-indicator'
+import { getDictationIndicatorEnabled, hideDictationIndicator, showDictationIndicator, type DictationIndicatorState } from '~/lib/dictation-indicator'
 import * as config from '~/lib/config'
 
 // Lives in lib/config so modules without a React dependency (the agent skill) can read the default.
@@ -67,6 +67,12 @@ function getErrorCode(error: unknown): string | undefined {
 	return undefined
 }
 
+/** A notification for what the dictation indicator says, when the user has turned the indicator off. */
+async function notifyWithoutIndicator(message: string) {
+	if (await getDictationIndicatorEnabled().catch(() => false)) return
+	await notify('Vibe', message)
+}
+
 export function HotkeyProvider({ children }: { children: ReactNode }) {
 	const preference = usePreferenceProvider()
 	const preferenceRef = useRef(preference)
@@ -93,13 +99,10 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 	const indicatorSessionRef = useRef(0)
 	const indicatorTimerRef = useRef<number | null>(null)
 
-	const showIndicator = useCallback(
-		(status: 'recording' | 'transcribing' | 'completed' | 'error', details: { output?: HotkeyOutputMode; message?: string } = {}) => {
-			if (indicatorTimerRef.current) window.clearTimeout(indicatorTimerRef.current)
-			showDictationIndicator({ sessionId: indicatorSessionRef.current, status, ...details })
-		},
-		[],
-	)
+	const showIndicator = useCallback((status: DictationIndicatorState['status'], details: Omit<DictationIndicatorState, 'sessionId' | 'status'> = {}) => {
+		if (indicatorTimerRef.current) window.clearTimeout(indicatorTimerRef.current)
+		showDictationIndicator({ sessionId: indicatorSessionRef.current, status, ...details })
+	}, [])
 
 	const finishIndicator = useCallback(
 		(status: 'completed' | 'error', details: { output?: HotkeyOutputMode; message?: string } = {}) => {
@@ -164,19 +167,23 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 			dictationSession.begin()
 			setIsHotkeyRecording(true)
 
-			await invoke('start_record', {
+			const outcome = await invoke<StartRecordOutcome>('start_record', {
 				devices: [input],
 				recordingName: null,
 				// A dictation is not a recording to keep: no indicator, never offered for recovery.
 				ephemeral: true,
 			})
+			warnStartFallbacks(outcome)
 			// The recorder runs one session at a time and this start succeeded, so the live one is ours.
 			const started = await recordingState()
 			if (started.state === 'idle' || !started.sessionId) throw new Error('the dictation capture ended as soon as it started')
 			dictationSession.claim(started.sessionId)
 			isHotkeyRecordingRef.current = true
 			indicatorSessionRef.current += 1
-			showIndicator('recording')
+			// The toast is in the main window, which someone dictating into another app does not see.
+			const replacement = outcome.deviceFallbacks.find((fallback) => fallback.isInput)
+			showIndicator('recording', { replacementMicrophone: replacement?.used })
+			if (replacement) void notifyWithoutIndicator(`${m.recordingDeviceNotOpenedTitle()}: ${replacement.used}`)
 		} catch (error) {
 			console.error('Hotkey start_record error:', error)
 			if (begun) releaseDictation()

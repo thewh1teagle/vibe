@@ -79,24 +79,39 @@ function serializeMarkdown(segments: Segment[], summary: string, options: Transc
 	return options.title.trim() ? `# ${options.title.trim()}\n\n${content}` : content
 }
 
+/** Text for a subtitle file, where a blank line ends the block and "-->" marks its timing. */
+function subtitleBlock(text: string) {
+	return text
+		.split(/\r\n|\r|\n/)
+		.filter((line) => line.trim())
+		.join('\n')
+		.trim()
+		.replace(/-->/g, '->')
+}
+
 function subtitleText(segment: Segment, options: TranscriptExportOptions) {
 	const prefix = speaker(segment, options)
-	return `${prefix ? `[${prefix}] ` : ''}${segment.text.trim().replace(/-->/g, '->')}`
+	return `${prefix ? `[${prefix}] ` : ''}${subtitleBlock(segment.text)}`
 }
 
 function serializeSrt(segments: Segment[], summary: string, options: TranscriptExportOptions) {
 	const cues = includesTranscript(options.content)
 		? segments.map((segment, index) => `${index + 1}\n${timestamp(segment.start, segment.stop, ',', true)}\n${subtitleText(segment, options)}`).join('\n\n')
 		: ''
-	const summaryBlock = includesSummary(options.content) ? `NOTE Summary\n${summary}` : ''
+	const summaryBlock = includesSummary(options.content) ? `NOTE Summary\n${subtitleBlock(summary)}` : ''
 	return [cues, summaryBlock].filter(Boolean).join('\n\n')
+}
+
+/** WebVTT reads "<" as a tag and "&" as an entity, so a player would drop that text; "-->" ends the cue. */
+function escapeVtt(value: string) {
+	return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/-->/g, '--&gt;')
 }
 
 function serializeVtt(segments: Segment[], summary: string, options: TranscriptExportOptions) {
 	const cues = includesTranscript(options.content)
-		? segments.map((segment) => `${timestamp(segment.start, segment.stop)}\n${subtitleText(segment, options)}`).join('\n\n')
+		? segments.map((segment) => `${timestamp(segment.start, segment.stop)}\n${escapeVtt(subtitleText(segment, options))}`).join('\n\n')
 		: ''
-	const summaryBlock = includesSummary(options.content) ? `NOTE Summary\n${summary}` : ''
+	const summaryBlock = includesSummary(options.content) ? `NOTE Summary\n${subtitleBlock(summary)}` : ''
 	return `WEBVTT\n\n${[cues, summaryBlock].filter(Boolean).join('\n\n')}`
 }
 

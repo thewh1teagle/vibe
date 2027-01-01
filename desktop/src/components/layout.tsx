@@ -5,6 +5,7 @@ import { useLocation } from 'react-router-dom'
 import { getTextDirection } from '~/paraglide/runtime.js'
 import { m } from '~/paraglide/messages.js'
 import { Button } from '~/components/ui/button'
+import { settingsFromHash } from '~/lib/app'
 import { cn } from '~/lib/style'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
 import { UpdaterContext } from '~/providers/updater'
@@ -12,6 +13,7 @@ import SettingsModal from './settings-modal'
 import PageTransition from './page-transition'
 import ModelDownloadPrompt from './model-download-prompt'
 import UpdateBanner from './update-banner'
+import { useAppShortcut } from '~/lib/app-shortcut'
 
 /**
  * The topbar lives here but the Recents sidebar belongs to the main page, so the toggle travels as
@@ -101,6 +103,8 @@ export default function Layout({ children, sidebar, bottomBar }: LayoutProps) {
 		setSettingsVisible(true)
 	}
 
+	useAppShortcut('settings', () => openSettings(), { whileTyping: true })
+
 	useEffect(() => {
 		// Vibrancy: the macOS window is transparent; html/body must not paint over it.
 		if (isMacOverlayTitlebar()) document.documentElement.classList.add('mac-vibrancy')
@@ -112,9 +116,8 @@ export default function Layout({ children, sidebar, bottomBar }: LayoutProps) {
 			openSettings(scrollTo)
 		}
 		window.addEventListener('vibe:open-settings', onOpenSettings)
-		if (window.location.hash === '#settings') {
-			openSettings()
-		}
+		const requested = settingsFromHash(window.location.hash)
+		if (requested) openSettings(requested.section)
 		return () => window.removeEventListener('vibe:open-settings', onOpenSettings)
 	}, [])
 

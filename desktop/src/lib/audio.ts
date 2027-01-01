@@ -10,13 +10,22 @@ export interface AudioDevice {
 	 */
 	id: string
 	name: string
+	/**
+	 * Set on a microphone nobody picked: it is only the system default, so the recorder may use
+	 * another one if it does not open. A microphone the user picked is never replaced that way.
+	 */
+	followsDefault?: boolean
 }
 
-/** A requested device the recorder could not find, and the default it records from instead. */
+/**
+ * A requested device that is not being recorded, and the one recorded instead. With a `reason` it
+ * was there but did not open; without one it was not connected.
+ */
 export interface DeviceFallback {
 	requested: string
 	used: string
 	isInput: boolean
+	reason?: string | null
 }
 
 /** What `start_record` returns. */
@@ -57,7 +66,9 @@ export function resolveSavedDevice(devices: AudioDevice[], isInput: boolean, sav
 	const candidates = devices.filter((device) => device.isInput === isInput)
 	if (savedId === '') return { device: null, missing: false }
 	const fallback = candidates.find((device) => device.isDefault) ?? null
-	if (savedId === null || isLegacyDeviceId(savedId) || isLegacyLinuxDeviceId(savedId, platform)) return { device: fallback, missing: false }
+	if (savedId === null || isLegacyDeviceId(savedId) || isLegacyLinuxDeviceId(savedId, platform)) {
+		return { device: fallback && isInput ? { ...fallback, followsDefault: true } : fallback, missing: false }
+	}
 	const saved = candidates.find((device) => device.id === savedId)
 	return saved ? { device: saved, missing: false } : { device: fallback, missing: true }
 }
@@ -152,4 +163,21 @@ export function warnDeviceFallback(name: string, fallback: string | null, onceKe
 		position: 'bottom-center',
 		duration: 10000,
 	})
+}
+
+/** Tells the user that the default microphone did not open, why, and which one records instead. */
+export function warnDeviceNotOpened({ requested, used, reason }: DeviceFallback) {
+	toast.warning(m.recordingDeviceNotOpenedTitle(), {
+		description: m.recordingDeviceNotOpened({ name: requested, fallback: used, reason: reason ?? '' }),
+		position: 'bottom-center',
+		duration: 10000,
+	})
+}
+
+/** One warning per device `start_record` replaced. */
+export function warnStartFallbacks(outcome: StartRecordOutcome | null | undefined) {
+	for (const fallback of outcome?.deviceFallbacks ?? []) {
+		if (fallback.reason) warnDeviceNotOpened(fallback)
+		else warnDeviceFallback(fallback.requested, fallback.used)
+	}
 }
