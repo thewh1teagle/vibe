@@ -7,6 +7,7 @@ import successSound from '~/assets/success.mp3'
 import { m } from '~/paraglide/messages.js'
 import {
 	errorCode,
+	newAttemptId,
 	trackGpuOutOfMemory,
 	trackTranscribeCancelled,
 	trackTranscribeFailed,
@@ -293,7 +294,10 @@ export function useTranscribeQueue(): TranscribeQueue {
 					patch(next.id, { ...changes, progress: 0, segments, ...(replaced ? newText : {}) })
 					if (replaced) autoSaveJob(next.id)
 				}
-				trackTranscribeStarted('main', next.path)
+				const attemptId = newAttemptId()
+				const trackCancelled = () =>
+					trackTranscribeCancelled('main', next.path, { attemptId, elapsedSeconds: Math.round((performance.now() - startedAt) / 1000) })
+				trackTranscribeStarted('main', next.path, attemptId)
 				try {
 					const result = await invoke<Transcript>('transcribe', {
 						// The job id names this transcription for `abort_transcribe` and `transcribe_restart`.
@@ -307,7 +311,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 					// An abort resolves as a success carrying the partial segments, so only these flags tell them apart.
 					if (abortCurrentRef.current || abortAllRef.current) {
 						stop({ status: 'cancelled' }, result.segments)
-						trackTranscribeCancelled('main', next.path)
+						trackCancelled()
 						continue
 					}
 					const seconds = Math.round((performance.now() - startedAt) / 1000)
@@ -319,23 +323,23 @@ export function useTranscribeQueue(): TranscribeQueue {
 					if (runTotal > 1) setBatch({ total: runTotal, done: runDone, startedAt: runStartedAt, secondsPerFile: runSeconds / runDone })
 					autoSaveJob(next.id)
 					void autoExportJob({ ...next, summary: undefined }, result.segments)
-					trackTranscribeSucceeded('main', { durationSeconds: seconds, segmentsCount: result.segments.length })
+					trackTranscribeSucceeded('main', { attemptId, durationSeconds: seconds, segmentsCount: result.segments.length })
 				} catch (error) {
 					if (abortCurrentRef.current || abortAllRef.current) {
 						stop({ status: 'cancelled' })
-						trackTranscribeCancelled('main', next.path)
+						trackCancelled()
 					} else {
 						const { code, message } = errorParts(error)
 						if (!onCpu && isGpuOutOfMemory(code, message) && (await reloadOnCpu(current))) {
 							onCpu = true
 							rememberGpuOutOfMemory(current.modelPath)
-							trackGpuOutOfMemory('main', { signal: code === serverErrorCodes.GPU_OUT_OF_MEMORY ? 'error_code' : 'process_death' })
+							trackGpuOutOfMemory('main', { attemptId, signal: code === serverErrorCodes.GPU_OUT_OF_MEMORY ? 'error_code' : 'process_death' })
 							toast.warning(m.gpuFallbackToCpu(), { position: 'bottom-center', duration: 8000 })
 							// Back to the queue for one more try; on the CPU an overflow is the plain error.
 							// The lines it has are saved first: the CPU run may be cancelled before it gets this far.
 							const cancelled = abortCurrentRef.current || abortAllRef.current
 							stop({ status: cancelled ? 'cancelled' : 'queued' })
-							if (cancelled) trackTranscribeCancelled('main', next.path)
+							if (cancelled) trackCancelled()
 							continue
 						}
 						const failure = classifyRunFailure(code, message)
@@ -348,7 +352,12 @@ export function useTranscribeQueue(): TranscribeQueue {
 										: m.queueBusyTitle()
 									: message
 						stop({ status: 'error', error: shown, outOfMemory: ranOutOfMemory(code, message) })
-						trackTranscribeFailed('main', next.path, { errorCode: errorCode(error), errorMessage: message, userError: failure.kind === 'user' })
+						trackTranscribeFailed('main', next.path, {
+							attemptId,
+							errorCode: errorCode(error),
+							errorMessage: message,
+							userError: failure.kind === 'user',
+						})
 						if (failure.kind === 'pause') {
 							// One message for the run, not one failure per file: everything behind this file
 							// stays queued, and Continue starts again from this one.

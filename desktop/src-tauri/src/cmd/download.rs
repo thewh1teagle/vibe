@@ -117,6 +117,20 @@ impl DownloadError {
     }
 }
 
+/// What a failed download is called in analytics. The webview gets a code only for an interruption.
+fn failure_code(failure: &DownloadFailure) -> &'static str {
+    let out_of_space = |report: &eyre::Report| {
+        let mut causes = report.chain().filter_map(|cause| cause.downcast_ref::<std::io::Error>());
+        causes.any(crate::recorder::io::is_disk_full)
+    };
+    match failure {
+        DownloadFailure::Interrupted(_) => DOWNLOAD_INTERRUPTED,
+        DownloadFailure::Other(report) if !out_of_space(report) => "internal_error",
+        // A full disk, however it is reported.
+        _ => "disk_full",
+    }
+}
+
 impl<E: Into<eyre::Report>> From<E> for DownloadError {
     fn from(error: E) -> Self {
         Self::Other(crate::error::Error::from(error.into()))
@@ -532,6 +546,17 @@ pub async fn download_model(
     }
     let outcome = download_to_partial(&app_handle, &urls, &destination, &integrity, true)
         .await
+        .inspect_err(|failure| {
+            crate::analytics::track_event_handle_with_props(
+                &app_handle,
+                crate::analytics::events::MODEL_DOWNLOAD_FAILED,
+                Some(serde_json::json!({
+                    "error_code": failure_code(failure),
+                    "error_message": failure.to_string(),
+                    "model_name": crate::analytics::run::model_name(&path),
+                })),
+            );
+        })
         .map_err(DownloadError::from_failure)?;
     match outcome {
         DownloadOutcome::Completed => Ok(DownloadModelResult::Completed { path }),
