@@ -85,6 +85,8 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "Markdown s nadpisy a formátováním.",
 	"exportFormatPdf": "PDF",
+	"exportPdfMissingLetters": "V PDF chybí některá písmena, protože je žádné nainstalované písmo neobsahuje. Nainstalujte {fonts} a exportujte znovu.",
+	"exportPdfNoFont": "Žádné písmo v tomto počítači neumí tento text zobrazit. Nainstalujte {fonts} a exportujte znovu.",
 	"exportFormatPdfDescription": "Dokument připravený k tisku.",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "Titulky s číslovanými časovými značkami.",

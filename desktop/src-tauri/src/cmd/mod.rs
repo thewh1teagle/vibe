@@ -7,6 +7,7 @@ pub mod config_migration;
 pub mod download;
 mod download_transfer;
 pub mod files;
+pub mod fonts;
 pub mod handoff_cmd;
 pub mod keepawake_cmd;
 pub mod model_paths;

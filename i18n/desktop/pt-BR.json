@@ -85,6 +85,8 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "Markdown com títulos e formatação.",
 	"exportFormatPdf": "PDF",
+	"exportPdfMissingLetters": "Faltam algumas letras no PDF porque nenhuma fonte instalada as contém. Instale {fonts} e exporte novamente.",
+	"exportPdfNoFont": "Nenhuma fonte instalada neste computador consegue exibir este texto. Instale {fonts} e exporte novamente.",
 	"exportFormatPdfDescription": "Um documento pronto para impressão.",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "Legendas com marcações de tempo numeradas.",
