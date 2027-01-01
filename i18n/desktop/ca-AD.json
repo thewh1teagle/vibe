@@ -466,6 +466,8 @@
 	"noMatches": "Cap coincidència",
 	"searchRecents": "Cercar als recents",
 	"searchTranscript": "Cercar a la transcripció",
+	"previousMatch": "Coincidència anterior",
+	"nextMatch": "Coincidència següent",
 	"transcriptName": "Nom de la transcripció",
 	"transcriptActions": "Accions de la transcripció",
 	"reTranscribe": "Tornar a transcriure",

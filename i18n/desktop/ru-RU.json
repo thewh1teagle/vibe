@@ -466,6 +466,8 @@
 	"noMatches": "Ничего не найдено",
 	"searchRecents": "Поиск по недавним",
 	"searchTranscript": "Поиск по расшифровке",
+	"previousMatch": "Предыдущее совпадение",
+	"nextMatch": "Следующее совпадение",
 	"transcriptName": "Название расшифровки",
 	"transcriptActions": "Действия с расшифровкой",
 	"reTranscribe": "Транскрибировать заново",

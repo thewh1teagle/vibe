@@ -466,6 +466,8 @@
 	"noMatches": "Sin resultados",
 	"searchRecents": "Buscar en recientes",
 	"searchTranscript": "Buscar en la transcripción",
+	"previousMatch": "Coincidencia anterior",
+	"nextMatch": "Coincidencia siguiente",
 	"transcriptName": "Nombre de la transcripción",
 	"transcriptActions": "Acciones de la transcripción",
 	"reTranscribe": "Volver a transcribir",

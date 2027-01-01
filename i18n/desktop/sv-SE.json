@@ -466,6 +466,8 @@
 	"noMatches": "Inga träffar",
 	"searchRecents": "Sök bland senaste",
 	"searchTranscript": "Sök i transkriberingen",
+	"previousMatch": "Föregående träff",
+	"nextMatch": "Nästa träff",
 	"transcriptName": "Namn på transkribering",
 	"transcriptActions": "Åtgärder för transkribering",
 	"reTranscribe": "Transkribera igen",

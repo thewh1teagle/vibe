@@ -466,6 +466,8 @@
 	"noMatches": "Eşleşme yok",
 	"searchRecents": "Son kayıtlarda ara",
 	"searchTranscript": "Transkriptte ara",
+	"previousMatch": "Önceki eşleşme",
+	"nextMatch": "Sonraki eşleşme",
 	"transcriptName": "Transkript adı",
 	"transcriptActions": "Transkript işlemleri",
 	"reTranscribe": "Yeniden yazıya dök",

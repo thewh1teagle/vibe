@@ -466,6 +466,8 @@
 	"noMatches": "无匹配结果",
 	"searchRecents": "搜索最近记录",
 	"searchTranscript": "搜索转录内容",
+	"previousMatch": "上一个匹配项",
+	"nextMatch": "下一个匹配项",
 	"transcriptName": "转录名称",
 	"transcriptActions": "转录操作",
 	"reTranscribe": "重新转录",

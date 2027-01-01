@@ -466,6 +466,8 @@
 	"noMatches": "Không có kết quả",
 	"searchRecents": "Tìm trong mục gần đây",
 	"searchTranscript": "Tìm trong bản phiên âm",
+	"previousMatch": "Kết quả trước",
+	"nextMatch": "Kết quả tiếp theo",
 	"transcriptName": "Tên bản phiên âm",
 	"transcriptActions": "Thao tác với bản phiên âm",
 	"reTranscribe": "Phiên âm lại",

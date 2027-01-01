@@ -466,6 +466,8 @@
 	"noMatches": "Няма съвпадения",
 	"searchRecents": "Търсене в скорошните",
 	"searchTranscript": "Търсене в транскрипцията",
+	"previousMatch": "Предишно съвпадение",
+	"nextMatch": "Следващо съвпадение",
 	"transcriptName": "Име на транскрипцията",
 	"transcriptActions": "Действия с транскрипцията",
 	"reTranscribe": "Транскрибирай отново",

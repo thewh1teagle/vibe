@@ -466,6 +466,8 @@
 	"noMatches": "कोई मेल नहीं",
 	"searchRecents": "हाल के में खोजें",
 	"searchTranscript": "ट्रांसक्रिप्ट में खोजें",
+	"previousMatch": "पिछला मिलान",
+	"nextMatch": "अगला मिलान",
 	"transcriptName": "ट्रांसक्रिप्ट का नाम",
 	"transcriptActions": "ट्रांसक्रिप्ट क्रियाएँ",
 	"reTranscribe": "दोबारा ट्रांसक्राइब करें",

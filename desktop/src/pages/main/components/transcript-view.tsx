@@ -11,6 +11,7 @@ import { usePreferenceProvider } from '~/providers/preference'
 import { useSession } from '../session'
 import { useSpaceToPlay } from '../hooks/use-space-to-play'
 import type { Job } from '../hooks/use-transcribe-queue'
+import type { SearchMatch } from '../hooks/use-transcript-search'
 import type { TranscriptTab, TranscriptViewOptions } from '../hooks/use-transcript-view'
 import { PLAYER_TIME_EVENT, type PlayerTimeDetail } from './player-bar'
 import PreparingState, { isPreparing } from './preparing-state'
@@ -30,11 +31,14 @@ const BOTTOM_STICK_PX = 96
 export default function TranscriptView({
 	job,
 	query,
+	match,
 	options,
 	tab = 'transcript',
 }: {
 	job: Job
 	query: string
+	/** The occurrence of the query the reader is at. */
+	match: SearchMatch | null
 	options: TranscriptViewOptions
 	tab?: TranscriptTab
 }) {
@@ -75,6 +79,9 @@ export default function TranscriptView({
 		visible.forEach((row, position) => row.sentences.forEach((sentence) => positions.set(sentence.id, position)))
 		return positions
 	}, [visible])
+
+	const rowOfRef = useRef(rowOf)
+	rowOfRef.current = rowOf
 
 	const editingVisibleIndex = editing ? (rowOf.get(editing.id) ?? -1) : -1
 	const extractRange = useCallback(
@@ -220,6 +227,20 @@ export default function TranscriptView({
 		setFollowing(true)
 	}, [running])
 
+	// Bring the current match on screen. Keyed on the match itself, so text streaming in does not
+	// pull a reader who has since scrolled away back to it.
+	const matchId = match?.id ?? -1
+	const matchOccurrence = match?.occurrence ?? -1
+	useEffect(() => {
+		const position = rowOfRef.current.get(matchId)
+		if (position == null) return
+		releaseFollow()
+		rowVirtualizer.scrollToIndex(position, { align: 'center' })
+		// A paragraph can be taller than the view, so the word itself has the last say.
+		const frame = requestAnimationFrame(() => scrollRef.current?.querySelector('mark[data-current]')?.scrollIntoView({ block: 'nearest' }))
+		return () => cancelAnimationFrame(frame)
+	}, [matchId, matchOccurrence, query, releaseFollow, rowVirtualizer])
+
 	useEffect(() => () => window.clearTimeout(jumpTimer.current), [])
 
 	const jumpToPlaying = useCallback(() => {
@@ -347,6 +368,7 @@ export default function TranscriptView({
 									<TranscriptRow
 										row={row}
 										query={query}
+										match={match && holds(match.id) ? match : null}
 										animate={running}
 										editable={editable}
 										editing={editing && holds(editing.id) ? editing : null}

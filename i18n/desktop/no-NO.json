@@ -466,6 +466,8 @@
 	"noMatches": "Ingen treff",
 	"searchRecents": "Søk i nylige",
 	"searchTranscript": "Søk i transkripsjonen",
+	"previousMatch": "Forrige treff",
+	"nextMatch": "Neste treff",
 	"transcriptName": "Navn på transkripsjon",
 	"transcriptActions": "Handlinger for transkripsjon",
 	"reTranscribe": "Transkriber på nytt",
