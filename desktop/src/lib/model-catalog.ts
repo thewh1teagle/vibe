@@ -1,5 +1,6 @@
 import type { ModelDownload } from './config'
 import { getModelExtension } from './model'
+import { normalizeAccuracy, type ModelAccuracy } from './model-accuracy'
 import { isNewerVersion } from './version'
 
 export const MODEL_TAGS = ['recommended', 'accurate', 'fast', 'small', 'dictation'] as const
@@ -16,6 +17,8 @@ export interface CatalogModel {
 	/** Lowercase ISO 639-1 codes, or `*` for a multilingual model. */
 	languages: string[]
 	tags: ModelTag[]
+	/** Languages it is recommended for ahead of any model with the `recommended` tag, which covers all of a model's languages. */
+	recommendedFor: string[]
 	publisher: { name: string; url?: string }
 	license?: string
 	url: string
@@ -27,6 +30,8 @@ export interface CatalogModel {
 	minAppVersion?: string
 	/** Locale to text; `en-US` is always present. */
 	description: Record<string, string>
+	/** Empty for a language without a published result. */
+	accuracy: ModelAccuracy
 }
 
 /** A support file the app downloads on demand (Silero VAD, the diarization model), never listed as a model. */
@@ -121,6 +126,7 @@ function normalizeModel(value: unknown): CatalogModel | null {
 		name,
 		languages,
 		tags: Array.isArray(value.tags) ? MODEL_TAGS.filter((tag) => (value.tags as unknown[]).includes(tag)) : [],
+		recommendedFor: Array.isArray(value.recommendedFor) ? languages.filter((code) => (value.recommendedFor as unknown[]).includes(code)) : [],
 		publisher: { name: publisher, url: httpsUrl((value.publisher as Record<string, unknown>).url, ['https:', 'http:']) },
 		license: text(value.license),
 		url,
@@ -129,6 +135,7 @@ function normalizeModel(value: unknown): CatalogModel | null {
 		sha256,
 		minAppVersion: text(value.minAppVersion),
 		description,
+		accuracy: normalizeAccuracy(value.accuracy),
 	}
 }
 
@@ -280,7 +287,7 @@ export function groupForLanguage(models: CatalogModel[], language: string): Cata
 	const everyLanguage = models.filter((model) => model.languages.includes(ANY_LANGUAGE))
 	const specific = language === ANY_LANGUAGE ? everyLanguage : models.filter((model) => model.languages.includes(language))
 	const multilingual = everyLanguage.filter((model) => !specific.includes(model))
-	const recommended = specific.find(isRecommended) ?? multilingual.find(isRecommended) ?? null
+	const recommended = specific.find((model) => model.recommendedFor.includes(language)) ?? specific.find(isRecommended) ?? multilingual.find(isRecommended) ?? null
 	return {
 		primary: [...(recommended ? [recommended] : []), ...specific.filter((model) => model !== recommended)],
 		multilingual: multilingual.filter((model) => model !== recommended),

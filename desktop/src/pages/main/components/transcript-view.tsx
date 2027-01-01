@@ -11,7 +11,9 @@ import type { Segment } from '~/lib/transcript'
 import { usePreferenceProvider } from '~/providers/preference'
 import { useEditHistory } from '../hooks/use-edit-history'
 import { useSession } from '../session'
+import { useSidebarVisible } from '../hooks/use-sidebar-visible'
 import { useSpaceToPlay } from '../hooks/use-space-to-play'
+import { timeLeftLabel } from '../hooks/use-time-left'
 import type { Job } from '../hooks/use-transcribe-queue'
 import type { SearchMatch } from '../hooks/use-transcript-search'
 import type { TranscriptTab, TranscriptViewOptions } from '../hooks/use-transcript-view'
@@ -20,6 +22,7 @@ import { PLAYER_TIME_EVENT, type PlayerTimeDetail } from './player-bar'
 import PreparingState, { isPreparing } from './preparing-state'
 import { ProjectNameEditor } from './project-name-editor'
 import QuietRow from './quiet-row'
+import { hasSessionRow } from './recents-sidebar'
 import RecoveredRecordingCard from './recovered-recording'
 import type { CaretIntent } from './segment-editor'
 import SummaryView from './summary-view'
@@ -53,7 +56,10 @@ export default function TranscriptView({
 }) {
 	const preference = usePreferenceProvider()
 	const interfaceDirection = getTextDirection(getLocale())
-	const { queue, recoveredRecordings } = useSession()
+	const { queue, recoveredRecordings, timeLeft } = useSession()
+	// A row beside the transcript already says it next to the percentage, when there is one.
+	const sidebarVisible = useSidebarVisible()
+	const showTimeLeft = timeLeft !== null && queue.files.length === 1 && !(sidebarVisible && hasSessionRow(job))
 	const recovered = recoveredRecordings[job.id]
 	const scrollRef = useRef<HTMLDivElement>(null)
 	const listRef = useRef<HTMLDivElement>(null)
@@ -449,7 +455,16 @@ export default function TranscriptView({
 						})}
 					</div>
 
-					{running && !isPreparing(job) && <div className={cn('mt-8 h-4 w-24 animate-pulse rounded-full bg-muted')} />}
+					{running && !isPreparing(job) && (
+						<div className="mt-8 flex items-center gap-3">
+							<div className="h-4 w-24 animate-pulse rounded-full bg-muted" />
+							{showTimeLeft && (
+								<span dir={interfaceDirection} className="text-[12px] text-muted-foreground tabular-nums">
+									{timeLeftLabel(timeLeft)}
+								</span>
+							)}
+						</div>
+					)}
 				</div>
 			</div>
 

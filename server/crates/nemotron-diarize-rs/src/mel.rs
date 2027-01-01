@@ -5,8 +5,8 @@
 //! Frames past `floor(len / hop)` are invalid and zeroed, as the HF extractor does.
 
 use std::f64::consts::PI;
+use std::ops::Range;
 use std::sync::Arc;
-use std::time::Instant;
 
 use rayon::prelude::*;
 use rustfft::num_complex::Complex64;
@@ -22,14 +22,6 @@ pub struct MelConfig {
     pub win_length: usize,
     pub hop_length: usize,
     pub preemphasis: f32,
-}
-
-/// Time-major `[num_frames, num_mels]` log-mel features.
-pub struct MelFeatures {
-    pub data: Vec<f32>,
-    pub num_frames: usize,
-    /// Frames before this index are real audio; the rest are zeroed padding.
-    pub num_valid: usize,
 }
 
 pub struct MelFrontend {
@@ -52,30 +44,38 @@ impl MelFrontend {
         }
     }
 
-    pub fn compute(&self, pcm: &[f32]) -> MelFeatures {
-        let started = Instant::now();
+    /// Frames `samples` of audio make; the last is padding.
+    pub fn num_frames(&self, samples: usize) -> usize {
+        self.num_valid(samples) + 1
+    }
+
+    /// Frames before this index are real audio; the rest are zeroed padding.
+    pub fn num_valid(&self, samples: usize) -> usize {
+        samples / self.config.hop_length
+    }
+
+    /// Time-major `[frames, num_mels]` log-mel features of these frames of `pcm`. A block at a
+    /// time, so a long recording never has all of its features in memory at once.
+    pub fn compute(&self, pcm: &[f32], frames: Range<usize>) -> Vec<f32> {
         let cfg = &self.config;
         let pad = cfg.n_fft / 2;
-        let num_frames = pcm.len() / cfg.hop_length + 1;
-        let num_valid = pcm.len() / cfg.hop_length;
-
-        let mut padded = vec![0.0f64; pcm.len() + 2 * pad];
-        if let Some(&first) = pcm.first() {
-            padded[pad] = first as f64;
-        }
-        for i in 1..pcm.len() {
-            padded[pad + i] = pcm[i] as f64 - cfg.preemphasis as f64 * pcm[i - 1] as f64;
-        }
+        // The pre-emphasized signal, with `pad` zeros on both sides.
+        let emphasized = |at: usize| match at.checked_sub(pad) {
+            Some(0) => pcm.first().map_or(0.0, |&first| first as f64),
+            Some(i) if i < pcm.len() => pcm[i] as f64 - cfg.preemphasis as f64 * pcm[i - 1] as f64,
+            _ => 0.0,
+        };
 
         let num_freq = cfg.n_fft / 2 + 1;
         let num_mels = cfg.num_mels;
-        let mut data = vec![0.0f32; num_frames * num_mels];
-        data.par_chunks_mut(num_mels).enumerate().take(num_valid).for_each_init(
+        let valid = self.num_valid(pcm.len()).saturating_sub(frames.start);
+        let mut data = vec![0.0f32; frames.len() * num_mels];
+        data.par_chunks_mut(num_mels).enumerate().take(valid).for_each_init(
             || (vec![Complex64::default(); cfg.n_fft], vec![0.0f64; num_freq]),
             |(frame, power), (t, out)| {
-                let start = t * cfg.hop_length;
-                for k in 0..cfg.n_fft {
-                    frame[k] = Complex64::new(padded[start + k] * self.window[k], 0.0);
+                let start = (frames.start + t) * cfg.hop_length;
+                for (k, value) in frame.iter_mut().enumerate() {
+                    *value = Complex64::new(emphasized(start + k) * self.window[k], 0.0);
                 }
                 self.fft.process(frame);
                 for k in 0..num_freq {
@@ -88,19 +88,7 @@ impl MelFrontend {
                 }
             },
         );
-
-        tracing::debug!(
-            samples = pcm.len(),
-            num_frames,
-            num_valid,
-            ms = started.elapsed().as_secs_f64() * 1e3,
-            "mel features"
-        );
-        MelFeatures {
-            data,
-            num_frames,
-            num_valid,
-        }
+        data
     }
 }
 
@@ -171,10 +159,20 @@ mod tests {
 
     #[test]
     fn geometry_matches_center_true() {
-        let features = frontend().compute(&vec![0.0; 16_000]);
-        assert_eq!((features.num_frames, features.num_valid), (101, 100));
-        assert_eq!(features.data.len(), 101 * 128);
-        assert!(features.data[100 * 128..].iter().all(|&x| x == 0.0));
-        assert!(features.data.iter().all(|x| x.is_finite()));
+        let (frontend, pcm) = (frontend(), vec![0.0; 16_000]);
+        assert_eq!((frontend.num_frames(pcm.len()), frontend.num_valid(pcm.len())), (101, 100));
+        let features = frontend.compute(&pcm, 0..101);
+        assert_eq!(features.len(), 101 * 128);
+        assert!(features[100 * 128..].iter().all(|&x| x == 0.0));
+        assert!(features.iter().all(|x| x.is_finite()));
+    }
+
+    #[test]
+    fn blocks_join_into_the_whole() {
+        let frontend = frontend();
+        let pcm: Vec<f32> = (0..16_123).map(|i| (i as f32 * 0.03).sin() * 0.4).collect();
+        let whole = frontend.compute(&pcm, 0..frontend.num_frames(pcm.len()));
+        let blocks = [0..1, 1..40, 40..41, 41..101].map(|frames| frontend.compute(&pcm, frames));
+        assert!(blocks.concat() == whole);
     }
 }

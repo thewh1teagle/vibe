@@ -217,15 +217,21 @@ function runTranscribe(
 			finish(segments.slice(0, index))
 		}
 
+		// `localStorage['mock-transcribe-minutes'] = '10'` is a long file: one percent at a time over that
+		// many minutes, so the time left shows after the first one.
+		const longMinutes = Number(knob('mock-transcribe-minutes'))
+		const steps = longMinutes > 0 ? 100 : segments.length
+		let step = 0
+
 		function tick() {
 			if (settled) return
-			const segment = segments[index]
-			index += 1
-			emitMockEvent('transcribe_progress', Math.round((index / segments.length) * 100))
-			if (segment) {
-				emitMockEvent('new_segment', segment)
+			step += 1
+			emitMockEvent('transcribe_progress', Math.round((step / steps) * 100))
+			while (index < Math.ceil((step / steps) * segments.length)) {
+				emitMockEvent('new_segment', segments[index])
+				index += 1
 			}
-			if (index >= segments.length) {
+			if (step >= steps) {
 				settled = true
 				cleanup()
 				finish(segments)
@@ -239,7 +245,7 @@ function runTranscribe(
 		setTimeout(() => {
 			if (settled) return
 			emitMockEvent('transcribe_progress', 0)
-			timer = setInterval(tick, TRANSCRIBE_SEGMENT_INTERVAL_MS)
+			timer = setInterval(tick, longMinutes > 0 ? (longMinutes * 60_000) / steps : TRANSCRIBE_SEGMENT_INTERVAL_MS)
 		}, stages.length * TRANSCRIBE_STAGE_MS)
 	})
 }

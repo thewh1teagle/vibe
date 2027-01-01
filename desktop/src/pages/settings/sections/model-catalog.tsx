@@ -108,6 +108,48 @@ function Description({ model, locale, className }: RowProps & { className?: stri
 	)
 }
 
+/** How many mistakes to expect in the chosen language, and in what kind of speech; nothing without a published result. */
+function accuracyLabel({ model, catalog, locale }: RowProps) {
+	const accuracy = model.accuracy[catalog.language]
+	if (!accuracy) return null
+	const count = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(accuracy.errors)
+	const errors = accuracy.unit === 'characters' ? m.modelAccuracyCharacters({ count }) : m.modelAccuracyWords({ count })
+	const speech = { natural: m.modelSpeechNatural, mixed: m.modelSpeechNatural, phone: m.modelSpeechPhone, read: m.modelSpeechRead }[accuracy.speech]()
+	return `${errors} (${speech})`
+}
+
+/** Where the number comes from and what it does not say. */
+function AccuracyNote(props: RowProps) {
+	const accuracy = props.model.accuracy[props.catalog.language]
+	if (!accuracy) return null
+	const { name, url } = accuracy.source
+	// Isolated: the names are Latin and would be reordered inside a Hebrew sentence.
+	const tests = `\u2066${accuracy.tests.join(', ')}\u2069`
+	const tested =
+		accuracy.speech === 'mixed'
+			? m.modelAccuracyMixed({ tests })
+			: accuracy.ourAverage
+				? m.modelAccuracyAverage({ tests })
+				: m.modelAccuracyTests({ tests })
+	const compressed = /[-_]q\d/i.test(props.model.url)
+	return (
+		<div className="space-y-1 border-t border-border/50 pt-3 text-xs">
+			<p>{accuracyLabel(props)}</p>
+			<p className="leading-relaxed text-muted-foreground">{tested}</p>
+			<p className="leading-relaxed text-muted-foreground">
+				{m.modelAccuracyNote()}
+				{compressed && ` ${m.modelAccuracyCompressed()}`}
+			</p>
+			<button
+				type="button"
+				onClick={() => openUrl(url)}
+				className="cursor-pointer rounded-sm text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/80">
+				<bdi dir="ltr">{name}</bdi>
+			</button>
+		</div>
+	)
+}
+
 /** Who made the model and on what terms, kept one click away so the list stays a list. */
 function Details({ model, catalog, locale }: RowProps) {
 	return (
@@ -146,6 +188,7 @@ function Details({ model, catalog, locale }: RowProps) {
 						</div>
 					)}
 				</dl>
+				<AccuracyNote model={model} catalog={catalog} locale={locale} />
 			</PopoverContent>
 		</Popover>
 	)
@@ -232,6 +275,7 @@ function InstallStatus({ model, catalog }: Omit<RowProps, 'locale'>) {
 function Row({ model, catalog, locale }: RowProps) {
 	const recommended = catalog.view.recommendedId === model.id
 	const description = describeModel(model, locale)
+	const accuracy = accuracyLabel({ model, catalog, locale })
 	return (
 		<div className="px-4 py-3.5">
 			<div className="flex items-center gap-4">
@@ -253,6 +297,15 @@ function Row({ model, catalog, locale }: RowProps) {
 							<span aria-hidden="true">· </span>
 							<Publisher model={model} quiet />
 						</span>
+						{accuracy && (
+							<>
+								{' '}
+								<span>
+									<span aria-hidden="true">· </span>
+									{accuracy}
+								</span>
+							</>
+						)}
 					</p>
 				</div>
 				<div className="flex shrink-0 items-center gap-3">

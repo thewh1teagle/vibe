@@ -356,12 +356,7 @@ impl State {
                 kv_pad,
                 kv_self_n_dec: 1,
                 flash_attn: true,
-                mel: Mel {
-                    n_len: 0,
-                    n_len_org: 0,
-                    n_mel: 0,
-                    data: Vec::new(),
-                },
+                mel: Mel::default(),
                 logits: Vec::new(),
                 decoders,
                 batch: Batch::default(),

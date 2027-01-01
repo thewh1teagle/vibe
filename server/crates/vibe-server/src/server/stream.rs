@@ -87,18 +87,7 @@ pub(super) fn stream_transcription(
         let samples = match audio::read_file_cancellable(file.path(), audio_options, &gone) {
             Ok(samples) => samples,
             Err(err) if err.is::<audio::Cancelled>() => return,
-            Err(err) => {
-                let (_, code, message) = audio_error(&err);
-                let _ = send_event(
-                    &final_tx,
-                    serde_json::json!({
-                        "type": "error",
-                        "code": code,
-                        "message": message,
-                    }),
-                );
-                return;
-            }
+            Err(err) => return send_audio_error(&final_tx, &err),
         };
         drop(file);
         if gone() {
@@ -107,7 +96,10 @@ pub(super) fn stream_transcription(
         let segment_diar_segments = match diarize_model.as_deref() {
             Some(model_path) => {
                 let _ = send_stage(&final_tx, "speakers");
-                diarization::diarize(model_path, &samples, max_speakers, no_gpu)
+                match diarization::diarize(model_path, &samples, max_speakers, no_gpu, &gone) {
+                    Ok(segments) => segments,
+                    Err(err) => return send_audio_error(&final_tx, &err.into()),
+                }
             }
             None => Vec::new(),
         };
@@ -213,6 +205,21 @@ fn segment_event(turn: speakers::Turn) -> serde_json::Value {
         event["words"] = serde_json::json!(format::verbose_words(turn.words));
     }
     event
+}
+
+fn send_audio_error(
+    tx: &tokio::sync::mpsc::UnboundedSender<Result<bytes::Bytes, std::convert::Infallible>>,
+    err: &anyhow::Error,
+) {
+    let (_, code, message) = audio_error(err);
+    let _ = send_event(
+        tx,
+        serde_json::json!({
+            "type": "error",
+            "code": code,
+            "message": message,
+        }),
+    );
 }
 
 fn send_stage(

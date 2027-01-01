@@ -115,7 +115,7 @@ pub(in crate::server) struct TranscriptionForm {
         (status = 429, description = "`busy`: another transcription still held the model after a 15 s wait", body = crate::server::ErrorResponse),
         (status = 500, description = "`gpu_error` (a GPU backend failed; the same request may work after reloading the model with `no_gpu`), `gpu_out_of_memory`, `out_of_memory` or `internal_error`", body = crate::server::ErrorResponse),
         (status = 503, description = "`no_model`: no model loaded", body = crate::server::ErrorResponse),
-        (status = 507, description = "`disk_full`: no room in the temporary folder for the upload or the converted audio", body = crate::server::ErrorResponse)
+        (status = 507, description = "`disk_full`: no room in the temporary folder for the upload", body = crate::server::ErrorResponse)
     )
 )]
 pub(in crate::server) async fn transcriptions(

@@ -14,6 +14,8 @@ export interface Model {
 	/** ISO 639-1 codes, or `['*']` for a multilingual model. */
 	languages: string[]
 	tags: Tag[]
+	/** Languages it is recommended for ahead of any model with the `recommended` tag, which covers all of a model's languages. */
+	recommendedFor?: string[]
 	publisher: { name: string; url: string }
 	license: string
 	/** The one file Install downloads. */
@@ -26,6 +28,22 @@ export interface Model {
 	minAppVersion?: string
 	/** Locale code to text. `en-US` is always there. */
 	description: Record<string, string>
+	/**
+	 * Published error rates, shown by the desktop app (`model-accuracy.ts`). Every model of a language must come from the
+	 * same source and `tests`, and a model trained on a test gets no number for it. Read on 2027-01-01 from the
+	 * ivrit.ai leaderboard (CC BY 4.0) and Open ASR v1.24.0.
+	 */
+	accuracy?: {
+		source: { name: string; url: string }
+		/** The test sets, by the names the source uses. */
+		tests: string[]
+		/** The numbers are our mean of `tests`; the source does not show them. */
+		ourAverage?: true
+		speech: 'natural' | 'mixed' | 'phone' | 'read'
+		unit: 'words' | 'characters'
+		/** Language code to errors per 100 words or characters. */
+		errors: Record<string, number>
+	}[]
 }
 
 /** The picker's value for "show me the multilingual models". */
@@ -66,7 +84,8 @@ export function modelsFor(language: string): ModelGroups {
 		return { top, first: multilingual, rest: models.filter((model) => !isMultilingual(model)), divider: 'specific' }
 	}
 	const specific = recommendedFirst(models.filter((model) => model.languages.includes(language)))
-	const top = [...specific, ...multilingual].find((model) => model.tags.includes('recommended'))
+	const top =
+		specific.find((model) => model.recommendedFor?.includes(language)) ?? [...specific, ...multilingual].find((model) => model.tags.includes('recommended'))
 	const others = (list: Model[]) => list.filter((model) => model !== top)
 	return { top, first: [...(top ? [top] : []), ...others(specific)], rest: others(multilingual), divider: 'every' }
 }

@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { m } from '~/paraglide/messages.js'
 import * as config from '~/lib/config'
 import { withoutUnsupportedOptions, type ModelCapabilities, type ModelMetadata } from '~/lib/model'
-import { fatalRunError, isGpuOutOfMemory, isUserError, serverErrorCodes } from '~/lib/server-errors'
+import { fatalRunError, isOutOfMemory, isUserError, serverErrorCodes } from '~/lib/server-errors'
 import type { Segment } from '~/lib/transcript'
 import type { Preference } from '~/providers/preference'
 import type { Job, JobOptions, QueuePause } from './queue-types'
@@ -43,18 +43,18 @@ export function engineOptions(options: JobOptions, capabilities: ModelCapabiliti
 	}
 }
 
-/** Reload the current model on the CPU. False when even that failed, so the original error stands. */
-export async function reloadOnCpu(preference: Preference): Promise<boolean> {
+/** Load the run's model again, starting the engine if it died. False when that failed, so the original error stands. */
+export async function reloadModel(preference: Preference, noGpu: boolean): Promise<boolean> {
 	try {
 		await invoke('load_model', {
 			modelPath: preference.modelPath,
 			gpuDevice: preference.gpuDevice,
-			noGpu: true,
+			noGpu,
 			unloadTimeoutMinutes: preference.unloadTimeoutMinutes,
 		})
 		return true
 	} catch (error) {
-		console.error('reloading on the CPU after the GPU ran out of memory failed', error)
+		console.error('reloading the model after memory ran out failed', error)
 		return false
 	}
 }
@@ -66,7 +66,7 @@ export function errorParts(error: unknown) {
 
 /** The model did not fit, on either device: picking a smaller one is the way on. */
 export function ranOutOfMemory(code: string | undefined, message: string) {
-	return code === serverErrorCodes.OUT_OF_MEMORY || isGpuOutOfMemory(code, message)
+	return code === serverErrorCodes.GPU_OUT_OF_MEMORY || isOutOfMemory(code, message)
 }
 
 /** A run that stopped early replaces the text only when it wrote more: the old one may hold edits. */
@@ -92,11 +92,21 @@ export type RunFailure =
 	/** Unexpected: the bug-report modal, and the run stops when every later file would fail too. */
 	| { kind: 'report'; fatal: 'no_model' | 'engine_died' | null }
 
-export function classifyRunFailure(code: string | undefined, message: string): RunFailure {
+/** `during` is what failed: loading the model, or a file with the model already loaded. */
+export function classifyRunFailure(code: string | undefined, message: string, during: 'load' | 'file' = 'load'): RunFailure {
 	if (code === serverErrorCodes.SERVER_BINARY_MISSING) return { kind: 'engine_missing' }
-	if (code === serverErrorCodes.OUT_OF_MEMORY) return { kind: 'plain', message: m.transcribeOutOfMemory() }
+	if (isOutOfMemory(code, message)) {
+		return { kind: 'plain', message: during === 'load' ? m.transcribeOutOfMemory() : m.transcribeFileOutOfMemory() }
+	}
 	if (code && isUserError(code)) return { kind: 'user' }
 	const fatal = fatalRunError(code, message)
 	if (fatal === 'disk_full' || fatal === 'busy') return { kind: 'pause', reason: fatal }
 	return { kind: 'report', fatal }
+}
+
+/** What a failed file says on its own row. */
+export function failureText(failure: RunFailure, message: string): string {
+	if (failure.kind === 'plain') return failure.message
+	if (failure.kind === 'pause') return failure.reason === 'disk_full' ? m.queueDiskFullTitle() : m.queueBusyTitle()
+	return message
 }

@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
 	preference: {
 		saveTranscripts: true,
 		projectsPath: '/projects',
+		dictionary: [{ from: 'cooper netties', to: 'Kubernetes' }],
 		textAreaDirection: 'ltr',
 		exportOptions: { theme: 'light', showTimestamps: true, showSpeakers: true },
 		autoExport: { enabled: true, formats: ['srt'], destination: 'folder', folder: '/out', replace: false } as Record<string, unknown>,
@@ -104,6 +105,13 @@ describe('a phone transcription and auto-export (#1814)', () => {
 		state.preference.autoExport.destination = 'beside'
 		await receive()
 		await waitFor(() => expect([...state.written.keys()]).toEqual(['/projects/p/audio.srt']))
+	})
+
+	it('is saved and exported with the dictionary applied', async () => {
+		await receive({ ...done, segments: [{ start: 0, stop: 100, text: 'cooper netties' }] })
+		await waitFor(() => expect(state.written.size).toBe(1))
+		expect([...state.written.values()][0]).toContain('Kubernetes')
+		expect(saveTranscript).toHaveBeenCalledWith(expect.objectContaining({ segments: [{ start: 0, stop: 100, text: 'Kubernetes' }] }))
 	})
 
 	it('is exported even when transcripts are not saved', async () => {

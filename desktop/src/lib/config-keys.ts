@@ -53,6 +53,8 @@ export const CONFIG_KEYS = {
 	projectsPath: 'transcription.projectsPath',
 	/** Export every finished transcript automatically: formats, destination, replace rule. */
 	autoExport: 'transcription.autoExport',
+	/** Words the models get wrong and what to write instead: `[{ from, to }]`, the newest first. */
+	dictionary: 'transcription.dictionary',
 
 	// Recording
 	inputDeviceId: 'recording.inputDeviceId',

@@ -28,6 +28,13 @@ Vibe is a desktop transcription app built with **Tauri** (Rust + TypeScript fron
 - macOS and Windows builds also bundle `ffmpeg` from the server release archives
 - Vibe passes its path to the server with `VIBE_SERVER_FFMPEG_PATH`
 
+### Downloaded on demand
+
+Not part of the installers. Each comes from its own GitHub releases into the app's local data folder, and is checked against a SHA256 before use.
+
+- **yt-dlp** ([Unlicense](https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE); its executables bundle parts under other licenses): on the first use of links. The user picks when to update it, except for a YouTube link that failed, which updates it by itself unless update checks are off
+- **Deno** ([MIT](https://github.com/denoland/deno/blob/main/LICENSE.md), © the Deno authors): when a YouTube link failed in a way a JavaScript runtime may fix (`desktop/src/lib/youtube-fallback.ts`). Version and hashes are pinned in `cmd/js_runtime.rs`
+
 ### Build Flow
 
 1. Vibe CI runs `chore setup <target-triple>`
