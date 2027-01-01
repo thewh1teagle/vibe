@@ -2,7 +2,7 @@
 
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
 import { trackTranscribeCancelled, trackTranscribeFailed, trackTranscribeStarted } from '~/lib/analytics'
 import { reportEngineMissing } from '~/lib/engine'
@@ -23,6 +23,20 @@ const tauri = vi.hoisted(() => ({
 	loadModelError: null as unknown,
 	loadModelCalls: [] as Record<string, unknown>[],
 	missing: [] as string[],
+}))
+const exporting = vi.hoisted(() => ({
+	settings: { enabled: false, summary: false },
+	finish: null as ((result: unknown) => void) | null,
+	inputs: [] as { path: string; summary?: string }[],
+	addSummary: vi.fn(async (..._args: unknown[]) => undefined),
+}))
+vi.mock('~/lib/auto-export-run', () => ({
+	autoExportTranscript: (input: { path: string; summary?: string }) => {
+		if (!exporting.settings.enabled) return Promise.resolve(null)
+		exporting.inputs.push(input)
+		return new Promise((resolve) => (exporting.finish = resolve))
+	},
+	addSummaryToExport: exporting.addSummary,
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -87,7 +101,8 @@ vi.mock('~/providers/preference', () => {
 		stableTimestampsEnabled: false,
 		modelMetadata: null,
 		modelOptions: { lang: 'en' },
-		autoExport: { enabled: false },
+		autoExport: exporting.settings,
+		dictionary: [{ from: 'cooper netties', to: 'Kubernetes' }],
 		saveTranscripts: false,
 		soundOnFinish: false,
 		focusOnFinish: false,
@@ -142,6 +157,32 @@ describe('transcription identity', () => {
 		expect(result.current.jobs[0].segments.map((s) => s.text)).toEqual(['on the cpu'])
 	})
 
+	it('puts the dictionary on each line as it arrives and on the final text', async () => {
+		const { result } = await startOne()
+		const heard = {
+			...segment(' Cooper netties runs'),
+			speaker: 1,
+			words: [
+				{ start: 0, stop: 30, text: ' Cooper' },
+				{ start: 30, stop: 60, text: ' netties' },
+				{ start: 60, stop: 100, text: ' runs' },
+			],
+		}
+		const written = {
+			...segment(' Kubernetes runs'),
+			speaker: 1,
+			words: [
+				{ start: 0, stop: 60, text: ' Kubernetes' },
+				{ start: 60, stop: 100, text: ' runs' },
+			],
+		}
+		deliver('new_segment', heard)
+		expect(result.current.jobs[0].segments).toEqual([written])
+		await act(async () => tauri.finishTranscribe?.({ segments: [heard] }))
+		await waitFor(() => expect(result.current.jobs[0].status).toBe('done'))
+		expect(result.current.jobs[0].segments).toEqual([written])
+	})
+
 	it('starting anew while a file runs keeps it running and queues the next behind it (#1477)', async () => {
 		const { result, jobId } = await startOne()
 		act(() => result.current.reset())
@@ -151,6 +192,89 @@ describe('transcription identity', () => {
 		act(() => result.current.enqueue([{ name: 'b.wav', path: '/media/b.wav' }]))
 		expect(result.current.jobs.map((job) => job.status)).toEqual(['running', 'queued'])
 		expect(tauri.transcribeCalls).toHaveLength(1)
+	})
+})
+
+describe('a summary that arrives after the export (#1790)', () => {
+	const exported = { status: 'exported', paths: ['/out/a.md'], formats: ['md'], folder: '/out' }
+
+	beforeEach(() => {
+		exporting.addSummary.mockClear()
+		exporting.inputs.length = 0
+	})
+	afterEach(() => void Object.assign(exporting.settings, { enabled: false, summary: false }))
+
+	async function finishOne(settings: { enabled: boolean; summary: boolean }) {
+		Object.assign(exporting.settings, settings)
+		const { result, jobId } = await startOne()
+		await act(async () => tauri.finishTranscribe?.({ segments: [segment('hello')] }))
+		await waitFor(() => expect(result.current.jobs[0].status).toBe('done'))
+		return { result, jobId }
+	}
+
+	it('joins the exported files, even when it is there before they are written', async () => {
+		const { result, jobId } = await finishOne({ enabled: true, summary: true })
+		await act(async () => result.current.setJobSummary(jobId, 'They said hello.'))
+		expect(exporting.addSummary).not.toHaveBeenCalled()
+		await act(async () => exporting.finish?.(exported))
+		await waitFor(() => expect(exporting.addSummary).toHaveBeenCalledTimes(1))
+		expect(exporting.addSummary.mock.calls[0].slice(0, 2)).toEqual([expect.objectContaining({ summary: 'They said hello.' }), exported])
+
+		// Summarized again: the same files follow.
+		await act(async () => result.current.setJobSummary(jobId, 'Hello, twice.'))
+		await waitFor(() => expect(exporting.addSummary).toHaveBeenCalledTimes(2))
+	})
+
+	it('stays out of the files when the option is off', async () => {
+		const { result, jobId } = await finishOne({ enabled: true, summary: false })
+		await act(async () => exporting.finish?.(exported))
+		await act(async () => result.current.setJobSummary(jobId, 'They said hello.'))
+		expect(result.current.jobs[0].summary).toBe('They said hello.')
+		expect(exporting.addSummary).not.toHaveBeenCalled()
+	})
+
+	it('reaches each file of a batch while another transcript is open, in whatever order they come', async () => {
+		Object.assign(exporting.settings, { enabled: true, summary: true })
+		const { result, jobId: first } = await startOne()
+		act(() => result.current.enqueue([{ name: 'b.wav', path: '/media/b.wav' }]))
+		act(() => void result.current.hydrate({ version: 1, name: 'old', sourcePath: '/old.wav', createdAt: '', segments: [segment('old')] }, '/old.json'))
+		await act(async () => tauri.finishTranscribe?.({ segments: [segment('from a')] }))
+		const finishFirst = exporting.finish
+		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(2))
+		const second = result.current.activeId as string
+		await act(async () => tauri.finishTranscribe?.({ segments: [segment('from b')] }))
+		await waitFor(() => expect(result.current.running).toBe(false))
+
+		await act(async () => result.current.setJobSummary(second, 'About b.'))
+		await act(async () => result.current.setJobSummary(first, 'About a.'))
+		const exportedB = { ...exported, paths: ['/out/b.md'] }
+		await act(async () => exporting.finish?.(exportedB))
+		await act(async () => finishFirst?.(exported))
+		await waitFor(() => expect(exporting.addSummary).toHaveBeenCalledTimes(2))
+		expect(exporting.addSummary.mock.calls.map((call) => call.slice(0, 2))).toEqual([
+			[expect.objectContaining({ path: '/media/b.wav', summary: 'About b.', segments: [segment('from b')] }), exportedB],
+			[expect.objectContaining({ path: '/media/a.wav', summary: 'About a.', segments: [segment('from a')] }), exported],
+		])
+	})
+
+	it('still joins the files when the transcript is closed before they are written', async () => {
+		const { result, jobId } = await finishOne({ enabled: true, summary: true })
+		await waitFor(() => expect(result.current.running).toBe(false))
+		await act(async () => result.current.setJobSummary(jobId, 'They said hello.'))
+		act(() => result.current.reset())
+		expect(result.current.jobs).toEqual([])
+		await act(async () => exporting.finish?.(exported))
+		expect(exporting.addSummary).toHaveBeenCalledWith(expect.objectContaining({ summary: 'They said hello.' }), exported, expect.anything())
+	})
+
+	it('"Export all" writes the summary a transcript already has, whatever the option', async () => {
+		const { result, jobId } = await finishOne({ enabled: false, summary: false })
+		await act(async () => result.current.setJobSummary(jobId, 'They said hello.'))
+		exporting.settings.enabled = true
+		await act(async () => void result.current.exportFinished())
+		expect(exporting.inputs).toEqual([expect.objectContaining({ path: '/media/a.wav', summary: 'They said hello.' })])
+		await act(async () => exporting.finish?.(exported))
+		expect(result.current.unexportedCount).toBe(0)
 	})
 })
 

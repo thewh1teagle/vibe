@@ -93,7 +93,7 @@ pub(super) fn stream_transcription(
         let segment_diar_segments = match diarize_model.as_deref() {
             Some(model_path) => {
                 let _ = send_stage(&final_tx, "speakers");
-                match diarization::diarize(model_path, &samples, no_gpu) {
+                match diarization::diarize(model_path, &samples, no_gpu, &gone) {
                     Ok(segments) => segments,
                     Err(err) => return send_audio_error(&final_tx, &err.into()),
                 }

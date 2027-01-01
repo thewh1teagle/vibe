@@ -1,9 +1,8 @@
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer'
 import type { Segment } from '~/lib/transcript'
 import { includesSummary, includesTranscript, segmentMetadata, type TranscriptExportOptions } from '~/lib/transcript-export'
-
-/** Registered by `registerPdfFonts` in the app, and from disk in the layout tests. */
-export const PDF_FONT = 'Rubik'
+import { markBreaks, splitAtBreaks } from './line-breaks'
+import { PDF_FONT, type PdfFonts } from './pdf-fonts'
 
 /** The same palettes the HTML export uses, so the file matches the preview beside it. */
 const PALETTES = {
@@ -42,6 +41,15 @@ export interface TranscriptDocumentProps {
 	summary: string
 	options: TranscriptExportOptions
 	labels: { transcript: string; summary: string }
+	fonts: { body: PdfFonts; bold: PdfFonts }
+}
+
+/** The text and style props for one <Text>; anything the embedded font covers is left as it was. */
+function written<Style extends object>(text: string, fonts: PdfFonts, style: Style) {
+	const shown = fonts.printable(plain(text))
+	const fontFamily = fonts.families(shown)
+	if (fontFamily.length === 1) return { style, children: shown }
+	return { style: { ...style, fontFamily }, children: markBreaks(shown), hyphenationCallback: splitAtBreaks }
 }
 
 /**
@@ -51,7 +59,7 @@ export interface TranscriptDocumentProps {
  * algorithm, breaks lines in logical order and reorders each finished line — which is why the
  * Hebrew reads right to left while the English words, numbers and brackets inside it do not flip.
  */
-export function TranscriptDocument({ segments, summary, options, labels }: TranscriptDocumentProps) {
+export function TranscriptDocument({ segments, summary, options, labels, fonts }: TranscriptDocumentProps) {
 	const palette = PALETTES[options.theme === 'dark' ? 'dark' : 'light']
 	const styles = sheet(palette, options.direction)
 	const title = options.title.trim()
@@ -62,9 +70,9 @@ export function TranscriptDocument({ segments, summary, options, labels }: Trans
 	return (
 		<Document title={title || 'Transcript'}>
 			<Page size="A4" style={styles.page}>
-				{title && <Text style={styles.title}>{plain(title)}</Text>}
+				{title && <Text {...written(title, fonts.bold, styles.title)} />}
 
-				{showTranscript && both && <Text style={styles.heading}>{plain(labels.transcript)}</Text>}
+				{showTranscript && both && <Text {...written(labels.transcript, fonts.bold, styles.heading)} />}
 				{showTranscript &&
 					segments.map((segment, index) => {
 						const text = segment.text.trim()
@@ -72,13 +80,13 @@ export function TranscriptDocument({ segments, summary, options, labels }: Trans
 						const metadata = segmentMetadata(segment, options)
 						return (
 							<View key={index} style={styles.block} wrap>
-								{metadata && <Text style={styles.metadata}>{plain(metadata)}</Text>}
-								<Text style={styles.body}>{plain(text)}</Text>
+								{metadata && <Text {...written(metadata, fonts.bold, styles.metadata)} />}
+								<Text {...written(text, fonts.body, styles.body)} />
 							</View>
 						)
 					})}
 
-				{showSummary && both && <Text style={styles.heading}>{plain(labels.summary)}</Text>}
+				{showSummary && both && <Text {...written(labels.summary, fonts.bold, styles.heading)} />}
 				{showSummary &&
 					summary
 						.split(/\n{2,}/)
@@ -86,7 +94,7 @@ export function TranscriptDocument({ segments, summary, options, labels }: Trans
 						.filter(Boolean)
 						.map((paragraph, index) => (
 							<View key={index} style={styles.block}>
-								<Text style={styles.body}>{plain(paragraph)}</Text>
+								<Text {...written(paragraph, fonts.body, styles.body)} />
 							</View>
 						))}
 

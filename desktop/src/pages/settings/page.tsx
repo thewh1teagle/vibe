@@ -28,6 +28,7 @@ import { AdvancedSection } from './sections/advanced'
 import { AutoExportSection } from './sections/auto-export'
 import { ApiSection } from './sections/api'
 import { DictationSection } from './sections/dictation'
+import { DictionarySection } from './sections/dictionary'
 import { GeneralSection } from './sections/general'
 import { ModelCatalogSection } from './sections/model-catalog'
 import { ModelsSection } from './sections/models'
@@ -47,7 +48,7 @@ interface SettingsPageProps {
 
 type SectionId = 'general' | 'transcription' | 'models' | 'ai' | 'tuning' | 'recording' | 'dictation' | 'phone' | 'api' | 'privacy' | 'advanced'
 
-type Subpage = 'model-catalog' | 'auto-export' | 'ai-summary' | 'ai-dictation' | 'whisper-options' | 'audio-processing' | 'phone-pairing'
+type Subpage = 'model-catalog' | 'auto-export' | 'dictionary' | 'ai-summary' | 'ai-dictation' | 'whisper-options' | 'audio-processing' | 'phone-pairing'
 
 interface SettingsSection {
 	id: SectionId
@@ -90,6 +91,7 @@ export default function SettingsPage({ scrollTo }: SettingsPageProps) {
 		'audio-processing': { section: 'tuning', title: m.audioProcessing() },
 		'model-catalog': { section: 'models', title: m.modelCatalogTitle() },
 		'auto-export': { section: 'transcription', title: m.autoExport() },
+		dictionary: { section: 'transcription', title: m.dictionary() },
 		'phone-pairing': { section: 'phone', title: m.pairAPhone() },
 		'ai-summary': { section: 'ai', title: m.aiSummaryTask() },
 		'ai-dictation': { section: 'ai', title: m.aiDictationTask() },
@@ -234,7 +236,7 @@ export default function SettingsPage({ scrollTo }: SettingsPageProps) {
 										className="h-7 w-6 rounded-lg"
 										onClick={() => navigateInside(null)}
 										aria-label={m.back()}>
-										<ArrowLeft className="h-4 w-4" />
+										<ArrowLeft className="h-4 w-4 rtl:rotate-180" />
 									</Button>
 								</motion.div>
 							)}
@@ -247,12 +249,17 @@ export default function SettingsPage({ scrollTo }: SettingsPageProps) {
 							{subpage === 'whisper-options' && <WhisperOptionsSection vm={vm} />}
 							{subpage === 'audio-processing' && <AudioProcessingSection vm={vm} />}
 							{subpage === 'auto-export' && <AutoExportSection vm={vm} />}
+							{subpage === 'dictionary' && <DictionarySection vm={vm} />}
 							{subpage === 'ai-summary' && <AiPromptSection vm={vm} task="summary" />}
 							{subpage === 'ai-dictation' && <AiPromptSection vm={vm} task="dictation" />}
 							{!subpage && activeSection === 'general' && <GeneralSection vm={vm} />}
 
 							{!subpage && activeSection === 'transcription' && (
-								<TranscriptionSection vm={vm} onOpenAutoExport={() => openSubpage('auto-export')} />
+								<TranscriptionSection
+									vm={vm}
+									onOpenAutoExport={() => openSubpage('auto-export')}
+									onOpenDictionary={() => openSubpage('dictionary')}
+								/>
 							)}
 
 							{subpage === 'model-catalog' && (
