@@ -1,5 +1,5 @@
 import type { TextFormat } from '~/components/format-select'
-import { formatTimestamp, speakerName, type Segment, type SpeakerNames } from '~/lib/transcript'
+import { formatTimestamp, speakerName, unknownSpeaker, type Segment, type SpeakerNames } from '~/lib/transcript'
 import { linesForExport, type LinesMode } from '~/lib/transcript-grouping'
 
 export type TranscriptExportContent = 'transcript' | 'summary' | 'both'
@@ -49,7 +49,9 @@ function chosenSpeakerName(segment: Segment, options: TranscriptExportOptions) {
 export function segmentMetadata(segment: Segment, options: TranscriptExportOptions, previous?: Segment) {
 	const time = options.showTimestamps ? timestamp(segment.start, segment.stop) : ''
 	const directionalTime = time && options.direction === 'rtl' ? `\u2066${time}\u2069` : time
-	const name = segment.speaker === previous?.speaker ? '' : speaker(segment, options)
+	let name = speaker(segment, options)
+	if (previous && (previous.speaker ?? null) === (segment.speaker ?? null)) name = ''
+	else if (options.showSpeakers && previous?.speaker != null && segment.speaker == null) name = unknownSpeaker(options.speakerLabel)
 	return [directionalTime, name].filter(Boolean).join(' · ')
 }
 

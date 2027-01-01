@@ -60,6 +60,16 @@ describe('serializeTranscriptExport', () => {
 		for (const format of ['srt', 'vtt'] as const) expect(serializeTranscriptExport(format, talk, undefined, text).match(/\[Speaker \d\]/g)).toHaveLength(5)
 	})
 
+	it('marks plain-text lines without a speaker that follow a named one', () => {
+		const talk = [undefined, 0, undefined, undefined, 0].map((speaker, index): Segment => ({ start: index, stop: index, speaker, text: `Line ${index}` }))
+		const text = { ...options, showTimestamps: false }
+		expect(serializeTranscriptExport('normal', talk, undefined, text)).toBe(
+			'Line 0\n\nSpeaker 1\nLine 1\n\nSpeaker ?\nLine 2\n\nLine 3\n\nSpeaker 1\nLine 4',
+		)
+		expect(serializeTranscriptExport('normal', talk, undefined, { ...text, showSpeakers: false })).not.toContain('Speaker')
+		expect(serializeTranscriptExport('srt', talk, undefined, text)).not.toContain('Speaker ?')
+	})
+
 	it('makes transcript, summary, and both explicit', () => {
 		expect(serialize('normal', { content: 'summary' })).toBe('A short summary.')
 		const both = serialize('normal', { content: 'both' })

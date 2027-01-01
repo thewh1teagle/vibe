@@ -365,7 +365,7 @@ export default function TranscriptView({
 										activeId={holds(activeId) ? activeId : -1}
 										options={options}
 										direction={preference.textAreaDirection}
-										sameSpeaker={row.speaker != null && row.speaker === above?.speaker}
+										speakerAbove={above?.speaker}
 										speakerNames={job.speakerNames}
 										speakers={speakers}
 										onStartEdit={startEdit}

@@ -38,8 +38,8 @@ interface TranscriptRowProps {
 	options: TranscriptViewOptions
 	/** The text direction chosen for the transcript: which side lines start on, and how mixed ones read. */
 	direction: 'ltr' | 'rtl'
-	/** The line above has the same speaker, so the name is not repeated. */
-	sameSpeaker: boolean
+	/** The speaker of the line above, so a name shows only where it changes. */
+	speakerAbove?: number
 	speakerNames?: SpeakerNames
 	/** Every speaker index the transcript knows, so a row can be moved to one of them. */
 	speakers: number[]
@@ -60,7 +60,7 @@ const TranscriptRow = memo(function TranscriptRow({
 	activeId,
 	options,
 	direction,
-	sameSpeaker,
+	speakerAbove,
 	speakerNames,
 	speakers,
 	onStartEdit,
@@ -142,7 +142,7 @@ const TranscriptRow = memo(function TranscriptRow({
 						speakers={speakers}
 						speakerNames={speakerNames}
 						editable={editable}
-						repeated={sameSpeaker}
+						speakerAbove={speakerAbove}
 						onRename={onRenameSpeaker}
 						onAssign={(speaker) => onAssignSpeaker(row, speaker)}
 					/>
