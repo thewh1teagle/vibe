@@ -405,12 +405,14 @@ export default function RecentsSidebar() {
 	// Jobs of the open session that the store does not know about yet (still queued, running, or
 	// finished with saving switched off) — without them a new transcription looks like it went nowhere.
 	const liveJobs = useMemo(() => queue.jobs.filter(hasSessionRow), [queue.jobs])
+	/** What a running file is written to for now is not a second transcript. */
+	const partial = liveJobs.flatMap((job) => job.partial?.recordPath ?? []).join('\n')
 
 	const filtered = useMemo(() => {
 		const needle = query.trim().toLowerCase()
-		if (!needle) return entries
-		return entries.filter((entry) => entry.name.toLowerCase().includes(needle))
-	}, [entries, query])
+		const paths = new Set(partial.split('\n'))
+		return entries.filter((entry) => !paths.has(entry.path) && (!needle || entry.name.toLowerCase().includes(needle)))
+	}, [entries, partial, query])
 
 	const activePath = queue.selectedJob?.savedPath ?? null
 

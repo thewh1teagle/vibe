@@ -97,6 +97,12 @@ pub(in crate::server) struct TranscriptionForm {
     /// Path of a diarization model on the server's machine; adds speakers to the result.
     diarize_model: Option<String>,
     enhance_audio: Option<bool>,
+    /// With `stream`: adds a `checkpoint` event (`time`, `state`) after every stretch that is done.
+    checkpoints: Option<bool>,
+    /// With `stream`: the `state` of a checkpoint. Only what follows it is transcribed, on the
+    /// whole file's timeline, and a `resumed` event comes before the first segment. Other audio,
+    /// another model or other options are the error `cannot_resume`.
+    resume_from: Option<String>,
 }
 
 #[utoipa::path(

@@ -5,7 +5,7 @@ use whisper_rs::{ContextOptions, TranscribeOptions};
 use crate::server::format;
 use crate::{audio, pull, server};
 
-const VERSION: &str = match option_env!("VIBE_SERVER_VERSION") {
+pub(crate) const VERSION: &str = match option_env!("VIBE_SERVER_VERSION") {
     Some(value) => value,
     None => "dev",
 };

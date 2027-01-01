@@ -477,7 +477,7 @@ export default function TranscriptView({
 						})}
 					</div>
 
-					{running && !isPreparing(job) && (
+					{running && (visible.length > 0 || !isPreparing(job)) && (
 						<div className="mt-8 flex items-center gap-3">
 							<div className="h-4 w-24 animate-pulse rounded-full bg-muted" />
 							{showTimeLeft && (

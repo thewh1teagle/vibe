@@ -24,6 +24,7 @@ fn cause_code(cause: &(dyn std::error::Error + 'static), on_gpu: bool) -> Option
             whisper_rs::Error::OutOfMemory { gpu: false, .. } | whisper_rs::Error::InsufficientMemory { .. } => {
                 return Some("out_of_memory")
             }
+            whisper_rs::Error::Checkpoint => return Some("cannot_resume"),
             whisper_rs::Error::Backend(what) => Some(what),
             _ => None,
         }
@@ -42,6 +43,8 @@ fn cause_code(cause: &(dyn std::error::Error + 'static), on_gpu: bool) -> Option
             zipformer_rs::Error::Backend(what) => Some(what),
             _ => None,
         }
+    } else if let Some(vad_rs::Error::Checkpoint(_)) = cause.downcast_ref::<vad_rs::Error>() {
+        return Some("cannot_resume");
     } else {
         None
     };
@@ -72,6 +75,19 @@ fn is_disk_full_code(code: i32, windows: bool) -> bool {
 mod tests {
     use super::*;
     use anyhow::Context as _;
+
+    #[test]
+    fn a_checkpoint_that_does_not_fit_is_named_for_every_engine() {
+        let errors: [anyhow::Error; 4] = [
+            whisper_rs::Error::Checkpoint.into(),
+            parakeet_rs::Error::from(vad_rs::Error::Checkpoint(7)).into(),
+            nemotron_rs::Error::from(vad_rs::Error::Checkpoint(7)).into(),
+            zipformer_rs::Error::from(vad_rs::Error::Checkpoint(7)).into(),
+        ];
+        for error in errors {
+            assert_eq!(failure_code(&error.context("inference failed"), true), "cannot_resume");
+        }
+    }
 
     #[test]
     fn a_backend_failure_on_the_gpu_is_a_gpu_error_for_every_engine() {

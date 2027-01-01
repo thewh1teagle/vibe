@@ -1,6 +1,6 @@
 import * as pathApi from '@tauri-apps/api/path'
 import * as fs from '@tauri-apps/plugin-fs'
-import type { Segment, SpeakerNames } from './transcript'
+import type { Segment, SpeakerMerges, SpeakerNames } from './transcript'
 
 /**
  * Transcript persistence.
@@ -42,6 +42,44 @@ export interface TranscriptRecord {
 	summary?: string
 	/** Questions asked about this transcript and the model's answers, oldest first. */
 	thread?: AiThreadEntry[]
+	/** Set while the transcript is not finished. */
+	resume?: ResumePoint
+	/** An unfinished transcript holds the user's own changes, so nothing replaces it unasked. */
+	edited?: boolean
+}
+
+/** Where a transcript that is not finished goes on. Only for the text it was stored with. */
+export interface ResumePoint {
+	/** The engine's own state, opaque to the app. */
+	state: string
+	/** Seconds of audio that are done. */
+	time: number
+	/** 0..100, where the progress bar goes on. */
+	progress: number
+	/** The settings the text was made with; continuing needs the same ones. */
+	settings: string
+	/** How many lines it covers. Meaningless once the text was edited. */
+	lines: number
+	/** The lines the dictionary changed, by index, as the engine wrote them. Meaningless once edited, too. */
+	original?: [number, Segment][]
+	/** Speakers the user merged: the engine still tells them apart in the rest of the file. */
+	merged?: SpeakerMerges
+}
+
+function parseResume(value: unknown): ResumePoint | undefined {
+	if (typeof value !== 'object' || value === null) return undefined
+	const { state, time, progress, settings, lines, original, merged } = value as Partial<ResumePoint>
+	if (typeof state !== 'string' || typeof settings !== 'string') return undefined
+	if (typeof time !== 'number' || typeof progress !== 'number' || typeof lines !== 'number') return undefined
+	return {
+		state,
+		time,
+		progress,
+		settings,
+		lines,
+		...(Array.isArray(original) ? { original } : {}),
+		...(typeof merged === 'object' && merged !== null ? { merged } : {}),
+	}
 }
 
 export interface AiThreadEntry {
@@ -76,6 +114,8 @@ export interface SaveTranscriptInput {
 	projectsPath?: string | null
 	/** Vibe-created media is removed only after its project copy and metadata are durable. */
 	moveSourceMedia?: boolean
+	/** A run still reads that media: it stays until `removeStagedMedia`. */
+	sourceInUse?: boolean
 	segments: Segment[]
 	language?: string
 	modelPath?: string | null
@@ -83,6 +123,8 @@ export interface SaveTranscriptInput {
 	speakerNames?: SpeakerNames
 	summary?: string
 	thread?: AiThreadEntry[]
+	resume?: ResumePoint
+	edited?: boolean
 }
 
 export interface SaveTranscriptResult {
@@ -287,6 +329,8 @@ export async function saveTranscript(input: SaveTranscriptInput): Promise<SaveTr
 			speakerNames: input.speakerNames,
 			summary: input.summary,
 			thread: input.thread,
+			resume: input.resume,
+			edited: input.edited,
 		}
 
 		let media: { audioFile: string; path: string } | undefined
@@ -305,19 +349,24 @@ export async function saveTranscript(input: SaveTranscriptInput): Promise<SaveTr
 		}
 		await writeRecordAtomic(target, record)
 
-		if (input.moveSourceMedia) {
-			try {
-				await fs.remove(input.sourcePath)
-			} catch (error) {
-				// The final project is complete; leaving a staged duplicate is safer than hiding it.
-				console.warn('failed to remove staged media after publishing its project:', input.sourcePath, error)
-			}
+		if (input.moveSourceMedia && !input.sourceInUse) {
+			// The final project is complete; a staged duplicate that stays is safer than hiding it.
+			await removeStagedMedia(input.sourcePath)
 		}
 		return { recordPath: target, mediaPath: media?.path ?? input.sourcePath }
 	} catch (error) {
 		console.warn('failed to save transcript:', error)
 		if (projectFolder) await removeFolderBestEffort(projectFolder)
 		return null
+	}
+}
+
+/** Remove media Vibe downloaded, once a project holds the copy. */
+export async function removeStagedMedia(path: string) {
+	try {
+		await fs.remove(path)
+	} catch (error) {
+		console.warn('failed to remove staged media after publishing its project:', path, error)
 	}
 }
 
@@ -374,6 +423,8 @@ export async function readTranscript(path: string): Promise<TranscriptRecord | n
 			speakerNames: parseSpeakerNames(parsed.speakerNames),
 			summary: typeof parsed.summary === 'string' ? parsed.summary : undefined,
 			thread: parseThread(parsed.thread),
+			resume: parseResume(parsed.resume),
+			edited: parsed.edited === true || undefined,
 		}
 	} catch (error) {
 		console.warn('failed to read transcript:', path, error)
@@ -402,11 +453,17 @@ export async function resolveProjectAudio(jsonPath: string, record: TranscriptRe
  * Used by inline editing, which changes text only, and by merging two speakers, which also changes their names.
  * @returns whether the file now holds the new segments (never throws).
  */
-export async function updateTranscriptSegments(path: string, segments: Segment[], speakerNames?: SpeakerNames): Promise<boolean> {
+export async function updateTranscriptSegments(path: string, segments: Segment[], speakerNames?: SpeakerNames, merged?: SpeakerMerges): Promise<boolean> {
 	try {
 		const record = await readTranscript(path)
 		if (!record) return false
-		await writeRecordAtomic(path, { ...record, segments, ...(speakerNames ? { speakerNames } : {}) })
+		const { resume } = record
+		await writeRecordAtomic(path, {
+			...record,
+			segments,
+			...(speakerNames ? { speakerNames } : {}),
+			...(resume ? { edited: true, resume: speakerNames ? { ...resume, merged } : resume } : { edited: undefined }),
+		})
 		return true
 	} catch (error) {
 		console.warn('failed to update transcript segments:', path, error)
@@ -414,12 +471,18 @@ export async function updateTranscriptSegments(path: string, segments: Segment[]
 	}
 }
 
+/**
+ * What a run replaces: the text, and what was made from the old one or belongs only to it. The names
+ * and questions stay unless given.
+ */
+export type TranscriptText = Pick<TranscriptRecord, 'segments' | 'summary' | 'resume' | 'edited'> & Partial<Pick<TranscriptRecord, 'speakerNames' | 'thread'>>
+
 /** Replace the text after another run, together with its summary: an old one describes the old text. */
-export async function updateTranscriptText(path: string, segments: Segment[], summary: string | undefined): Promise<boolean> {
+export async function updateTranscriptText(path: string, { segments, summary, resume, edited, ...given }: TranscriptText): Promise<boolean> {
 	try {
 		const record = await readTranscript(path)
 		if (!record) return false
-		await writeRecordAtomic(path, { ...record, segments, summary })
+		await writeRecordAtomic(path, { ...record, ...given, segments, summary, resume, edited })
 		return true
 	} catch (error) {
 		console.warn('failed to update transcript text:', path, error)
@@ -516,10 +579,11 @@ function keptStampOf(stem: string) {
 
 /**
  * Rename a stored transcript: updates the record's `name` and moves the project folder (legacy: the
- * file) to one carrying the new name while keeping the original timestamp stamp.
+ * file) to one carrying the new name while keeping the original timestamp stamp, unless a project
+ * folder gets a new `createdAt`.
  * @returns the new entry, or null on failure (never throws).
  */
-export async function renameTranscript(path: string, newName: string): Promise<TranscriptEntry | null> {
+export async function renameTranscript(path: string, newName: string, createdAt?: Date): Promise<TranscriptEntry | null> {
 	try {
 		const record = await readTranscript(path)
 		if (!record) return null
@@ -528,7 +592,7 @@ export async function renameTranscript(path: string, newName: string): Promise<T
 		if (isProjectRecordPath(path)) {
 			const projectFolder = await pathApi.dirname(path)
 			const oldFolderName = basename(projectFolder)
-			const keptStamp = keptStampOf(oldFolderName)
+			const keptStamp = createdAt ? `-${stamp(createdAt)}` : keptStampOf(oldFolderName)
 			const root = parentOf(projectFolder) || (await transcriptsFolder())
 			let renamedFolder = projectFolder
 			let folderName = oldFolderName
@@ -556,7 +620,7 @@ export async function renameTranscript(path: string, newName: string): Promise<T
 				if (record.sourcePath === oldAudioPath) sourcePath = await pathApi.join(renamedFolder, record.audioFile)
 			}
 			try {
-				await writeRecordAtomic(target, { ...record, name: stem, sourcePath })
+				await writeRecordAtomic(target, { ...record, name: stem, sourcePath, ...(createdAt ? { createdAt: createdAt.toISOString() } : {}) })
 			} catch (error) {
 				if (renamedFolder !== projectFolder) {
 					try {

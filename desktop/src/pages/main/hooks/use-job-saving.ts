@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
 import {
 	notifyTranscriptsChanged,
+	removeStagedMedia,
 	renameTranscript,
 	saveTranscript,
 	updateTranscriptText,
@@ -52,6 +53,16 @@ export function useJobSaving({ jobsRef, preferenceRef, patch, serializeProjectOp
 			const live = () => jobsRef.current.find((candidate) => candidate.id === jobId)
 			// Closing the session while an earlier write is still going must not cost this one.
 			const atCall = live()
+			/** The job is this project now, under the title it has by then. */
+			const publish = async (job: Job, saved: SaveTranscriptResult) => {
+				// Vibe-owned staging media may be gone now; switch playback to the durable project copy
+				// immediately, before any slower title reconciliation.
+				const apply = (step: SaveTranscriptResult) =>
+					patch(jobId, { savedPath: step.recordPath, path: step.mediaPath, partial: undefined, saveFailed: undefined })
+				apply(saved)
+				await reconcileProjectName(job.name, saved, () => live()?.name, renameTranscript, apply)
+				notifyTranscriptsChanged()
+			}
 			return serializeProjectOperation(jobId, async () => {
 				const job = live() ?? atCall
 				if (!job) return
@@ -60,9 +71,24 @@ export function useJobSaving({ jobsRef, preferenceRef, patch, serializeProjectOp
 					if (job.saveFailed) patch(jobId, { saveFailed: undefined })
 					return
 				}
-				if (job.savedPath && (await updateTranscriptText(job.savedPath, job.segments, job.summary))) {
+				// While it runs, only what its checkpoint covers is saved: the run would write the rest again.
+				const running = job.status === 'running'
+				const segments = running ? job.segments.slice(0, job.resume?.lines) : job.segments
+				const text = { segments, summary: job.summary, resume: job.resume, edited: job.resume && job.edited }
+				if (job.savedPath && (await updateTranscriptText(job.savedPath, text))) {
 					patch(jobId, { saveFailed: undefined })
 					notifyTranscriptsChanged()
+					return
+				}
+				const staged = !job.savedPath && (job.source === 'record' || job.source === 'url')
+				const names = { speakerNames: job.speakerNames, thread: job.thread }
+				if (job.partial && (await updateTranscriptText(job.partial.recordPath, { ...text, ...names }))) {
+					if (running) return
+					// From here on it is a project like any other, as if it had been saved only now.
+					const finished = await renameTranscript(job.partial.recordPath, job.name, new Date())
+					const project = finished ? { recordPath: finished.path, mediaPath: finished.mediaPath ?? job.partial.mediaPath } : job.partial
+					await publish(job, project)
+					if (staged) await removeStagedMedia(job.path)
 					return
 				}
 				const { modelPath, modelOptions } = job.options ?? preferenceRef.current
@@ -71,26 +97,26 @@ export function useJobSaving({ jobsRef, preferenceRef, patch, serializeProjectOp
 					sourcePath: job.path,
 					projectsPath: preferenceRef.current.projectsPath,
 					// Media that already sits in a project stays there.
-					moveSourceMedia: !job.savedPath && (job.source === 'record' || job.source === 'url'),
-					segments: job.segments,
+					moveSourceMedia: staged,
+					...(running ? { sourceInUse: true } : {}),
+					...text,
 					language: modelOptions.lang,
 					modelPath,
-					speakerNames: job.speakerNames,
-					summary: job.summary,
-					thread: job.thread,
+					...names,
 				})
+				if (running) {
+					// Nothing on screen changes while it runs: the player stays on the file it plays. If this
+					// failed, the save at the end says so, should it fail as well.
+					if (saved) patch(jobId, { partial: saved })
+					return
+				}
 				if (!saved) {
 					patch(jobId, { saveFailed: true })
 					// One toast for a whole batch; each file also says it in the list and above its text.
 					toast.error(m.transcriptNotSaved(), { id: 'transcript-not-saved', description: job.name, position: 'bottom-center' })
 					return
 				}
-				// Vibe-owned staging media may be gone now; switch playback to the durable project copy
-				// immediately, before any slower title reconciliation.
-				const apply = (step: SaveTranscriptResult) => patch(jobId, { savedPath: step.recordPath, path: step.mediaPath, saveFailed: undefined })
-				apply(saved)
-				await reconcileProjectName(job.name, saved, () => live()?.name, renameTranscript, apply)
-				notifyTranscriptsChanged()
+				await publish(job, saved)
 			})
 		},
 		[jobsRef, patch, preferenceRef, serializeProjectOperation],
@@ -100,7 +126,7 @@ export function useJobSaving({ jobsRef, preferenceRef, patch, serializeProjectOp
 	const autoSaveJob = useCallback(
 		(jobId: string) => {
 			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
-			if (job?.savedPath || preferenceRef.current.saveTranscripts) void saveJob(jobId)
+			if (job?.savedPath || job?.partial || preferenceRef.current.saveTranscripts) void saveJob(jobId)
 		},
 		[jobsRef, preferenceRef, saveJob],
 	)

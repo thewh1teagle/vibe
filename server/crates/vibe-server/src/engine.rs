@@ -176,8 +176,12 @@ impl Engine {
         options: TranscribeOptions,
         callbacks: StreamCallbacks<'_>,
     ) -> anyhow::Result<TranscribeResult> {
+        if let Self::Whisper(context) = self {
+            return context.transcribe_stream(samples, options, callbacks).map_err(Into::into);
+        }
+        let resume = region_checkpoint(&options)?;
         let mut result = match self {
-            Self::Whisper(context) => return context.transcribe_stream(samples, options, callbacks).map_err(Into::into),
+            Self::Whisper(_) => unreachable!("answered above"),
             Self::Nemotron { model, vad } => {
                 if options.translate {
                     bail!("Nemotron does not support translation");
@@ -204,11 +208,13 @@ impl Engine {
                     mut on_progress,
                     mut on_segment,
                     mut should_abort,
+                    mut on_checkpoint,
                 } = callbacks;
                 let result = model.transcribe_with(
                     &mut vad.as_mut().unwrap().1,
                     samples,
                     language,
+                    resume,
                     || should_abort.as_mut().is_some_and(|callback| callback()),
                     |transcription| {
                         if let Some(callback) = on_segment.as_mut() {
@@ -220,6 +226,11 @@ impl Engine {
                     |progress| {
                         if let Some(callback) = on_progress.as_mut() {
                             callback(progress);
+                        }
+                    },
+                    |checkpoint| {
+                        if let Some(callback) = on_checkpoint.as_mut() {
+                            callback(checkpoint.into());
                         }
                     },
                 )?;
@@ -244,12 +255,14 @@ impl Engine {
                     mut on_progress,
                     mut on_segment,
                     mut should_abort,
+                    mut on_checkpoint,
                 } = callbacks;
                 let result = model
                     .transcribe_with(
                         vad,
                         samples,
                         language,
+                        resume,
                         || should_abort.as_mut().is_some_and(|callback| callback()),
                         |transcription| {
                             if let (Some(callback), Some(segment)) =
@@ -261,6 +274,11 @@ impl Engine {
                         |progress| {
                             if let Some(callback) = on_progress.as_mut() {
                                 callback(progress);
+                            }
+                        },
+                        |checkpoint| {
+                            if let Some(callback) = on_checkpoint.as_mut() {
+                                callback(checkpoint.into());
                             }
                         },
                     )
@@ -384,6 +402,10 @@ fn parakeet_segment(transcription: &parakeet_rs::Transcription, tokenizer: &para
     })
 }
 
+fn region_checkpoint(options: &TranscribeOptions) -> Result<Option<vad_rs::RegionCheckpoint>, whisper_rs::Error> {
+    options.resume.clone().map(TryInto::try_into).transpose()
+}
+
 fn zipformer_transcribe(
     model: &zipformer_rs::Model,
     vad: &mut Option<(String, vad_rs::Vad)>,
@@ -402,11 +424,13 @@ fn zipformer_transcribe(
     } else {
         options.language.as_deref().unwrap_or("auto")
     };
+    let resume = region_checkpoint(&options)?;
     let vad = region_vad(vad, options.vad_model_path.as_deref(), "Zipformer")?;
     let StreamCallbacks {
         mut on_progress,
         mut on_segment,
         mut should_abort,
+        mut on_checkpoint,
     } = callbacks;
     let (tokenizer, frame_seconds) = (model.tokenizer(), model.info().frame_seconds);
     let result = model
@@ -414,6 +438,7 @@ fn zipformer_transcribe(
             vad,
             samples,
             language,
+            resume,
             || should_abort.as_mut().is_some_and(|callback| callback()),
             |transcription| {
                 if let (Some(callback), Some(segment)) = (
@@ -426,6 +451,11 @@ fn zipformer_transcribe(
             |progress| {
                 if let Some(callback) = on_progress.as_mut() {
                     callback(progress);
+                }
+            },
+            |checkpoint| {
+                if let Some(callback) = on_checkpoint.as_mut() {
+                    callback(checkpoint.into());
                 }
             },
         )

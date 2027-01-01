@@ -38,6 +38,7 @@ pub(crate) struct Sequence {
 pub(crate) struct Rng {
     mt: Box<[u32; 624]>,
     index: usize,
+    draws: u64,
 }
 
 impl Rng {
@@ -49,7 +50,11 @@ impl Rng {
                 .wrapping_mul(mt[i - 1] ^ (mt[i - 1] >> 30))
                 .wrapping_add(i as u32);
         }
-        Self { mt, index: 624 }
+        Self {
+            mt,
+            index: 624,
+            draws: 0,
+        }
     }
 
     fn next_u32(&mut self) -> u32 {
@@ -75,9 +80,21 @@ impl Rng {
     /// Uniform in [0, 1) the way libc++'s `generate_canonical<double, 53>`
     /// maps two 32-bit draws: `(x0 + x1 * 2^32) / 2^64`.
     pub fn next_f64(&mut self) -> f64 {
+        self.draws += 1;
         let x0 = f64::from(self.next_u32());
         let x1 = f64::from(self.next_u32());
         (x0 + x1 * 4_294_967_296.0) / 18_446_744_073_709_551_616.0
+    }
+
+    /// How many numbers were drawn since the seed: with the seed, the whole state.
+    pub fn draws(&self) -> u64 {
+        self.draws
+    }
+
+    pub fn skip(&mut self, draws: u64) {
+        for _ in 0..draws {
+            self.next_f64();
+        }
     }
 
     /// `std::discrete_distribution` as Apple's libc++ implements it: draw a

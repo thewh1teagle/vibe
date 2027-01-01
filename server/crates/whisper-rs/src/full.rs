@@ -3,6 +3,7 @@
 //! The per-token logit filtering and sampling it drives lives in
 //! [`crate::sampling`].
 
+use crate::checkpoint::WindowCheckpoint;
 use crate::compression::window_compression_ratio;
 use crate::decode::decode;
 use crate::detect::lang_auto_detect;
@@ -12,9 +13,7 @@ use crate::lang;
 use crate::mel::{log_mel_spectrogram, CHUNK_SIZE};
 use crate::model::Model;
 use crate::repetition::{feeds_prompt, normalized_text, RepeatGuard, Verdict};
-use crate::sampling::{
-    compute_logprobs, compute_probs, process_logits, sample_token, sample_token_topk, sequence_score, sequence_tokens_equal,
-};
+use crate::sampling::{no_speech_prob, process_logits, sample_token, sample_token_topk, sequence_score, sequence_tokens_equal};
 use crate::state::{Rng, Sequence, State, MAX_DECODERS};
 use crate::timestamps::signal_energy;
 use crate::{Error, FullCallbacks, FullParams, FullSegment, SamplingStrategy};
@@ -64,6 +63,7 @@ pub(crate) fn full(
         let lang_id = lang_auto_detect(model, state, rt, params.n_threads)?;
         state.lang_id = lang_id;
         params.language = lang::lang_str(lang_id as usize).map(str::to_string);
+        params.carried_no_speech = None; // detecting wrote over what it stands for
         if params.detect_language {
             return Ok(result_all);
         }
@@ -191,6 +191,13 @@ pub(crate) fn full(
 
     let mut seek = seek_start;
     let mut repeat_guard = RepeatGuard::default();
+    let mut carried_no_speech = params
+        .resume
+        .as_ref()
+        .map_or(params.carried_no_speech, |checkpoint| checkpoint.no_speech);
+    if let Some(checkpoint) = &params.resume {
+        seek = checkpoint.restore(state, &mut repeat_guard, model.vocab.n_vocab)?;
+    }
     let mut prompt: Vec<i32> = Vec::with_capacity(model.hparams.n_text_ctx as usize);
 
     // main loop over the audio
@@ -303,14 +310,10 @@ pub(crate) fn full(
                     state.batch = batch;
 
                     // no-speech probability, computed before any filtering
-                    {
-                        let n_logits = model.vocab.n_vocab as usize;
-                        let mut logprobs = Vec::new();
-                        let mut probs = Vec::new();
-                        compute_logprobs(&state.logits, n_logits, &mut logprobs);
-                        compute_probs(&state.logits, n_logits, &logprobs, &mut probs);
-                        state.no_speech_prob = probs[model.vocab.token_nosp as usize];
-                    }
+                    state.no_speech_prob = match carried_no_speech.take() {
+                        Some(carried) if prompt.len() > 1 => carried,
+                        _ => no_speech_prob(&state.logits, &model.vocab),
+                    };
 
                     let t0 = std::time::Instant::now();
                     state.decoders[0].i_batch = prompt.len() - 1;
@@ -668,6 +671,9 @@ pub(crate) fn full(
             for segment in &result_all[n_results_before..] {
                 on_new_segment(segment);
             }
+        }
+        if let Some(on_checkpoint) = callbacks.on_checkpoint.as_mut() {
+            on_checkpoint(WindowCheckpoint::take(state, &repeat_guard, seek, &model.vocab));
         }
     }
 

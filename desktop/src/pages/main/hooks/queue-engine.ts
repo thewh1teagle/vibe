@@ -67,9 +67,14 @@ export function ranOutOfMemory(code: string | undefined, message: string) {
 	return code === serverErrorCodes.GPU_OUT_OF_MEMORY || isOutOfMemory(code, message)
 }
 
-/** A run that stopped early replaces the text only when it wrote more: the old one may hold edits. */
-export function longerText(written: Segment[], before: Segment[]) {
-	return before.length >= written.length ? before : written
+/**
+ * A run that stopped early replaces the text only when it got further in the recording, or as far in
+ * more lines: the old one may hold edits. Lines alone do not tell: the CPU may split them differently.
+ */
+export function longerText<T extends { segments: Segment[] }>(written: T, before: T): T {
+	const end = ({ segments }: T) => segments[segments.length - 1]?.stop ?? -1
+	const further = end(written) - end(before)
+	return further > 0 || (further === 0 && written.segments.length > before.segments.length) ? written : before
 }
 
 /** Closing now would lose this job's text: saving is off, or it failed. */

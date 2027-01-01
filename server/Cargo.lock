@@ -2272,6 +2272,7 @@ version = "0.1.0"
 dependencies = [
  "ggml-rs-sys",
  "hound",
+ "serde",
  "thiserror",
 ]
 
@@ -2447,6 +2448,7 @@ dependencies = [
  "flate2",
  "ggml-rs-sys",
  "hound",
+ "serde",
  "sysinfo",
  "tempfile",
  "thiserror",
