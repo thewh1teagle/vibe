@@ -58,6 +58,8 @@ server reads PR number, commit, CI, conflicts and merges from GitHub by branch n
 - **qa**: the questions they would ask before merging, answered. **ask**: only a choice that is theirs.
 - **tested** is honest: say what was not run.
 - `put` refuses text that is too long. Cut it; do not move it to chat.
+- A PR built on another one waits for it: Merge stays off until then. When GitHub shows `main` as its base
+  anyway, name the other branch in `"on"`.
 - Work in progress gets a card with only `id` and `title`.
 - When a PR changes after a comment: `put` it again with `"changed": "what is different"` and
   `"status": "ready"`.

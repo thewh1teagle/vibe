@@ -388,7 +388,8 @@ class Handler(BaseHTTPRequestHandler):
             event = {"do": kind, "id": card["id"], "pr": card.get("pr"), "at": now}
             if kind == "merge":
                 # What was on screen is what gets merged, and nothing newer.
-                if act.get("sha") != card.get("sha") or card["status"] not in ("ready", "later"):
+                base = find(state, card.get("on") or card.get("target"))
+                if act.get("sha") != card.get("sha") or card["status"] not in ("ready", "later") or (base and base["status"] != "merged"):
                     return 409
                 event["sha"] = card["sha"]
                 card["status"] = "approved"
