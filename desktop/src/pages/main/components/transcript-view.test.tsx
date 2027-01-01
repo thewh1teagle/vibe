@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Job } from '../hooks/use-transcribe-queue'
 import { useTranscriptSearch } from '../hooks/use-transcript-search'
 import type { TranscriptViewOptions } from '../hooks/use-transcript-view'
+import { PLAYER_TIME_EVENT } from './player-bar'
 import { TranscriptSearchField } from './transcript-search-field'
 import TranscriptView from './transcript-view'
 
@@ -28,7 +29,7 @@ function Harness({ job }: { job: Job }) {
 	return (
 		<>
 			<TranscriptSearchField search={search} inputRef={useRef(null)} onClose={() => search.setQuery('')} />
-			<TranscriptView job={job} query={search.query} match={search.match} moves={search.moves} options={options} />
+			<TranscriptView job={job} query={search.query} match={search.match} moves={search.moves} onMatchShown={search.markShown} options={options} />
 		</>
 	)
 }
@@ -71,7 +72,7 @@ it('stops following when the reader moves between matches, and resumes when the 
 	const { rerender } = render(<Harness job={jobOf(words)} />)
 	type('word')
 	key('Enter')
-	expect(mocks.scrollToIndex).toHaveBeenLastCalledWith(1, { align: 'center' })
+	expect(mocks.scrollToIndex).toHaveBeenLastCalledWith(0, { align: 'center' })
 	expect(stream(rerender, [...words, 'new word'])).toEqual([])
 	key('Escape')
 	expect(mocks.scrollToIndex).toHaveBeenLastCalledWith(5, tail)
@@ -97,4 +98,34 @@ it('brings a single match back on every Enter', () => {
 		[0, { align: 'center' }],
 		[0, { align: 'center' }],
 	])
+})
+
+const count = () => screen.getByText(/^\d+ \/ \d+$/).textContent
+const center = { align: 'center' }
+
+it('goes to the first match on the first Enter when typing did not scroll to it', () => {
+	render(<Harness job={jobOf(words)} />)
+	type('word')
+	key('Enter')
+	expect(count()).toBe('1 / 2')
+	expect(mocks.scrollToIndex).toHaveBeenLastCalledWith(0, center)
+	key('Enter')
+	expect(count()).toBe('2 / 2')
+	expect(mocks.scrollToIndex).toHaveBeenLastCalledWith(1, center)
+})
+
+it('does the same during playback, and moves on at once when typing already showed the match', () => {
+	render(<Harness job={jobOf(words, 'done')} />)
+	type('word')
+	expect(mocks.scrollToIndex).toHaveBeenLastCalledWith(0, center)
+	key('Enter')
+	expect(count()).toBe('2 / 2')
+	key('Escape')
+	cleanup()
+
+	render(<Harness job={jobOf(words, 'done')} />)
+	act(() => void window.dispatchEvent(new CustomEvent(PLAYER_TIME_EVENT, { detail: { seconds: 0.1, playing: true } })))
+	type('word')
+	key('Enter')
+	expect(count()).toBe('1 / 2')
 })

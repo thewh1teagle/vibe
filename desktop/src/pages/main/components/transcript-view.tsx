@@ -33,6 +33,7 @@ export default function TranscriptView({
 	query,
 	match,
 	moves,
+	onMatchShown,
 	options,
 	tab = 'transcript',
 }: {
@@ -42,6 +43,8 @@ export default function TranscriptView({
 	match: SearchMatch | null
 	/** How many times the reader moved between matches, so moving to the same one again counts. */
 	moves: number
+	/** Called when the match has been scrolled to, which a live follow puts off. */
+	onMatchShown: () => void
 	options: TranscriptViewOptions
 	tab?: TranscriptTab
 }) {
@@ -248,12 +251,13 @@ export default function TranscriptView({
 			releaseFollow()
 			releasedBySearchRef.current = wasFollowing
 		} else if (followingRef.current && (running || playingRef.current)) return
+		onMatchShown()
 		rowVirtualizer.scrollToIndex(position, { align: 'center' })
 		// A paragraph can be taller than the view, so the word itself has the last say.
 		const frame = requestAnimationFrame(() => scrollRef.current?.querySelector('mark[data-current]')?.scrollIntoView({ block: 'nearest' }))
 		return () => cancelAnimationFrame(frame)
 		// A run that starts or ends is no reason to scroll, so `running` is read, not watched.
-	}, [matchId, matchOccurrence, moves, query, releaseFollow, rowVirtualizer])
+	}, [matchId, matchOccurrence, moves, onMatchShown, query, releaseFollow, rowVirtualizer])
 
 	// Closing the search hands a live transcript back to its tail, unless the reader scrolled away.
 	// Playback keeps the place that was searched for; its jump button leads back.

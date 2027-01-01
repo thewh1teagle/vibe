@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { afterEach, expect, it } from 'vitest'
 import type { Segment } from '~/lib/transcript'
 import { m } from '~/paraglide/messages.js'
@@ -17,6 +17,8 @@ const lines: Segment[] = [
 
 function Harness({ segments = lines }: { segments?: Segment[] }) {
 	const search = useTranscriptSearch(segments, 'original')
+	// Stands in for the transcript, which scrolls to the first match while the query is typed.
+	useEffect(search.markShown, [search.query, search.markShown])
 	return (
 		<>
 			<TranscriptSearchField search={search} inputRef={useRef(null)} onClose={() => search.setQuery('')} />
