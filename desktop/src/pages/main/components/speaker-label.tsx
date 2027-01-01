@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import { Input } from '~/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover'
-import { speakerName, type SpeakerNames } from '~/lib/transcript'
+import { speakerName, unknownSpeaker, type SpeakerNames } from '~/lib/transcript'
 import { cn } from '~/lib/style'
 
 interface SpeakerLabelProps {
@@ -14,6 +14,11 @@ interface SpeakerLabelProps {
 	speakerNames?: SpeakerNames
 	/** A finished transcript can be edited; a running one only shows the label. */
 	editable: boolean
+	/**
+	 * The speaker of the line above. The same one again shows its tag only on hover or focus, out of
+	 * the text's way; a line without a speaker under a named one is marked, or it would seem to be theirs.
+	 */
+	speakerAbove?: number
 	onRename: (speaker: number, name: string) => void
 	/** Move this line to another speaker, or to a brand-new one past the last index. */
 	onAssign: (speaker: number) => void
@@ -29,8 +34,10 @@ const interactiveChipClass =
  * same popover moves just this line to another speaker. A line diarization missed gets a dashed
  * placeholder instead, so it can be given a speaker too.
  */
-export function SpeakerLabel({ speaker, speakers, speakerNames, editable, onRename, onAssign }: SpeakerLabelProps) {
+export function SpeakerLabel({ speaker, speakers, speakerNames, editable, speakerAbove, onRename, onAssign }: SpeakerLabelProps) {
 	const label = m.speakerPrefix()
+	const repeated = speaker != null && speaker === speakerAbove
+	const unknown = speaker == null && speakerAbove != null
 	const current = speaker != null ? speakerNames?.[speaker] : undefined
 	const [open, setOpen] = useState(false)
 	const [draft, setDraft] = useState(current ?? '')
@@ -41,7 +48,9 @@ export function SpeakerLabel({ speaker, speakers, speakerNames, editable, onRena
 		if (open) setDraft(current ?? '')
 	}, [current, open])
 
+	if (unknown && !editable) return <span className={chipClass}>{unknownSpeaker(label)}</span>
 	if (speaker == null && (!editable || speakers.length === 0)) return null
+	if (repeated && !editable) return null
 	if (speaker != null && !editable) return <span className={chipClass}>{speakerName(speaker, label, speakerNames)}</span>
 
 	function saveName() {
@@ -68,7 +77,15 @@ export function SpeakerLabel({ speaker, speakers, speakerNames, editable, onRena
 		<Popover open={open} onOpenChange={handleOpenChange}>
 			<PopoverTrigger asChild>
 				{speaker != null ? (
-					<button type="button" title={m.renameSpeaker()} className={cn(chipClass, interactiveChipClass)}>
+					<button
+						type="button"
+						title={m.renameSpeaker()}
+						className={cn(
+							chipClass,
+							interactiveChipClass,
+							repeated &&
+								'absolute end-0 -top-3 z-10 me-0 border border-border bg-background opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100',
+						)}>
 						{speakerName(speaker, label, speakerNames)}
 					</button>
 				) : (
@@ -78,10 +95,17 @@ export function SpeakerLabel({ speaker, speakers, speakerNames, editable, onRena
 						className={cn(
 							chipClass,
 							interactiveChipClass,
-							'inline-flex items-center gap-0.5 border border-dashed border-border text-muted-foreground/70 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100',
+							!unknown &&
+								'inline-flex items-center gap-0.5 border border-dashed border-border text-muted-foreground/70 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100',
 						)}>
-						<Plus className="h-3 w-3" />
-						{label}
+						{unknown ? (
+							unknownSpeaker(label)
+						) : (
+							<>
+								<Plus className="h-3 w-3" />
+								{label}
+							</>
+						)}
 					</button>
 				)}
 			</PopoverTrigger>

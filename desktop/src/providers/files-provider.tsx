@@ -1,7 +1,6 @@
 import { ReactNode, createContext, useContext, useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { useDeepLinks } from '~/lib/use-deep-links'
-import { useSingleInstance } from '~/lib/use-single-instance'
+import { useOpened } from '~/lib/use-opened'
 import { ModifyState, NamedPath } from '~/lib/types'
 
 type FilesProviderState = NamedPath[]
@@ -19,8 +18,7 @@ export function useFilesContext() {
 export function FilesProvider({ children }: { children: ReactNode }) {
 	const [files, setFiles] = useState<FilesProviderState>([])
 	const location = useLocation()
-	useDeepLinks({ setFiles })
-	useSingleInstance({ setFiles })
+	useOpened(setFiles)
 
 	useEffect(() => {
 		if (location?.state?.files) {

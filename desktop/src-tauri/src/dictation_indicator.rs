@@ -1,7 +1,6 @@
 use crate::cmd::config::config_store;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
-use tauri::webview::PageLoadEvent;
 use tauri::{Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 const WINDOW_LABEL: &str = "dictation-indicator";
@@ -50,29 +49,14 @@ fn create_window(app: &tauri::AppHandle) -> Result<WebviewWindow, String> {
     .skip_taskbar(true)
     .transparent(true)
     .shadow(false)
-    .visible(true)
+    .visible(false)
     .on_navigation(crate::setup::navigation_guard(app))
-    .on_page_load(|window, payload| {
-        if payload.event() == PageLoadEvent::Finished {
-            tracing::info!("Dictation indicator page loaded: {}", payload.url());
-            let has_active_state = window
-                .app_handle()
-                .state::<DictationIndicatorRuntime>()
-                .current
-                .lock()
-                .is_ok_and(|state| state.is_some());
-            if !has_active_state {
-                let _ = window.hide();
-            }
-        }
-    })
     .build()
     .map_err(|error| error.to_string())?;
 
     window
         .set_size(LogicalSize::new(WIDTH, HEIGHT))
         .map_err(|error| error.to_string())?;
-    window.set_ignore_cursor_events(true).map_err(|error| error.to_string())?;
 
     #[cfg(target_os = "macos")]
     unsafe {
@@ -178,6 +162,9 @@ pub fn show_dictation_indicator(app: tauri::AppHandle, state: DictationIndicator
         tracing::error!("Could not position dictation indicator: {error}");
     }
     window.show().map_err(|error| error.to_string())?;
+    // Only once it is shown: on Linux a window that never was has no native window yet, and tao
+    // panics on it.
+    window.set_ignore_cursor_events(true).map_err(|error| error.to_string())?;
     #[cfg(target_os = "macos")]
     unsafe {
         use objc2_app_kit::{NSStatusWindowLevel, NSWindow};

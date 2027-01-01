@@ -14,8 +14,11 @@ export default function SessionView() {
 	const { queue, summaries } = useSession()
 	const [tab, setTab] = useState<TranscriptTab>('transcript')
 	const options = useTranscriptViewOptions()
-	const multiple = queue.jobs.length > 1
 	const selected = queue.selectedJob
+	// A saved transcript opened while the queue works is read on its own; the queue's rail and banners
+	// belong to its files, and the way back to them is in the title bar.
+	const reading = selected?.opened === true
+	const multiple = !reading && queue.files.length > 1
 	const search = useTranscriptSearch(selected?.segments, options.lines)
 	const { setQuery } = search
 
@@ -44,8 +47,8 @@ export default function SessionView() {
 			)}
 
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-				<BatchBanner />
-				<QueuePausedBanner />
+				{!(reading && queue.background) && <BatchBanner />}
+				{!reading && <QueuePausedBanner />}
 				<UnsavedBanner job={selected} />
 				<TranscriptToolbar job={selected} search={search} options={options} tab={tab} setTab={setTab} />
 				<div className="min-h-0 flex-1">

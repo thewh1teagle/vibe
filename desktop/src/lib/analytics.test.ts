@@ -48,6 +48,12 @@ describe('errorCode', () => {
 })
 
 describe('attempts', () => {
+	// Reading the setting also asks Rust where the config file is: only what is sent counts.
+	const sent = () =>
+		vi
+			.mocked(invoke)
+			.mock.calls.filter(([command]) => command !== 'get_config_path')
+			.map(([, args]) => args)
 	const analyticsEnabled = (enabled: boolean) => vi.mocked(load).mockResolvedValue({ get: async () => enabled } as never)
 
 	it('has an id the backend accepts, new for every attempt', () => {
@@ -61,7 +67,7 @@ describe('attempts', () => {
 		vi.mocked(invoke).mockReset().mockResolvedValue(undefined)
 		await trackTranscribeCancelled('main', '/Users/john/a.mp3', { attemptId: '0123abcdef', elapsedSeconds: 42 })
 		await trackTranscribeFailed('main', '/Users/john/a.mp3', { attemptId: '0123abcdef', errorCode: 'busy', errorMessage: 'busy' })
-		expect(vi.mocked(invoke).mock.calls.map(([, args]) => args)).toEqual([
+		expect(sent()).toEqual([
 			{ name: 'transcribe_cancelled', props: { attempt_id: '0123abcdef', source: 'main', file_ext: 'mp3', elapsed_seconds: 42 } },
 			{
 				name: 'transcribe_failed',
@@ -81,6 +87,6 @@ describe('attempts', () => {
 		analyticsEnabled(false)
 		vi.mocked(invoke).mockReset()
 		await trackTranscribeCancelled('main', '/a.mp3', { attemptId: '0123abcdef', elapsedSeconds: 1 })
-		expect(invoke).not.toHaveBeenCalled()
+		expect(sent()).toEqual([])
 	})
 })
