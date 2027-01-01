@@ -177,7 +177,8 @@ export function useFasterModel(queue: TranscribeQueue, wholeMs: number | null): 
 		const metadata = await readModelMetadata({ ...preferenceRef.current, modelPath: target, modelMetadata: null })
 		const { modelPath, modelOptions, setModelPath, setModelMetadata, setModelOptions } = preferenceRef.current
 		// Chosen in the settings while this one was on its way: that is the later decision.
-		if (modelPath !== offer.slowPath) return
+		// The saved setting counts too: this page may be closed by now, and no longer hear of a change.
+		if (modelPath !== offer.slowPath || readConfig(CONFIG_KEYS.modelPath, modelPath) !== offer.slowPath) return
 		const lang = metadata ? languageForModel(modelOptions.lang, metadata.capabilities) : modelOptions.lang
 		if (lang !== modelOptions.lang) setModelOptions({ ...modelOptions, lang })
 		setModelMetadata(metadata)

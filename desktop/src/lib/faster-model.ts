@@ -41,8 +41,9 @@ export function findFasterModel(models: CatalogModel[], options: RunOptions | un
 	// The app is not told which language was detected, so with automatic detection it is not known.
 	const language = toIsoLanguage(options.modelOptions.lang)
 	if (!language) return null
-	// The faster models cannot translate and take no prompt, and precise timestamps are slow by themselves.
-	if (options.modelOptions.translate || options.modelOptions.init_prompt?.trim() || options.stableTimestampsEnabled) return null
+	// The faster models cannot translate, take no prompt and do not wrap lines, and precise timestamps are slow by themselves.
+	const { translate, init_prompt, max_sentence_len } = options.modelOptions
+	if (translate || init_prompt?.trim() || max_sentence_len || options.stableTimestampsEnabled) return null
 
 	const file = fileName(options.modelPath)
 	const from = models.find((model) => installedFilename(models, model, [file]))

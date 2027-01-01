@@ -69,6 +69,7 @@ describe('the faster model offered', () => {
 		expect(findFasterModel(models, options(file, 'en', {}, { translate: true }))).toBeNull()
 		expect(findFasterModel(models, options(file, 'en', {}, { init_prompt: 'Vibe, Tauri' }))).toBeNull()
 		expect(findFasterModel(models, options(file, 'en', { stableTimestampsEnabled: true }))).toBeNull()
+		expect(findFasterModel(models, options(file, 'en', {}, { word_timestamps: true, max_sentence_len: 32 }))).toBeNull()
 	})
 })
 
