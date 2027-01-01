@@ -158,8 +158,9 @@ export function useTranscribeQueue(): TranscribeQueue {
 	}, [commit, patch])
 
 	const failPending = useCallback(
-		(message: string) => {
-			commit(jobsRef.current.map((job) => (job.status === 'queued' || job.status === 'running' ? { ...job, status: 'error', error: message } : job)))
+		(message: string, modelPath?: string) => {
+			const fails = (job: Job) => ['queued', 'running'].includes(job.status) && (!modelPath || (job.options?.modelPath ?? modelPath) === modelPath)
+			commit(jobsRef.current.map((job) => (fails(job) ? { ...job, status: 'error', error: message } : job)))
 		},
 		[commit],
 	)
@@ -252,15 +253,18 @@ export function useTranscribeQueue(): TranscribeQueue {
 		abortAllRef.current = false
 		setIsAborting(false)
 		startKeepAwake(KEEP_AWAKE.queue)
-		let completedAny = false
-		const run = createRun(jobsRef.current)
+		let switchingModel = false
+		// Still there when the last run stopped only to load the model its next file was added with.
+		const continued = runRef.current
+		const run = continued ?? createRun(jobsRef.current)
 		runRef.current = run
-		runResultsRef.current = new Map()
+		if (!continued) runResultsRef.current = new Map()
 		if (run.ids.size > 1) setBatchSummary(null)
 		setBatch(batchProgress(run))
 
 		try {
-			const current = preferenceRef.current
+			const modelOf = (job?: Job) => job?.options?.modelPath ?? preferenceRef.current.modelPath
+			const current = { ...preferenceRef.current, modelPath: modelOf(jobsRef.current.find((job) => job.status === 'queued')) }
 			if (!current.modelPath) {
 				failPending(m.noModelSelected())
 				toast.error(m.noModelSelected(), { position: 'bottom-center' })
@@ -301,7 +305,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 					}
 				}
 				modelsFolder = await invoke<string>('get_models_folder')
-				capabilities = await modelCapabilities(current.modelPath, current)
+				capabilities = await modelCapabilities(current.modelPath, preferenceRef.current)
 			} catch (error) {
 				const { code, message } = errorParts(error)
 				const failure = classifyRunFailure(code, message)
@@ -309,7 +313,9 @@ export function useTranscribeQueue(): TranscribeQueue {
 					setPause({ reason: failure.reason, jobId: null })
 					return
 				}
-				failPending(failure.kind === 'plain' ? failure.message : message)
+				// A model that does not load fails its own files; the others still get theirs.
+				switchingModel = failure.kind !== 'engine_missing'
+				failPending(failure.kind === 'plain' ? failure.message : message, switchingModel ? current.modelPath : undefined)
 				if (failure.kind === 'engine_missing') reportEngineMissing()
 				else if (failure.kind === 'plain') toast.error(failure.message, { position: 'bottom-center' })
 				else setErrorModal?.({ log: message, open: true })
@@ -319,6 +325,10 @@ export function useTranscribeQueue(): TranscribeQueue {
 			while (!abortAllRef.current) {
 				const next = jobsRef.current.find((job) => job.status === 'queued')
 				if (!next) break
+				if (modelOf(next) !== current.modelPath) {
+					switchingModel = true
+					break
+				}
 
 				activeIdRef.current = next.id
 				setActiveId(next.id)
@@ -340,7 +350,6 @@ export function useTranscribeQueue(): TranscribeQueue {
 					})
 					const seconds = Math.round((performance.now() - startedAt) / 1000)
 					patch(next.id, { status: 'done', progress: 100, segments: result.segments, seconds })
-					completedAny = true
 					run.done += 1
 					run.seconds += seconds
 					setBatch(batchProgress(run))
@@ -434,8 +443,10 @@ export function useTranscribeQueue(): TranscribeQueue {
 			setBatch(null)
 			runEnded(!abortAllRef.current && jobsRef.current.some((job) => run.ids.has(job.id) && ['done', 'error'].includes(job.status)))
 			// A paused run is not a finished one: no summary card, no "batch finished" notification, no chime.
-			const paused = pauseRef.current !== null
-			if (completedAny && run.ids.size > 1 && !paused) {
+			const continues = switchingModel && jobsRef.current.some((job) => job.status === 'queued')
+			if (!continues) runRef.current = null
+			const paused = continues || pauseRef.current !== null
+			if (run.done > 0 && run.ids.size > 1 && !paused) {
 				// Export results may still be landing; wait for the ones this run started.
 				await new Promise((resolve) => setTimeout(resolve, 50))
 				const results = [...run.ids].map((id) => runResultsRef.current.get(id)).filter((r): r is AutoExportResult => Boolean(r))
@@ -455,7 +466,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 					: m.batchFinishedFiles({ count: String(run.done) })
 				void notify(m.batchFinishedTitle(), exportedLine)
 			}
-			if (completedAny && !paused) {
+			if (run.done > 0 && !paused) {
 				const { soundOnFinish, focusOnFinish } = preferenceRef.current
 				if (soundOnFinish) new Audio(successSound).play()
 				if (focusOnFinish) {

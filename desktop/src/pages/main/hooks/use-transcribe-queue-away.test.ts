@@ -9,6 +9,8 @@ const engine = vi.hoisted(() => ({
 	listeners: new Map<string, (event: { payload: unknown }) => void>(),
 	emitted: [] as [string, unknown][],
 	calls: [] as { path: string; lang?: string; diarize_model?: string }[],
+	loads: [] as string[],
+	broken: '',
 	metadata: {} as Record<string, unknown>,
 	running: 0,
 	mostAtOnce: 0,
@@ -34,6 +36,10 @@ const preference = vi.hoisted(() => ({
 
 vi.mock('@tauri-apps/api/core', () => ({
 	invoke: vi.fn(async (command: string, args: { modelPath: string; options: { path: string } }) => {
+		if (command === 'load_model') {
+			engine.loads.push(args.modelPath)
+			if (args.modelPath === engine.broken) throw { code: 'internal_error', message: 'cannot load' }
+		}
 		if (command === 'get_models_folder') return '/models'
 		if (command === 'get_model_metadata') return engine.metadata[args.modelPath] ?? null
 		if (command !== 'transcribe') return 'ok'
@@ -110,6 +116,8 @@ beforeEach(() => {
 	engine.emitted.length = 0
 	engine.calls.length = 0
 	engine.metadata = {}
+	engine.loads.length = 0
+	engine.broken = ''
 	engine.running = 0
 	engine.mostAtOnce = 0
 	gates.ready = true
@@ -195,6 +203,46 @@ describe('home while the queue works', () => {
 		expect(engine.calls[1]).toMatchObject({ init_prompt: 'names', translate: true })
 		expect(engine.calls[1]).not.toHaveProperty('vad_model')
 		expect(store.save.mock.calls.map(([input]) => (input as { modelPath: string }).modelPath)).toEqual(['/models/model.bin', '/models/model.bin'])
+	})
+
+	it('a file added after the model was switched waits for that model, within the same run', async () => {
+		const queue = await start('a', 'b')
+		choose({ modelPath: '/models/whisper.bin', modelOptions: { lang: 'he' } })
+		act(() => queue.current.enqueue([file('c')]))
+		await finish()
+		await waitFor(() => expect(engine.calls).toHaveLength(2))
+		expect(engine.loads).toEqual(['/models/model.bin'])
+		await finish()
+		await waitFor(() => expect(engine.calls).toHaveLength(3))
+		expect(engine.loads).toEqual(['/models/model.bin', '/models/whisper.bin'])
+		expect(engine.calls.map((call) => call.lang)).toEqual(['en', 'en', 'he'])
+		expect(queue.current.batch).toMatchObject({ total: 3, done: 2 })
+		expect(queue.current.batchSummary).toBeNull()
+		await finish()
+		await idle(queue)
+		await waitFor(() => expect(queue.current.batchSummary?.total).toBe(3))
+	})
+
+	it('a paused queue continues on the model its files were added with', async () => {
+		const queue = await start('a', 'b')
+		await act(async () => engine.fail?.({ code: 'disk_full', message: '' }))
+		await idle(queue)
+		choose({ modelPath: '/models/parakeet.gguf' })
+		act(() => queue.current.resume())
+		await waitFor(() => expect(engine.calls).toHaveLength(2))
+		expect(engine.loads).toEqual(['/models/model.bin', '/models/model.bin'])
+	})
+
+	it('a model that does not load fails only its own files', async () => {
+		engine.broken = '/models/broken.bin'
+		const queue = await start('a')
+		choose({ modelPath: engine.broken })
+		act(() => queue.current.enqueue([file('b')]))
+		choose({ modelPath: '/models/model.bin' })
+		act(() => queue.current.enqueue([file('c')]))
+		await finish()
+		await waitFor(() => expect(paths()).toEqual(['/media/a.wav', '/media/c.wav']))
+		expect(queue.current.files.map((job) => job.status)).toEqual(['done', 'error', 'running'])
 	})
 
 	it('a declined speaker model turns speakers off for every waiting file', async () => {

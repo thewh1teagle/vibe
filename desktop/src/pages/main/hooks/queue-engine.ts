@@ -9,14 +9,14 @@ import type { JobOptions, QueuePause } from './queue-types'
 /** What a queue run asks of the engine, and how it reads the engine's failures. */
 
 /** The settings a file joining the queue now will run with. */
-export function jobOptions({ modelOptions, diarizeEnabled, stableTimestampsEnabled }: Preference): JobOptions {
-	return { modelOptions: { ...modelOptions }, diarizeEnabled, stableTimestampsEnabled }
+export function jobOptions({ modelPath, modelOptions, diarizeEnabled, stableTimestampsEnabled }: Preference): JobOptions {
+	return { modelPath, modelOptions: { ...modelOptions }, diarizeEnabled, stableTimestampsEnabled }
 }
 
 /** What the model at `modelPath` can do. Asked of the file itself: the preference follows the selected model, and a moment late. */
 export async function modelCapabilities(modelPath: string, preference: Preference): Promise<ModelCapabilities | undefined> {
 	const metadata = await invoke<ModelMetadata | null>('get_model_metadata', { modelPath }).catch(() => null)
-	return (metadata ?? preference.modelMetadata)?.capabilities
+	return (metadata ?? (preference.modelPath === modelPath ? preference.modelMetadata : null))?.capabilities
 }
 
 /** One file's request options, limited to what the model loaded for the run can do. */
