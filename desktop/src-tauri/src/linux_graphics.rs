@@ -1,14 +1,19 @@
 //! Startup crash on NVIDIA under Wayland (#1529).
 //!
-//! With NVIDIA's proprietary driver, its EGL library turns on explicit sync for the window's
-//! surface, and GTK or WebKitGTK then commits a buffer to that surface without a sync point. The
-//! compositor ends the connection: "Error 71 (Protocol error) dispatching to Wayland display",
-//! and the window is gone a moment after it opened. Open upstream: https://bugs.webkit.org/280210
+//! WebKitGTK before 2.54.2 creates the window's GL context in the middle of a GTK 3 frame.
+//! NVIDIA's EGL library then turns on explicit sync for the surface, and GTK commits that frame
+//! without a sync point. The compositor ends the connection: "Error 71 (Protocol error)
+//! dispatching to Wayland display", and the window is gone a moment after it opened.
+//! Fixed in 2.54.2: https://bugs.webkit.org/show_bug.cgi?id=324551
 //!
 //! Turning explicit sync off keeps hardware rendering, which `WEBKIT_DISABLE_DMABUF_RENDERER`
-//! would give up. Only NVIDIA's driver reads the variable.
+//! would give up. Some people see flicker with it off, so a fixed WebKitGTK is left alone.
+//! Only NVIDIA's EGL library reads the variable.
 
 const DISABLE_EXPLICIT_SYNC: &str = "__NV_DISABLE_EXPLICIT_SYNC";
+
+/// The first WebKitGTK release with the fix.
+const FIXED_WEBKIT: [u32; 3] = [2, 54, 2];
 
 /// A value in any of these means the user already chose a workaround, or chose to have none.
 const USER_CHOICES: [&str; 3] = [
@@ -21,16 +26,24 @@ const USER_CHOICES: [&str; 3] = [
 pub fn avoid_nvidia_wayland_crash() {
     // Made by the proprietary kernel module only; nouveau has no such file.
     let nvidia = std::path::Path::new("/proc/driver/nvidia/version").exists();
-    if needs_workaround(nvidia, |name| std::env::var(name).ok()) {
+    let webkit = tauri::webview_version().unwrap_or_default();
+    if needs_workaround(nvidia, &webkit, |name| std::env::var(name).ok()) {
         std::env::set_var(DISABLE_EXPLICIT_SYNC, "1");
     }
 }
 
+/// Whether this WebKitGTK version, like "2.52.6", has the bug. One that cannot be read counts as fixed.
+fn has_bug(webkit: &str) -> bool {
+    let parts: Result<Vec<u32>, _> = webkit.split('.').map(str::parse).collect();
+    parts.is_ok_and(|parts| parts.as_slice() < FIXED_WEBKIT.as_slice())
+}
+
 /// Limited to the desktops the crash is reported on, KDE Plasma and GNOME.
-fn needs_workaround(nvidia: bool, env: impl Fn(&str) -> Option<String>) -> bool {
+fn needs_workaround(nvidia: bool, webkit: &str, env: impl Fn(&str) -> Option<String>) -> bool {
     let set = |name: &str| env(name).filter(|value| !value.is_empty());
     let desktop = set("XDG_CURRENT_DESKTOP").unwrap_or_default();
     nvidia
+        && has_bug(webkit)
         && set("WAYLAND_DISPLAY").is_some()
         // GTK takes the first backend listed, and Wayland when nothing is.
         && set("GDK_BACKEND").is_none_or(|backends| !backends.starts_with("x11"))
@@ -43,7 +56,7 @@ mod tests {
     use super::*;
 
     fn applies(nvidia: bool, vars: &[(&str, &str)]) -> bool {
-        needs_workaround(nvidia, |name| {
+        needs_workaround(nvidia, "2.52.6", |name| {
             vars.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string())
         })
     }
@@ -62,6 +75,22 @@ mod tests {
         assert!(!applies(true, &[KDE, WAYLAND, ("GDK_BACKEND", "x11")]));
         assert!(!applies(true, &[("XDG_CURRENT_DESKTOP", "Hyprland"), WAYLAND]));
         assert!(!applies(true, &[WAYLAND]));
+    }
+
+    #[test]
+    fn stops_at_the_webkitgtk_release_with_the_fix() {
+        for affected in ["2.46.0", "2.52.6", "2.54.0", "2.54.1"] {
+            assert!(has_bug(affected), "{affected}");
+        }
+        for fixed in ["2.54.2", "2.54.10", "2.56.0", "3.0.0", "", "unknown"] {
+            assert!(!has_bug(fixed), "{fixed}");
+        }
+        assert!(!needs_workaround(true, "2.54.2", |name| {
+            [KDE, WAYLAND]
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.to_string())
+        }));
     }
 
     #[test]
