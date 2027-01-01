@@ -21,7 +21,7 @@ import {
 
 import { openSettingsSection } from '~/lib/app'
 import { TOGGLE_SIDEBAR_EVENT } from '~/components/layout'
-import { getTextDirection } from '~/paraglide/runtime.js'
+import { getLocale, getTextDirection } from '~/paraglide/runtime.js'
 import { UpdaterContext } from '~/providers/updater'
 import { Spinner } from '~/components/ui/spinner'
 import { useSession } from '../session'
@@ -139,7 +139,7 @@ function relativeDate(date: Date) {
 	const days = Math.floor(hours / 24)
 	if (days < 7) return m.daysAgo({ days: String(days) })
 	const sameYear = date.getFullYear() === new Date().getFullYear()
-	return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) })
+	return date.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) })
 }
 
 interface RowMenuState {
