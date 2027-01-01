@@ -26,13 +26,20 @@ export interface Model {
 	minAppVersion?: string
 	/** Locale code to text. `en-US` is always there. */
 	description: Record<string, string>
-	/** Measured by `scripts/model_accuracy.py` and shown by the desktop app; see its `model-accuracy.ts`. */
+	/**
+	 * Published error rates, shown by the desktop app (`model-accuracy.ts`). Every model of a language must come from the
+	 * same source and tests, and a model trained on a test gets no number for it. Read on 2027-01-01:
+	 * - ivrit.ai (CC BY 4.0), `natural`: mean of eval-d1, eval-whatsapp, huji_corpus and reversim.
+	 * - Open ASR v1.24.0, `natural`: English "Private (conversational)"; Hindi mean of its two Voice Arena sets and Vaani.
+	 * - Open ASR v1.24.0, `phone`: French mean of ESLO Telephony and Accueil UBS. `read`: FLEURS.
+	 */
 	accuracy?: {
-		test: 'fleurs'
-		/** The file the numbers belong to; the app ignores them when it is not the model's `sha256`. */
-		sha256: string
-		languages: Record<string, { metric: 'wer' | 'cer'; errors: number; low: number; high: number; recordings: number; engine: string }>
-	}
+		source: { name: string; url: string }
+		speech: 'natural' | 'phone' | 'read'
+		unit: 'words' | 'characters'
+		/** Language code to errors per 100 words or characters. */
+		errors: Record<string, number>
+	}[]
 }
 
 /** The picker's value for "show me the multilingual models". */

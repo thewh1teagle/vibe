@@ -1,34 +1,27 @@
 import { describe, expect, it } from 'vitest'
-import bundled from '../../../website/public/models.json'
 import { normalizeAccuracy } from './model-accuracy'
-import { normalizeCatalog } from './model-catalog'
 
-const SHA = 'ab'.repeat(32)
-const he = { metric: 'wer', errors: 11.2, low: 9.8, high: 12.9, recordings: 500, engine: '0.6.19' }
-const accuracy = (overrides: Record<string, unknown> = {}) => ({ test: 'fleurs', sha256: SHA, languages: { he }, ...overrides })
+const source = { name: 'Board', url: 'https://example.com' }
+const entry = { source, speech: 'natural', unit: 'words', errors: { he: 14.9 } }
 
 describe('normalizeAccuracy', () => {
-	it('reads a measurement', () => {
-		expect(normalizeAccuracy(accuracy(), SHA)).toEqual({ he: { metric: 'wer', errors: 11.2, low: 9.8, high: 12.9, recordings: 500 } })
+	it('reads each language with its source and kind of speech', () => {
+		expect(normalizeAccuracy([entry, { ...entry, speech: 'read', unit: 'characters', errors: { zh: 4.84 } }])).toEqual({
+			he: { errors: 14.9, unit: 'words', speech: 'natural', source },
+			zh: { errors: 4.84, unit: 'characters', speech: 'read', source },
+		})
 	})
 
-	it('drops numbers measured on another file or on a test the app cannot describe', () => {
-		expect(normalizeAccuracy(accuracy(), 'cd'.repeat(32))).toEqual({})
-		expect(normalizeAccuracy(accuracy(), undefined)).toEqual({})
-		expect(normalizeAccuracy(accuracy({ test: 'meetings' }), SHA)).toEqual({})
-		expect(normalizeAccuracy(undefined, SHA)).toEqual({})
-	})
-
-	it('drops a malformed language and keeps the others', () => {
-		const languages = { he, en: { ...he, errors: '5' }, de: { ...he, low: 12 }, fr: { ...he, metric: 'bleu' }, es: { ...he, recordings: 0 }, 'x y': he }
-		expect(Object.keys(normalizeAccuracy(accuracy({ languages }), SHA))).toEqual(['he'])
-	})
-
-	it('accepts every measurement in the published catalog', () => {
-		const models: { id: string; accuracy?: { languages: object } }[] = bundled.models
-		for (const model of normalizeCatalog(bundled)!.models) {
-			const published = models.find((entry) => entry.id === model.id)?.accuracy
-			expect(Object.keys(model.accuracy)).toEqual(Object.keys(published?.languages ?? {}))
-		}
+	it('drops what it cannot describe and keeps the rest', () => {
+		const broken = [
+			null,
+			{ ...entry, speech: 'songs' },
+			{ ...entry, unit: 'lines' },
+			{ ...entry, source: { name: 'Board', url: 'javascript:alert(1)' } },
+			{ ...entry, errors: { en: '5', de: -1, fr: 101, 'x y': 4 } },
+		]
+		expect(normalizeAccuracy([...broken, entry])).toEqual(normalizeAccuracy([entry]))
+		expect(normalizeAccuracy(undefined)).toEqual({})
+		expect(normalizeAccuracy({ test: 'fleurs' })).toEqual({})
 	})
 })

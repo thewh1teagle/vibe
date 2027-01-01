@@ -108,25 +108,31 @@ function Description({ model, locale, className }: RowProps & { className?: stri
 	)
 }
 
-/** How many mistakes the model makes in the chosen language; nothing where it was not measured. */
+/** How many mistakes to expect in the chosen language, and in what kind of speech; nothing without a published result. */
 function accuracyLabel({ model, catalog, locale }: RowProps) {
 	const accuracy = model.accuracy[catalog.language]
 	if (!accuracy) return null
 	const count = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(accuracy.errors)
-	return accuracy.metric === 'cer' ? m.modelAccuracyCharacters({ count }) : m.modelAccuracyWords({ count })
+	const errors = accuracy.unit === 'characters' ? m.modelAccuracyCharacters({ count }) : m.modelAccuracyWords({ count })
+	const speech = { natural: m.modelSpeechNatural, phone: m.modelSpeechPhone, read: m.modelSpeechRead }[accuracy.speech]()
+	return `${errors} (${speech})`
 }
 
-/** What the number was measured on and how sure it is. */
+/** Where the number comes from and what it does not say. */
 function AccuracyNote(props: RowProps) {
 	const accuracy = props.model.accuracy[props.catalog.language]
 	if (!accuracy) return null
-	const format = (value: number) => new Intl.NumberFormat(props.locale, { maximumFractionDigits: 1 }).format(value)
+	const { name, url } = accuracy.source
 	return (
 		<div className="space-y-1 border-t border-border/50 pt-3 text-xs">
 			<p>{accuracyLabel(props)}</p>
-			<p className="leading-relaxed text-muted-foreground">
-				{m.modelAccuracyNote({ count: format(accuracy.recordings), low: format(accuracy.low), high: format(accuracy.high) })}
-			</p>
+			<p className="leading-relaxed text-muted-foreground">{m.modelAccuracyNote()}</p>
+			<button
+				type="button"
+				onClick={() => openUrl(url)}
+				className="cursor-pointer rounded-sm text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/80">
+				<bdi dir="ltr">{name}</bdi>
+			</button>
 		</div>
 	)
 }
@@ -281,7 +287,7 @@ function Row({ model, catalog, locale }: RowProps) {
 						{accuracy && (
 							<>
 								{' '}
-								<span className="whitespace-nowrap">
+								<span>
 									<span aria-hidden="true">· </span>
 									{accuracy}
 								</span>

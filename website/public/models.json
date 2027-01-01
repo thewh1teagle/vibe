@@ -15,6 +15,72 @@
 				"url": "https://huggingface.co/openai/whisper-large-v3-turbo"
 			},
 			"license": "MIT",
+			"accuracy": [
+				{
+					"source": {
+						"name": "ivrit.ai leaderboard",
+						"url": "https://leaderboard.ivrit.ai"
+					},
+					"speech": "natural",
+					"unit": "words",
+					"errors": {
+						"he": 19.8
+					}
+				},
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"speech": "natural",
+					"unit": "words",
+					"errors": {
+						"en": 15.95,
+						"hi": 39.5
+					}
+				},
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"speech": "phone",
+					"unit": "words",
+					"errors": {
+						"fr": 27.56
+					}
+				},
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"speech": "read",
+					"unit": "words",
+					"errors": {
+						"de": 3.67,
+						"es": 2.72,
+						"it": 3.3,
+						"nl": 4.95,
+						"pl": 5.3,
+						"pt": 3.77,
+						"tr": 4.14,
+						"vi": 8.65
+					}
+				},
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"speech": "read",
+					"unit": "characters",
+					"errors": {
+						"ko": 4.51,
+						"zh": 4.84
+					}
+				}
+			],
 			"url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin",
 			"mirrors": [
 				"https://huggingface.co/vibe-app/whisper-large-v3-turbo-gguf/resolve/main/ggml-large-v3-turbo.bin",
@@ -45,20 +111,6 @@
 				"vi-VN": "Mô hình đa năng: chính xác với khoảng 100 ngôn ngữ.",
 				"zh-CN": "全能型：支持约 100 种语言，准确率高。",
 				"zh-HK": "全能之選：支援約 100 種語言，準確度高。"
-			},
-			"accuracy": {
-				"test": "fleurs",
-				"sha256": "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69",
-				"languages": {
-					"en": {
-						"metric": "wer",
-						"errors": 4.1,
-						"low": 3.3,
-						"high": 4.9,
-						"recordings": 181,
-						"engine": "0.6.19"
-					}
-				}
 			}
 		},
 		{
@@ -119,6 +171,19 @@
 				"url": "https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ggml"
 			},
 			"license": "Apache-2.0",
+			"accuracy": [
+				{
+					"source": {
+						"name": "ivrit.ai leaderboard",
+						"url": "https://leaderboard.ivrit.ai"
+					},
+					"speech": "natural",
+					"unit": "words",
+					"errors": {
+						"he": 14.9
+					}
+				}
+			],
 			"url": "https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ggml/resolve/main/ggml-model.bin",
 			"size": 1624555275,
 			"sha256": "c8090411113357097bfafc2b8e228ec1639fa7f5fe4ecb5d054ac0ccef8641b1",
@@ -206,6 +271,19 @@
 				"url": "https://huggingface.co/thewh1teagle/parakeet-tdt-0.6b-v3-he"
 			},
 			"license": "CC-BY-4.0",
+			"accuracy": [
+				{
+					"source": {
+						"name": "ivrit.ai leaderboard",
+						"url": "https://leaderboard.ivrit.ai"
+					},
+					"speech": "natural",
+					"unit": "words",
+					"errors": {
+						"he": 16.2
+					}
+				}
+			],
 			"url": "https://huggingface.co/vibe-app/parakeet-tdt-0.6b-v3-he-gguf/resolve/main/parakeet-tdt-0.6b-v3-he-q8_0.gguf",
 			"size": 758224288,
 			"sha256": "37a6787344617fd7402397cd7ec4dd4f4bda779cb3112ac571e7b3329194e8dd",
@@ -484,6 +562,46 @@
 				"url": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3"
 			},
 			"license": "CC-BY-4.0",
+			"accuracy": [
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"speech": "natural",
+					"unit": "words",
+					"errors": {
+						"en": 13.53
+					}
+				},
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"speech": "phone",
+					"unit": "words",
+					"errors": {
+						"fr": 33.96
+					}
+				},
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"speech": "read",
+					"unit": "words",
+					"errors": {
+						"de": 4.16,
+						"es": 3.25,
+						"it": 2.48,
+						"nl": 6.38,
+						"pl": 6.84,
+						"pt": 4.47
+					}
+				}
+			],
 			"url": "https://huggingface.co/vibe-app/parakeet-tdt-0.6b-v3-gguf/resolve/main/parakeet-tdt-0.6b-v3-Q4_K_M.gguf",
 			"size": 485425536,
 			"sha256": "5c61c041314d87ef1ffc278f5fb1a8ea25cceb8ce6053f8b516bab7ba16d7508",
@@ -511,20 +629,6 @@
 				"vi-VN": "Rất nhanh, dành cho 25 ngôn ngữ châu Âu.",
 				"zh-CN": "速度极快，支持 25 种欧洲语言。",
 				"zh-HK": "速度極快，支援 25 種歐洲語言。"
-			},
-			"accuracy": {
-				"test": "fleurs",
-				"sha256": "5c61c041314d87ef1ffc278f5fb1a8ea25cceb8ce6053f8b516bab7ba16d7508",
-				"languages": {
-					"en": {
-						"metric": "wer",
-						"errors": 4.8,
-						"low": 3.9,
-						"high": 5.8,
-						"recordings": 181,
-						"engine": "0.6.19"
-					}
-				}
 			}
 		},
 		{
@@ -644,6 +748,31 @@
 				"url": "https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b"
 			},
 			"license": "OpenMDW-1.1",
+			"accuracy": [
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"speech": "natural",
+					"unit": "words",
+					"errors": {
+						"en": 18.44,
+						"hi": 14.82
+					}
+				},
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"speech": "phone",
+					"unit": "words",
+					"errors": {
+						"fr": 47.75
+					}
+				}
+			],
 			"url": "https://huggingface.co/vibe-app/nemotron-3.5-asr-streaming-0.6b-gguf/resolve/main/nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf",
 			"size": 495831520,
 			"sha256": "41c99fa5fb6f3d35f68e79adc3e755eca2232a8d921178bd647b71194792b8fd",

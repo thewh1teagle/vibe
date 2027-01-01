@@ -28,7 +28,7 @@ export interface CatalogModel {
 	minAppVersion?: string
 	/** Locale to text; `en-US` is always present. */
 	description: Record<string, string>
-	/** Empty for a language nobody measured, and for a model whose makers trained it on the test. */
+	/** Empty for a language without a published result. */
 	accuracy: ModelAccuracy
 }
 
@@ -99,13 +99,7 @@ function normalizeModel(value: unknown): CatalogModel | null {
 	if (!id || !ID_PATTERN.test(id) || !name || !url || !getModelExtension(urlFilename(url))) return null
 
 	const languages = Array.isArray(value.languages)
-		? [
-				...new Set(
-					value.languages
-						.filter((code): code is string => typeof code === 'string' && /^(\*|[a-z]{2,3})$/i.test(code.trim()))
-						.map((code) => code.trim().toLowerCase()),
-				),
-			]
+		? [...new Set(value.languages.filter((code): code is string => typeof code === 'string' && /^(\*|[a-z]{2,3})$/i.test(code.trim())).map((code) => code.trim().toLowerCase()))]
 		: []
 	if (languages.length === 0) return null
 
@@ -122,13 +116,7 @@ function normalizeModel(value: unknown): CatalogModel | null {
 	}
 	const mirrors =
 		sha256 && Array.isArray(value.mirrors)
-			? [
-					...new Set(
-						value.mirrors
-							.map((mirror) => httpsUrl(mirror))
-							.filter((mirror): mirror is string => !!mirror && mirror !== url && !!getModelExtension(urlFilename(mirror))),
-					),
-				]
+			? [...new Set(value.mirrors.map((mirror) => httpsUrl(mirror)).filter((mirror): mirror is string => !!mirror && mirror !== url && !!getModelExtension(urlFilename(mirror))))]
 			: []
 
 	return {
@@ -144,7 +132,7 @@ function normalizeModel(value: unknown): CatalogModel | null {
 		sha256,
 		minAppVersion: text(value.minAppVersion),
 		description,
-		accuracy: normalizeAccuracy(value.accuracy, sha256),
+		accuracy: normalizeAccuracy(value.accuracy),
 	}
 }
 

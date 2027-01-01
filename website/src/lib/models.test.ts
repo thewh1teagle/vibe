@@ -49,9 +49,6 @@ suite('models.json', () => {
 		expect(model.sha256).toMatch(/^[0-9a-f]{64}$/)
 		if (model.minAppVersion !== undefined) expect(model.minAppVersion).toMatch(/^\d+\.\d+\.\d+$/)
 
-		// A stale hash means the file was replaced and its accuracy was not measured again.
-		if (model.accuracy) expect(model.accuracy.sha256).toBe(model.sha256)
-
 		expect(model.description['en-US']?.trim()).toBeTruthy()
 		for (const [locale, text] of Object.entries(model.description)) {
 			expect(locale).toMatch(/^[a-z]{2}-[A-Z]{2}$/)
@@ -65,6 +62,20 @@ suite('models.json', () => {
 			for (const code of model.languages) {
 				expect(seen.get(code), `${code} is recommended twice`).toBeUndefined()
 				seen.set(code, model.id)
+			}
+		}
+	})
+
+	it('takes the accuracy of every model in a language from the same tests', () => {
+		const seen = new Map<string, string>()
+		for (const model of models) {
+			for (const { source, speech, unit, errors } of model.accuracy ?? []) {
+				for (const code of Object.keys(errors)) {
+					expect(model.languages.includes('*') || model.languages.includes(code), `${model.id} does not list ${code}`).toBe(true)
+					const tests = [source.url, speech, unit].join(' ')
+					expect(seen.get(code) ?? tests, code).toBe(tests)
+					seen.set(code, tests)
+				}
 			}
 		}
 	})
