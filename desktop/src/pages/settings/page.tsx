@@ -1,4 +1,5 @@
 import { ReactNode, useLayoutEffect, useRef, useState } from 'react'
+import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { m } from '~/paraglide/messages.js'
 import {
@@ -20,9 +21,9 @@ import {
 import { openUrl } from '@tauri-apps/plugin-opener'
 import * as config from '~/lib/config'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
-import { ModifyState } from '~/lib/types'
 import { viewModel } from './view-model'
 import { Button } from '~/components/ui/button'
+import { DialogClose, DialogTitle } from '~/components/ui/dialog'
 import { AdvancedSection } from './sections/advanced'
 import { AutoExportSection } from './sections/auto-export'
 import { ApiSection } from './sections/api'
@@ -41,7 +42,6 @@ import { WhisperOptionsSection } from './sections/whisper-options'
 import { AudioProcessingSection } from './sections/audio-processing'
 
 interface SettingsPageProps {
-	setVisible: ModifyState<boolean>
 	scrollTo?: string
 }
 
@@ -58,7 +58,7 @@ interface SettingsSection {
 /** Sidebar items, split into visually separated runs — no group headings. */
 type SettingsGroup = SettingsSection[]
 
-export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps) {
+export default function SettingsPage({ scrollTo }: SettingsPageProps) {
 	const vm = viewModel()
 
 	const groups: SettingsGroup[] = [
@@ -105,6 +105,8 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 	const [animateInnerNavigation, setAnimateInnerNavigation] = useState(false)
 	const reducedMotion = useReducedMotion()
 	const contentRef = useRef<HTMLDivElement>(null)
+	const dialogRef = useRef<HTMLDivElement>(null)
+	const openedFromRef = useRef<Element | null>(null)
 	const viewportRef = useRef<HTMLDivElement>(null)
 	const previousHeightRef = useRef<number | null>(null)
 	const navigationSpring = reducedMotion || !animateInnerNavigation ? { duration: 0 } : { type: 'spring' as const, stiffness: 450, damping: 42, mass: 1 }
@@ -142,15 +144,36 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 
 	return (
 		<div className="flex min-h-screen items-center justify-center p-6">
-			<div
-				onMouseDown={(event) => event.stopPropagation()}
-				className="flex h-[640px] max-h-[calc(100dvh-3rem)] w-full max-w-3xl overflow-hidden rounded-2xl border border-border/60 bg-card shadow-2xl">
+			<DialogPrimitive.Content
+				ref={dialogRef}
+				aria-describedby={undefined}
+				onOpenAutoFocus={(event) => {
+					// Not the close button, which would be the first control: a stray Enter would shut it again.
+					event.preventDefault()
+					openedFromRef.current = document.activeElement
+					dialogRef.current?.focus()
+				}}
+				onCloseAutoFocus={(event) => {
+					// Settings opens from many places, so there is no single trigger for Radix to return to.
+					event.preventDefault()
+					if (openedFromRef.current instanceof HTMLElement) openedFromRef.current.focus()
+				}}
+				onEscapeKeyDown={(event) => {
+					// A field that cancels its own edit on Esc keeps the key.
+					if (event.target instanceof Element && event.target.closest('[data-own-escape]')) event.preventDefault()
+				}}
+				onPointerDownOutside={(event) => {
+					if (event.target instanceof Element && event.target.closest('[data-sonner-toaster]')) event.preventDefault()
+				}}
+				className="flex h-[640px] max-h-[calc(100dvh-3rem)] w-full max-w-3xl overflow-hidden rounded-2xl border border-border/60 bg-card shadow-2xl outline-none">
 				<div className="flex w-56 shrink-0 flex-col border-r border-border/55 bg-muted/40 p-3">
 					<div className="mb-2 flex items-center justify-between px-1 pb-1">
-						<span className="text-sm font-semibold">{m.settings()}</span>
-						<Button onMouseDown={() => setVisible(false)} variant="ghost" size="iconSm" className="h-7 w-7 rounded-lg">
-							<X className="h-4 w-4" />
-						</Button>
+						<DialogTitle className="text-sm leading-normal tracking-normal">{m.settings()}</DialogTitle>
+						<DialogClose asChild>
+							<Button variant="ghost" size="iconSm" aria-label={m.close()} className="h-7 w-7 rounded-lg">
+								<X className="h-4 w-4" />
+							</Button>
+						</DialogClose>
 					</div>
 					<nav aria-label={m.settings()} className="flex-1 overflow-y-auto">
 						{groups.map((group, index) => (
@@ -280,7 +303,7 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 						</div>
 					</div>
 				</div>
-			</div>
+			</DialogPrimitive.Content>
 		</div>
 	)
 }

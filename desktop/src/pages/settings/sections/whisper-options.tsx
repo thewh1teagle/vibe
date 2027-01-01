@@ -138,7 +138,6 @@ export function WhisperOptionsSection({ vm }: { vm: SettingsViewModel }) {
 				<ActionRow
 					label={m.resetWhisperOptions()}
 					icon={<RotateCcw className="h-4 w-4" />}
-					activateOnClick
 					onClick={() =>
 						vm.preference.setModelOptions({
 							...vm.preference.modelOptions,

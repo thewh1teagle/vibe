@@ -129,12 +129,94 @@ fn decode_windows_executable_key(key: &str) -> String {
     key.replace('#', "\\")
 }
 
+/// The owners both Windows signals name. A consent-store owner is dropped when an audio session
+/// already names its executable: the session also knows the pid.
+#[cfg(any(target_os = "windows", test))]
+fn merge_owners(mut sessions: Vec<crate::ProcessInfo>, consent_store: Vec<crate::ProcessInfo>) -> Vec<crate::ProcessInfo> {
+    for owner in consent_store {
+        let in_session = sessions.iter().any(|session| match (&session.executable, &owner.executable) {
+            (Some(known), Some(executable)) => known.eq_ignore_ascii_case(executable),
+            _ => *session == owner,
+        });
+        if !in_session {
+            sessions.push(owner);
+        }
+    }
+    sessions
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn is_webview_helper(process: &crate::ProcessInfo) -> bool {
+    process.name.eq_ignore_ascii_case("msedgewebview2.exe")
+}
+
+/// The app a WebView2 helper process works for. Teams captures through one, so its audio session
+/// names `msedgewebview2.exe`; the app is the nearest ancestor that is not a helper itself.
+/// `parent` returns the parent of a pid.
+#[cfg(any(target_os = "windows", test))]
+fn webview_host(helper: &crate::ProcessInfo, parent: impl Fn(u32) -> Option<crate::ProcessInfo>) -> Option<crate::ProcessInfo> {
+    // The real chain is two or three long. The bound is for a reused pid that closes a loop.
+    const MAX_DEPTH: usize = 8;
+    let mut pid = helper.pid?;
+    for _ in 0..MAX_DEPTH {
+        let process = parent(pid)?;
+        if !is_webview_helper(&process) {
+            return Some(process);
+        }
+        pid = process.pid?;
+    }
+    None
+}
+
+/// The apps behind the WebView2 helpers that are capturing, kept for as long as each one does:
+/// finding them lists every process, and a call is polled twice a second. `None` is a helper whose
+/// app was not found, which another look would not change.
+#[cfg(any(target_os = "windows", test))]
+struct WebviewHosts(Vec<(crate::ProcessInfo, Option<crate::ProcessInfo>)>);
+
+#[cfg(any(target_os = "windows", test))]
+impl WebviewHosts {
+    const fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    /// Replace each helper with its app. `find` runs only when there is a helper not seen before.
+    fn resolve(
+        &mut self,
+        processes: &mut [crate::ProcessInfo],
+        find: impl FnOnce(&[crate::ProcessInfo]) -> Vec<Option<crate::ProcessInfo>>,
+    ) {
+        self.0.retain(|(helper, _)| processes.contains(helper));
+        let new: Vec<_> = processes
+            .iter()
+            .filter(|process| is_webview_helper(process) && !self.0.iter().any(|(helper, _)| helper == *process))
+            .cloned()
+            .collect();
+        if !new.is_empty() {
+            let hosts = find(&new);
+            self.0.extend(new.into_iter().zip(hosts));
+        }
+        for process in processes {
+            if let Some((_, Some(host))) = self.0.iter().find(|(helper, _)| helper == process) {
+                *process = host.clone();
+            }
+        }
+    }
+}
+
+/// Windows tells who holds the microphone in two places. The privacy consent store in the registry
+/// is no longer written on recent Windows 11 builds (seen on 26200 and 26300), so a capture leaves
+/// no trace there. The audio engine's capture sessions are documented and carry the pid: they come
+/// first, and the consent store only adds what they miss.
 #[cfg(target_os = "windows")]
 mod platform {
-    use crate::{MicUsage, ProcessInfo};
+    use crate::{audio_sessions, MicUsage, ProcessInfo};
     use std::path::Path;
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    use std::sync::{Mutex, PoisonError};
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+
+    static WEBVIEW_HOSTS: Mutex<super::WebviewHosts> = Mutex::new(super::WebviewHosts::new());
 
     const CONSENT_STORE: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
 
@@ -218,9 +300,43 @@ mod platform {
         }
     }
 
+    /// The app each WebView2 helper belongs to. Lists every process.
+    fn find_webview_hosts(helpers: &[ProcessInfo]) -> Vec<Option<ProcessInfo>> {
+        let mut system = System::new();
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
+        );
+        let parent = |pid: u32| {
+            let parent = system.process(system.process(Pid::from_u32(pid))?.parent()?)?;
+            Some(ProcessInfo {
+                pid: Some(parent.pid().as_u32()),
+                name: parent.name().to_string_lossy().into_owned(),
+                executable: parent.exe().map(|path| path.to_string_lossy().into_owned()),
+                bundle_id: None,
+            })
+        };
+        helpers.iter().map(|helper| super::webview_host(helper, parent)).collect()
+    }
+
     pub(super) fn current_usage() -> MicUsage {
+        let mut sessions = audio_sessions::capturing_processes();
+        WEBVIEW_HOSTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .resolve(&mut sessions, find_webview_hosts);
+        let mut processes = super::merge_owners(sessions, consent_store_owners());
+        attach_pids(&mut processes);
+        MicUsage {
+            active: !processes.is_empty(),
+            processes,
+        }
+    }
+
+    fn consent_store_owners() -> Vec<ProcessInfo> {
         let Ok(store) = RegKey::predef(HKEY_CURRENT_USER).open_subkey(CONSENT_STORE) else {
-            return MicUsage::default();
+            return Vec::new();
         };
         let mut processes = Vec::new();
         for child_name in store.enum_keys().flatten() {
@@ -238,11 +354,7 @@ mod platform {
                 });
             }
         }
-        attach_pids(&mut processes);
-        MicUsage {
-            active: !processes.is_empty(),
-            processes,
-        }
+        processes
     }
 }
 
@@ -374,5 +486,87 @@ Source Output #18
             decode_windows_executable_key(r"C:#Program Files#Zoom#bin#Zoom.exe"),
             r"C:\Program Files\Zoom\bin\Zoom.exe"
         );
+    }
+
+    fn executable(pid: Option<u32>, path: &str) -> crate::ProcessInfo {
+        crate::ProcessInfo {
+            pid,
+            name: path.rsplit('\\').next().unwrap().to_string(),
+            executable: Some(path.to_string()),
+            bundle_id: None,
+        }
+    }
+
+    #[test]
+    fn an_audio_session_is_enough_when_the_consent_store_is_silent() {
+        let zoom = executable(Some(7), r"C:\Zoom\bin\Zoom.exe");
+        assert_eq!(merge_owners(vec![zoom.clone()], Vec::new()), vec![zoom]);
+    }
+
+    #[test]
+    fn the_consent_store_adds_only_owners_the_sessions_missed() {
+        let chrome = executable(Some(42), r"C:\Google\Chrome\chrome.exe");
+        let same_chrome = executable(None, r"c:\google\chrome\CHROME.EXE");
+        let teams = crate::ProcessInfo {
+            pid: None,
+            name: "MSTeams_8wekyb3d8bbwe".into(),
+            executable: None,
+            bundle_id: Some("MSTeams_8wekyb3d8bbwe".into()),
+        };
+        assert_eq!(
+            merge_owners(vec![chrome.clone()], vec![same_chrome, teams.clone(), teams.clone()]),
+            vec![chrome, teams]
+        );
+    }
+
+    #[test]
+    fn a_webview_helper_is_attributed_to_the_app_that_hosts_it() {
+        let helper = |pid| executable(Some(pid), r"C:\EdgeWebView\msedgewebview2.exe");
+        let teams = executable(Some(10), r"C:\WindowsApps\MSTeams\ms-teams.exe");
+        let parent = |pid| match pid {
+            30 => Some(helper(20)),
+            20 => Some(teams.clone()),
+            _ => None,
+        };
+        let host = webview_host(&helper(30), parent).unwrap();
+        assert_eq!(crate::process::source(&host), Some(crate::ProcessKind::Teams));
+        // The host is gone, or a reused pid makes the chain circular.
+        assert_eq!(webview_host(&helper(99), parent), None);
+        assert_eq!(webview_host(&helper(1), |pid| Some(helper(pid))), None);
+    }
+
+    #[test]
+    fn the_app_behind_a_webview_helper_is_looked_up_once_per_capture() {
+        let helper = |pid| executable(Some(pid), r"C:\EdgeWebView\msedgewebview2.exe");
+        let teams = executable(Some(10), r"C:\WindowsApps\MSTeams\ms-teams.exe");
+        let zoom = executable(Some(7), r"C:\Zoom\bin\Zoom.exe");
+        let lookups = std::cell::Cell::new(0);
+        let mut hosts = WebviewHosts::new();
+        let mut poll = |mut processes: Vec<crate::ProcessInfo>| {
+            hosts.resolve(&mut processes, |helpers| {
+                lookups.set(lookups.get() + 1);
+                helpers
+                    .iter()
+                    .map(|helper| (helper.pid == Some(30)).then(|| teams.clone()))
+                    .collect()
+            });
+            processes
+        };
+
+        assert_eq!(poll(vec![zoom.clone()]), vec![zoom.clone()]);
+        assert_eq!(lookups.get(), 0);
+        for _ in 0..3 {
+            assert_eq!(poll(vec![zoom.clone(), helper(30)]), vec![zoom.clone(), teams.clone()]);
+        }
+        assert_eq!(lookups.get(), 1);
+        // A helper whose app is gone is not searched for on every poll either.
+        for _ in 0..3 {
+            assert_eq!(poll(vec![helper(30), helper(31)]), vec![teams.clone(), helper(31)]);
+        }
+        assert_eq!(lookups.get(), 2);
+        // The pid may belong to something else by the next capture.
+        poll(Vec::new());
+        poll(vec![helper(30)]);
+        assert_eq!(lookups.get(), 3);
     }
 }
