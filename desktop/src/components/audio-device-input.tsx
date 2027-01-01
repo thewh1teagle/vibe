@@ -19,7 +19,7 @@ export default function AudioDeviceInput({ type, devices, device, setDevice, dis
 
 	return (
 		<div className="space-y-2.5 w-full">
-			<Label>{type === 'input' ? m.microphone() : m.speakers()}</Label>
+			<Label>{type === 'input' ? m.microphone() : m.systemAudio()}</Label>
 			<Select
 				value={device?.id ?? 'none'}
 				disabled={disabled}

@@ -131,6 +131,7 @@ async fn main() -> Result<()> {
             tray::set_tray,
             cmd::transcribe::transcribe,
             cmd::files::glob_files,
+            cmd::files::missing_files,
             cmd::files::pick_media_paths,
             cmd::download::download_model,
             cmd::download::check_model_files,
