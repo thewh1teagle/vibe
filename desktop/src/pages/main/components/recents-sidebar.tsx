@@ -15,7 +15,6 @@ import {
 	deleteTranscript,
 	listTranscripts,
 	readTranscript,
-	renameTranscript,
 	resolveProjectAudio,
 	TRANSCRIPTS_CHANGED_EVENT,
 	type TranscriptEntry,
@@ -153,14 +152,12 @@ interface RowMenuState {
 function RecentRow({
 	entry,
 	active,
-	disabled,
 	onOpen,
 	onDeleted,
 	onRenamed,
 }: {
 	entry: TranscriptEntry
 	active: boolean
-	disabled: boolean
 	onOpen: () => void
 	onDeleted: () => void
 	onRenamed: () => void
@@ -221,9 +218,8 @@ function RecentRow({
 		const next = draftName.trim()
 		setRenaming(false)
 		if (!next || next === entry.name) return
-		// A project that is open or queued is renamed through its job, which then follows the moved files.
-		const job = queue.jobs.find((candidate) => candidate.savedPath === entry.path)
-		if (job ? await queue.renameJob(job.id, next) : await renameTranscript(entry.path, next)) onRenamed()
+		// Through the queue: a project that is open or waiting there then follows the moved files.
+		if (await queue.renameProject(entry.path, next)) onRenamed()
 	}
 
 	if (renaming) {
@@ -248,12 +244,7 @@ function RecentRow({
 	return (
 		<div className={cn('group relative flex items-center rounded-xl transition-colors duration-150', active ? 'bg-muted' : 'hover:bg-muted/60')}>
 			<RetranscribeDialog open={retranscribing} onOpenChange={setRetranscribing} name={entry.name} onConfirm={retranscribe} />
-			<button
-				type="button"
-				onClick={onOpen}
-				disabled={disabled}
-				title={entry.name}
-				className="min-w-0 flex-1 cursor-pointer px-3 py-2 text-start disabled:cursor-default disabled:opacity-50">
+			<button type="button" onClick={onOpen} title={entry.name} className="min-w-0 flex-1 cursor-pointer px-3 py-2 text-start">
 				<p className="truncate text-[13px] font-medium text-foreground">{entry.name}</p>
 				<p className="mt-0.5 truncate text-[11px] text-muted-foreground">{relativeDate(entry.createdAt)}</p>
 			</button>
@@ -274,7 +265,7 @@ function RecentRow({
 					</button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="w-48">
-					<DropdownMenuItem disabled={disabled || !menu.sourceExists} onSelect={() => setRetranscribing(true)}>
+					<DropdownMenuItem disabled={!menu.sourceExists} onSelect={() => setRetranscribing(true)}>
 						{m.reTranscribe()}
 					</DropdownMenuItem>
 					<DropdownMenuItem
@@ -333,14 +324,12 @@ function RecentsList({
 	entries,
 	activePath,
 	activeName,
-	disabled,
 	onOpen,
 	onChanged,
 }: {
 	entries: TranscriptEntry[]
 	activePath: string | null
 	activeName: string | null
-	disabled: boolean
 	onOpen: (entry: TranscriptEntry) => void
 	onChanged: () => void
 }) {
@@ -372,7 +361,6 @@ function RecentsList({
 							<RecentRow
 								entry={active && activeName ? { ...entry, name: activeName } : entry}
 								active={active}
-								disabled={disabled}
 								onOpen={() => onOpen(entry)}
 								onDeleted={onChanged}
 								onRenamed={onChanged}
@@ -491,8 +479,6 @@ export default function RecentsSidebar() {
 					entries={filtered}
 					activePath={activePath}
 					activeName={queue.selectedJob?.name ?? null}
-					// Loading another transcript mid-run would fight the queue for the view.
-					disabled={queue.running}
 					onOpen={(entry) => void open(entry)}
 					onChanged={refresh}
 				/>

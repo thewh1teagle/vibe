@@ -6,6 +6,7 @@ mod ffmpeg_path;
 mod parent;
 mod pull;
 mod server;
+mod short_clip;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

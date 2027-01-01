@@ -65,16 +65,16 @@ export function useJobSaving({ jobsRef, preferenceRef, patch, serializeProjectOp
 					notifyTranscriptsChanged()
 					return
 				}
-				const current = preferenceRef.current
+				const { modelPath, modelOptions } = job.options ?? preferenceRef.current
 				const saved = await saveTranscript({
 					name: job.name,
 					sourcePath: job.path,
-					projectsPath: current.projectsPath,
+					projectsPath: preferenceRef.current.projectsPath,
 					// Media that already sits in a project stays there.
 					moveSourceMedia: !job.savedPath && (job.source === 'record' || job.source === 'url'),
 					segments: job.segments,
-					language: current.modelOptions.lang,
-					modelPath: current.modelPath,
+					language: modelOptions.lang,
+					modelPath,
 					speakerNames: job.speakerNames,
 					summary: job.summary,
 					thread: job.thread,

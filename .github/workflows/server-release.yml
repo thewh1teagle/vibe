@@ -115,6 +115,17 @@ jobs:
             fail=1
           fi
           exit $fail
+      # The distribution's libssl.so.3 is missing on some installs, and then the engine never starts.
+      - name: Check the Linux binary needs no OpenSSL
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          deps=$(ldd "${{ matrix.binary }}")
+          echo "$deps"
+          if grep -E 'lib(ssl|crypto)\.so' <<< "$deps"; then
+            echo "::error::${{ matrix.binary }} links the system's OpenSSL"
+            exit 1
+          fi
       - name: Package release bundle with ffmpeg
         if: matrix.archive != ''
         shell: bash
