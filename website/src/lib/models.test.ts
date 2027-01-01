@@ -56,6 +56,17 @@ suite('models.json', () => {
 		}
 	})
 
+	// Read from the file with the engine's /v1/models/metadata. The model card lists more languages,
+	// but marks those as needing fine-tuning first, and the engine rejects them.
+	it('lists for Nemotron exactly the languages its file reports', () => {
+		const reported =
+			'en-US en-GB es-US es-ES fr-FR fr-CA it-IT pt-BR pt-PT nl-NL de-DE tr-TR ru-RU ar-AR hi-IN ja-JP ko-KR vi-VN uk-UA pl-PL sv-SE cs-CZ nb-NO da-DK bg-BG fi-FI hr-HR sk-SK zh-CN hu-HU ro-RO et-EE'
+		const codes = new Set(reported.split(' ').map((locale) => locale.slice(0, 2).replace('nb', 'no')))
+		const nemotron = entries.find((model) => model.id === 'nemotron-3.5-asr-streaming-0.6b')
+		expect([...(nemotron?.languages ?? [])].sort()).toEqual([...codes].sort())
+		expect(nemotron?.description['en-US']).toContain(`${codes.size} languages`)
+	})
+
 	it('pins at most one recommended model per language', () => {
 		const seen = new Map<string, string>()
 		for (const model of models.filter((entry) => entry.tags.includes('recommended'))) {
@@ -95,7 +106,7 @@ suite('grouping', () => {
 	it('leads with the multilingual recommendation when the language has none of its own (English)', () => {
 		const { top, first, rest, divider } = modelsFor('en')
 		expect(top?.id).toBe('whisper-large-v3-turbo')
-		expect(ids(first)).toEqual(['whisper-large-v3-turbo', 'parakeet-tdt-0.6b-v3', 'nemotron-3.5-asr-streaming-0.6b'])
+		expect(ids(first)).toEqual(['whisper-large-v3-turbo', 'parakeet-tdt-0.6b-v3', 'orukeet-0.6b', 'nemotron-3.5-asr-streaming-0.6b'])
 		expect(ids(rest)).toEqual(['whisper-tiny'])
 		expect(divider).toBe('every')
 	})
