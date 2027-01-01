@@ -91,10 +91,7 @@ export default function HandoffTranscriptSaver() {
 					!projectMedia && current.autoExport.destination === 'beside'
 						? { ...current, autoExport: { ...current.autoExport, destination: 'projects' as const } }
 						: current
-				const result = await autoExportTranscript(
-					{ name: exportName(name, sourcePath), path: projectMedia ?? sourcePath, segments },
-					settings,
-				)
+				const result = await autoExportTranscript({ name: exportName(name, sourcePath), path: projectMedia ?? sourcePath, segments }, settings)
 				// No queue row shows this one's outcome, so a failure has to speak for itself.
 				if (result?.status === 'failed') {
 					toast.error(m.autoExportRowFailed({ detail: result.detail ?? '' }), { description: name, position: 'bottom-right' })
