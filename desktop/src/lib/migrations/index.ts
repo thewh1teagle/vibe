@@ -1,3 +1,4 @@
+import { clearGpuMemoryList } from './clear-gpu-memory-list'
 import { migrateLegacyLocale } from './migrate-legacy-locale'
 import { migratePrefsToConfig } from './migrate-prefs-to-config'
 import { removeRecordingPathSettings } from './remove-recording-path-settings'
@@ -19,6 +20,7 @@ const migrations = [
 	{ version: 2, run: migratePrefsToConfig },
 	{ version: 3, run: removeRecordingPathSettings },
 	{ version: 4, run: resetLegacyTemperature },
+	{ version: 5, run: clearGpuMemoryList },
 ]
 const MIGRATION_VERSION_KEY = 'vibe:migration-version'
 
