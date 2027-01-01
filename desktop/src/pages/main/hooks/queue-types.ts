@@ -83,7 +83,7 @@ export interface TranscribeQueue {
 	/** Transcribe the media already attached to a hydrated project with no transcript. */
 	transcribeJob: (jobId: string) => void
 	/** Run a failed or cancelled file again. Continues a paused run. */
-	retryJob: (jobId: string) => Promise<void>
+	retryJob: (jobId: string) => void
 	/** Write a transcript to the projects folder again after saving it failed. */
 	saveJob: (jobId: string) => Promise<void>
 	/**

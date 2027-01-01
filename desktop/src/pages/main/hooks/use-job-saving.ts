@@ -5,7 +5,7 @@ import {
 	notifyTranscriptsChanged,
 	renameTranscript,
 	saveTranscript,
-	updateTranscriptSegments,
+	updateTranscriptText,
 	type SaveTranscriptResult,
 	type TranscriptEntry,
 } from '~/lib/transcripts-store'
@@ -55,7 +55,7 @@ export function useJobSaving({ jobsRef, preferenceRef, patch, serializeProjectOp
 			return serializeProjectOperation(jobId, async () => {
 				const job = live() ?? atCall
 				if (!job || job.segments.length === 0) return
-				if (job.savedPath && (await updateTranscriptSegments(job.savedPath, job.segments))) {
+				if (job.savedPath && (await updateTranscriptText(job.savedPath, job.segments, job.summary))) {
 					patch(jobId, { saveFailed: undefined })
 					notifyTranscriptsChanged()
 					return

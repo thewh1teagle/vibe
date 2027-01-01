@@ -4,7 +4,7 @@ import * as config from '~/lib/config'
 import { fatalRunError, isGpuOutOfMemory, isUserError, serverErrorCodes } from '~/lib/server-errors'
 import type { Segment } from '~/lib/transcript'
 import type { Preference } from '~/providers/preference'
-import type { QueuePause } from './queue-types'
+import type { Job, QueuePause } from './queue-types'
 
 /** What a queue run asks of the engine, and how it reads the engine's failures. */
 
@@ -49,6 +49,11 @@ export function ranOutOfMemory(code: string | undefined, message: string) {
 /** A run that stopped early never replaces more text than it wrote. */
 export function longerText(written: Segment[], before: Segment[]) {
 	return before.length > written.length ? before : written
+}
+
+/** Closing now would lose this job's text: saving is off, or it failed. */
+export function hasUnsavedText(job: Job) {
+	return Boolean(job.saveFailed) || (!job.hydrated && !job.savedPath && (job.status === 'done' || job.segments.length > 0))
 }
 
 /** What the queue does about a failed transcription or model load. */

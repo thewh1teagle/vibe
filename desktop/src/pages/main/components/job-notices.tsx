@@ -11,7 +11,7 @@ export const OPEN_EXPORT_EVENT = 'vibe:open-export'
 
 /** Above the text of a file that failed or was cancelled: what happened, and the way to run it again. */
 export function StoppedNotice({ job, dir, canRetry }: { job: Job; dir: 'ltr' | 'rtl'; canRetry: boolean }) {
-	const { queue } = useSession()
+	const { queue, summaries } = useSession()
 	const failed = job.status === 'error'
 	if (!failed && !(job.status === 'cancelled' && canRetry)) return null
 
@@ -20,8 +20,14 @@ export function StoppedNotice({ job, dir, canRetry }: { job: Job; dir: 'ltr' | '
 			<p className={failed ? 'text-sm break-words text-destructive' : 'text-sm text-muted-foreground'}>{failed ? job.error : m.cancelled()}</p>
 			<div className="flex flex-wrap gap-2">
 				{canRetry && (
-					// While a cancel winds down, the run would sweep this file up with the others.
-					<Button size="sm" variant="secondary" className="rounded-full" disabled={queue.isAborting} onClick={() => void queue.retryJob(job.id)}>
+					// While a cancel winds down, the run would sweep this file up with the others; and a summary
+					// still being written describes the text a retry replaces.
+					<Button
+						size="sm"
+						variant="secondary"
+						className="rounded-full"
+						disabled={queue.isAborting || Boolean(summaries.pending[job.id])}
+						onClick={() => queue.retryJob(job.id)}>
 						<RotateCw className="h-3.5 w-3.5" />
 						{m.downloadRetry()}
 					</Button>

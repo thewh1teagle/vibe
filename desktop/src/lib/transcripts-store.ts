@@ -414,6 +414,19 @@ export async function updateTranscriptSegments(path: string, segments: Segment[]
 	}
 }
 
+/** Replace the text after another run, together with its summary: an old one describes the old text. */
+export async function updateTranscriptText(path: string, segments: Segment[], summary: string | undefined): Promise<boolean> {
+	try {
+		const record = await readTranscript(path)
+		if (!record) return false
+		await writeRecordAtomic(path, { ...record, segments, summary })
+		return true
+	} catch (error) {
+		console.warn('failed to update transcript text:', path, error)
+		return false
+	}
+}
+
 /** Store the speaker names alongside an already saved transcript. @returns whether it was written. */
 export async function updateTranscriptSpeakerNames(path: string, speakerNames: SpeakerNames): Promise<boolean> {
 	try {

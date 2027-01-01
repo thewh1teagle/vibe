@@ -261,6 +261,12 @@ export function useTranscribeQueue(): TranscribeQueue {
 			while (!abortAllRef.current) {
 				const next = jobsRef.current.find((job) => job.status === 'queued')
 				if (!next) break
+				// Text from an earlier run may still be saving, and that can move this file's media.
+				const saving = projectOperationsRef.current.get(next.id)
+				if (saving) {
+					await saving.catch(() => undefined)
+					continue
+				}
 
 				activeIdRef.current = next.id
 				setActiveId(next.id)
@@ -269,14 +275,15 @@ export function useTranscribeQueue(): TranscribeQueue {
 				abortCurrentRef.current = false
 
 				const startedAt = performance.now()
-				/** Lines the file has now, or the ones it had before this run when that was more. */
-				const keptText = (written = jobsRef.current.find((job) => job.id === next.id)?.segments ?? []) => longerText(written, next.segments)
-				/** Cancelled: whatever was written so far stays on screen and is saved like a finished transcript. */
-				const keepCancelled = (written?: Segment[]) => {
-					const segments = keptText(written)
-					patch(next.id, { status: 'cancelled', progress: 0, segments })
-					if (segments !== next.segments) autoSaveJob(next.id)
-					trackTranscribeCancelled('main', next.path)
+				/**
+				 * Cancelled or failed: the lines written so far stay on screen and are saved like a finished
+				 * transcript, unless the file had more before this run. A summary goes with the text it was made from.
+				 */
+				const stop = (changes: Partial<Job>, written = jobsRef.current.find((job) => job.id === next.id)?.segments ?? []) => {
+					const segments = longerText(written, next.segments)
+					const replaced = segments !== next.segments
+					patch(next.id, { ...changes, progress: 0, segments, ...(replaced ? { summary: undefined } : {}) })
+					if (replaced) autoSaveJob(next.id)
 				}
 				trackTranscribeStarted('main', next.path)
 				try {
@@ -291,21 +298,24 @@ export function useTranscribeQueue(): TranscribeQueue {
 					})
 					// An abort resolves as a success carrying the partial segments, so only these flags tell them apart.
 					if (abortCurrentRef.current || abortAllRef.current) {
-						keepCancelled(result.segments)
+						stop({ status: 'cancelled' }, result.segments)
+						trackTranscribeCancelled('main', next.path)
 						continue
 					}
 					const seconds = Math.round((performance.now() - startedAt) / 1000)
-					patch(next.id, { status: 'done', progress: 100, segments: result.segments, seconds })
+					// A summary made from the partial text of an earlier run does not describe this one.
+					patch(next.id, { status: 'done', progress: 100, segments: result.segments, seconds, summary: undefined })
 					completedAny = true
 					runDone += 1
 					runSeconds += seconds
 					if (runTotal > 1) setBatch({ total: runTotal, done: runDone, startedAt: runStartedAt, secondsPerFile: runSeconds / runDone })
 					autoSaveJob(next.id)
-					void autoExportJob(next, result.segments)
+					void autoExportJob({ ...next, summary: undefined }, result.segments)
 					trackTranscribeSucceeded('main', { durationSeconds: seconds, segmentsCount: result.segments.length })
 				} catch (error) {
 					if (abortCurrentRef.current || abortAllRef.current) {
-						keepCancelled()
+						stop({ status: 'cancelled' })
+						trackTranscribeCancelled('main', next.path)
 					} else {
 						const { code, message } = errorParts(error)
 						if (!onCpu && isGpuOutOfMemory(code, message) && (await reloadOnCpu(current))) {
@@ -326,7 +336,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 										? m.queueDiskFullTitle()
 										: m.queueBusyTitle()
 									: message
-						patch(next.id, { status: 'error', progress: 0, error: shown, outOfMemory: ranOutOfMemory(code, message), segments: keptText() })
+						stop({ status: 'error', error: shown, outOfMemory: ranOutOfMemory(code, message) })
 						trackTranscribeFailed('main', next.path, { errorCode: errorCode(error), errorMessage: message, userError: failure.kind === 'user' })
 						if (failure.kind === 'pause') {
 							// One message for the run, not one failure per file: everything behind this file
@@ -445,9 +455,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 
 	/** Run a failed or cancelled file again, in its own place in the list. */
 	const retryJob = useCallback(
-		async (jobId: string) => {
-			// The partial text of a cancelled file may still be saving, and that can move its media.
-			await projectOperationsRef.current.get(jobId)?.catch(() => undefined)
+		(jobId: string) => {
 			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
 			if (!job || !['error', 'cancelled'].includes(job.status)) return
 			pinnedRef.current = true

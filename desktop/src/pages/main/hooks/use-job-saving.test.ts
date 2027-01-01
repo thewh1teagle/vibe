@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
+import { hasUnsavedText } from './queue-engine'
 import { reconcileProjectName } from './use-job-saving'
 import { useTranscribeQueue } from './use-transcribe-queue'
 
@@ -12,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 	calls: [] as { path: string; resolve: (value: unknown) => void; reject: (error: unknown) => void }[],
 	save: vi.fn(),
 	update: vi.fn(),
-	autoExport: vi.fn(async () => null),
+	exported: vi.fn(async (_input: { summary?: string }) => ({ status: 'exported', paths: [], formats: [], folder: '' })),
 	loadError: null as unknown,
 }))
 vi.mock('@tauri-apps/api/core', () => ({
@@ -42,6 +43,8 @@ vi.mock('~/lib/analytics', () => ({
 }))
 vi.mock('~/lib/keep-awake', () => ({ KEEP_AWAKE: { queue: 'queue' }, startKeepAwake: vi.fn(), stopKeepAwake: vi.fn() }))
 vi.mock('~/lib/notify', () => ({ notify: vi.fn() }))
+vi.mock('~/lib/config-store', () => ({ readConfig: (_key: string, fallback: unknown) => fallback }))
+vi.mock('~/lib/auto-export', () => ({ exportTranscript: mocks.exported, tauriExportIo: vi.fn(), sharedFolder: vi.fn(), summarizeResults: () => ({}) }))
 vi.mock('~/lib/engine', () => ({ reportEngineMissing: vi.fn() }))
 vi.mock('~/lib/gpu-memory', () => ({ runsOnCpuHere: () => false, rememberGpuOutOfMemory: vi.fn() }))
 vi.mock('~/providers/model-gates', () => ({ useModelGates: () => ({ ensureDiarizeModel: vi.fn(async () => true) }) }))
@@ -49,10 +52,11 @@ vi.mock('~/lib/transcripts-store', () => ({
 	notifyTranscriptsChanged: vi.fn(),
 	renameTranscript: vi.fn(async () => null),
 	saveTranscript: mocks.save,
-	updateTranscriptSegments: mocks.update,
+	updateTranscriptText: mocks.update,
+	updateTranscriptSummary: vi.fn(async () => true),
 }))
 vi.mock('~/providers/preference', () => {
-	const preference = { modelPath: '/model.bin', modelOptions: { lang: 'en' }, autoExport: { enabled: false }, saveTranscripts: true }
+	const preference = { modelPath: '/model.bin', modelOptions: { lang: 'en' }, autoExport: { enabled: true }, exportOptions: {}, saveTranscripts: true }
 	return { usePreferenceProvider: () => preference }
 })
 
@@ -86,25 +90,61 @@ describe('running a stopped file again', () => {
 		expect(job()).toMatchObject({ status: 'cancelled', savedPath: saved.recordPath })
 		expect(texts(job().segments)).toEqual(['one', 'two'])
 
-		await settle(() => void result.current.retryJob(job().id))
+		await settle(() => result.current.retryJob(job().id))
 		expect(job().status).toBe('running')
 		// The save moved the media into the project, and the run follows it there.
 		expect(mocks.calls[1].path).toBe(saved.mediaPath)
 		await settle(() => mocks.calls[1].resolve({ segments: lines('one', 'two', 'three') }))
 		expect(job().status).toBe('done')
 		expect(mocks.save).toHaveBeenCalledTimes(1)
-		expect(mocks.update).toHaveBeenCalledExactlyOnceWith(saved.recordPath, lines('one', 'two', 'three'))
+		expect(mocks.update).toHaveBeenCalledExactlyOnceWith(saved.recordPath, lines('one', 'two', 'three'), undefined)
 	})
 
 	it('a retry cancelled early brings back the longer text and leaves the saved file alone', async () => {
 		const result = await start('a')
 		act(() => result.current.cancelCurrent())
 		await settle(() => mocks.calls[0].resolve({ segments: lines('one', 'two') }))
-		await settle(() => void result.current.retryJob(result.current.jobs[0].id))
+		await settle(() => result.current.retryJob(result.current.jobs[0].id))
 		act(() => result.current.cancelCurrent())
 		await settle(() => mocks.calls[1].resolve({ segments: [] }))
 		expect(texts(result.current.jobs[0].segments)).toEqual(['one', 'two'])
 		expect(mocks.update).not.toHaveBeenCalled()
+	})
+
+	it('drops the summary of the partial text when a retry replaces it, on disk and in the export', async () => {
+		const result = await start('a')
+		act(() => result.current.cancelCurrent())
+		await settle(() => mocks.calls[0].resolve({ segments: lines('one') }))
+		const { id } = result.current.jobs[0]
+		act(() => result.current.setJobSummary(id, 'Only the start.'))
+
+		// A retry that brings nothing keeps the text and its summary.
+		await settle(() => result.current.retryJob(id))
+		act(() => result.current.cancelCurrent())
+		await settle(() => mocks.calls[1].resolve({ segments: [] }))
+		expect(result.current.jobs[0].summary).toBe('Only the start.')
+
+		await settle(() => result.current.retryJob(id))
+		await settle(() => mocks.calls[2].resolve({ segments: lines('one', 'two') }))
+		expect(result.current.jobs[0]).toMatchObject({ status: 'done', summary: undefined })
+		expect(mocks.update).toHaveBeenLastCalledWith(saved.recordPath, lines('one', 'two'), undefined)
+		expect(mocks.exported.mock.calls[0][0].summary).toBeUndefined()
+	})
+
+	it('saves the lines a failed file wrote, and waits for that before running it again', async () => {
+		let finishSave!: (value: unknown) => void
+		mocks.save.mockImplementation(() => new Promise((resolve) => (finishSave = resolve)))
+		const result = await start('a')
+		act(() => mocks.listeners.get('new_segment')?.({ payload: lines('one')[0] }))
+		await settle(() => mocks.calls[0].reject({ code: 'internal_error', message: 'boom' }))
+		expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ segments: lines('one') }))
+		expect(hasUnsavedText(result.current.jobs[0])).toBe(true)
+
+		await settle(() => result.current.retryJob(result.current.jobs[0].id))
+		expect(mocks.calls).toHaveLength(1)
+		await settle(() => finishSave(saved))
+		await waitFor(() => expect(mocks.calls).toHaveLength(2))
+		expect(mocks.calls[1].path).toBe(saved.mediaPath)
 	})
 
 	it('retries a failed file, and marks the ones that ran out of memory', async () => {
@@ -115,7 +155,7 @@ describe('running a stopped file again', () => {
 			['error', true],
 			['error', false],
 		])
-		await settle(() => void result.current.retryJob(result.current.jobs[0].id))
+		await settle(() => result.current.retryJob(result.current.jobs[0].id))
 		expect(result.current.jobs[0]).toMatchObject({ status: 'running', error: undefined, outOfMemory: undefined })
 	})
 
@@ -129,7 +169,7 @@ describe('running a stopped file again', () => {
 		const result = await start('a', 'b')
 		await settle(() => mocks.calls[0].reject({ code: 'disk_full', message: '' }))
 		await waitFor(() => expect(result.current.pause).not.toBeNull())
-		await settle(() => void result.current.retryJob(result.current.jobs[0].id))
+		await settle(() => result.current.retryJob(result.current.jobs[0].id))
 		expect(result.current.pause).toBeNull()
 		expect(result.current.jobs.map((job) => job.status)).toEqual(['running', 'queued'])
 	})
@@ -158,7 +198,7 @@ describe('a transcript that could not be saved', () => {
 		act(() => result.current.cancelCurrent())
 		await settle(() => mocks.calls[0].resolve({ segments: lines('one') }))
 		mocks.update.mockResolvedValue(false)
-		await settle(() => void result.current.retryJob(result.current.jobs[0].id))
+		await settle(() => result.current.retryJob(result.current.jobs[0].id))
 		await settle(() => mocks.calls[1].resolve({ segments: lines('one', 'two') }))
 		expect(mocks.save).toHaveBeenLastCalledWith(expect.objectContaining({ segments: lines('one', 'two'), moveSourceMedia: false }))
 	})

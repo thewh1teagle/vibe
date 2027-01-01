@@ -15,6 +15,7 @@ import { useRecordingController } from '~/providers/recording'
 import { usePreferenceProvider, type Preference } from '~/providers/preference'
 import { useAudioDownload } from '~/pages/home/hooks/use-audio-download'
 import { useRecording } from '~/pages/home/hooks/use-recording'
+import { hasUnsavedText } from './hooks/queue-engine'
 import { useDropTarget } from './hooks/use-drop-target'
 import { useSummaries, type Summaries } from './hooks/use-summaries'
 import { useTranscribeQueue, type TranscribeQueue } from './hooks/use-transcribe-queue'
@@ -254,9 +255,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	// Results persist the moment they exist, so closing only warns when something would
 	// actually be lost: a run in flight, or finished results that never reached disk
 	// (saving disabled or failed).
-	const hasUnsavedResults = queue.jobs.some(
-		(job) => job.saveFailed || (!job.hydrated && !job.savedPath && (job.status === 'done' || (job.status === 'cancelled' && job.segments.length > 0))),
-	)
+	const hasUnsavedResults = queue.jobs.some(hasUnsavedText)
 	const recordingGuard = useMemo(
 		() => ({ isLive: () => isLive(recordingController.getSnapshot().phase), stopAndSave: recordingController.stopAndSave }),
 		[recordingController],
