@@ -297,7 +297,13 @@ export default function TranscriptToolbar({
 		// The search runs over the transcript, so it cannot start from the summary.
 		setTab('transcript')
 		setSearching(true)
-		searchRef.current?.select()
+		if (searching) {
+			searchRef.current?.focus()
+			searchRef.current?.select()
+		} else if (document.activeElement instanceof HTMLElement) {
+			// The field appears only after the buttons fade out; until then, typing must not land in an open line.
+			document.activeElement.blur()
+		}
 	}
 
 	function closeSearch() {

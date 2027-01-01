@@ -62,6 +62,21 @@ it('still plays after a button was only clicked, until Tab moves the focus', () 
 	expect(toggle).toHaveBeenCalledTimes(1)
 })
 
+it('plays when the transcript was opened by a click that left focus on its button', () => {
+	const opener = document.body.appendChild(document.createElement('button'))
+	const keyboardLed = vi.spyOn(opener, 'matches').mockReturnValue(false)
+	opener.focus()
+	const { unmount } = render(<Harness />)
+	expect(space(opener)).toBe(false)
+	expect(toggle).toHaveBeenCalledTimes(1)
+	unmount()
+	keyboardLed.mockReturnValue(true)
+	render(<Harness />)
+	expect(space(opener)).toBe(true)
+	expect(toggle).toHaveBeenCalledTimes(1)
+	opener.remove()
+})
+
 it('does nothing while a dialog is open, even for a clicked button in it', () => {
 	render(<Harness dialog />)
 	fireEvent.pointerDown(screen.getByRole('switch'))
