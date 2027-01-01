@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useEffect } from 'react'
 import { toast } from 'sonner'
@@ -15,6 +16,13 @@ export default function LaunchNotices() {
 	// A model whose GPU run failed and whose CPU retry worked starts on the CPU from then on. That
 	// changes how the app behaves, so it is said once, with the way back.
 	useEffect(() => listenGpuFallback(() => void toast.info(m.gpuFailureRemembered(), { position: 'bottom-center', duration: 15_000 })), [])
+
+	// The engine kept crashing until the backend started it with a lower CPU build, which it keeps.
+	// That build is much slower, so the user has to know where it can be undone.
+	useEffect(() => {
+		const unlisten = listen('cpu_variant_fallback', () => void toast.info(m.cpuVariantLowered(), { position: 'bottom-center', duration: 15_000 }))
+		return () => void unlisten.then((dispose) => dispose()).catch(() => undefined)
+	}, [])
 
 	// Partial downloads nobody came back for would stay for ever, gigabytes each. The backend only
 	// removes the ones older than a week, and never one that is being written.
