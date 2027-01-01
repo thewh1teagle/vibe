@@ -349,6 +349,15 @@ fn leftover_may_be_complete(len: u64, integrity: &DownloadIntegrity) -> bool {
     }
 }
 
+/// Whether an `abort_download` event stops the download to `destination`. Its payload may name one
+/// file, for a cancel that must leave other downloads alone; without a name it stops every download.
+fn abort_is_for(payload: &str, destination: &Path) -> bool {
+    match serde_json::from_str::<Option<String>>(payload) {
+        Ok(Some(filename)) => destination.file_name().is_some_and(|name| name == filename.as_str()),
+        _ => true,
+    }
+}
+
 /// Download `urls[0]` (or, when it fails, the mirrors after it) to `destination`, through a
 /// `.part` next to it that survives a dropped connection and a restart of the app.
 pub(super) async fn download_to_partial(
@@ -384,7 +393,11 @@ pub(super) async fn download_to_partial(
     let abort = Arc::new(AtomicBool::new(false));
     let abort_listener = abort.clone();
     let app_handle_listener = app_handle.clone();
-    let listener_id = app_handle.listen("abort_download", move |_| {
+    let listener_destination = destination.to_path_buf();
+    let listener_id = app_handle.listen("abort_download", move |event| {
+        if !abort_is_for(event.payload(), &listener_destination) {
+            return;
+        }
         if show_system_progress {
             set_progress_bar(&app_handle_listener, None).log_error();
         }

@@ -26,7 +26,8 @@ async function ensureVadModel(notice: (message: string) => void, signal?: AbortS
 		// Offline, the download retries for a minute and a half: a cancel must not wait for that.
 		const cancelled = new Promise<null>((resolve) => {
 			cancel = () => {
-				void emit('abort_download')
+				// By name: a model the user is downloading meanwhile goes on.
+				void emit('abort_download', vadModelFilename)
 				resolve(null)
 			}
 		})

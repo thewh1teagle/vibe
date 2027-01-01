@@ -4,7 +4,7 @@ import type { ModelCapabilities } from './model'
 import { preflight } from './run-preflight'
 
 const backend = vi.hoisted(() => ({
-	emitted: [] as string[],
+	emitted: [] as unknown[][],
 	downloadHangs: false,
 	vadOnDisk: true,
 	downloadFails: false,
@@ -12,7 +12,7 @@ const backend = vi.hoisted(() => ({
 	downloads: [] as Record<string, unknown>[],
 }))
 
-vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async (event: string) => void backend.emitted.push(event)) }))
+vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async (...event: unknown[]) => void backend.emitted.push(event)) }))
 vi.mock('@tauri-apps/plugin-fs', () => ({ exists: vi.fn(async () => backend.vadOnDisk) }))
 vi.mock('@tauri-apps/api/core', () => ({
 	invoke: vi.fn(async (command: string, args: Record<string, unknown>) => {
@@ -98,7 +98,7 @@ describe('preflight', () => {
 		await vi.waitFor(() => expect(backend.downloads).toHaveLength(1))
 		abort.abort()
 		expect((await pending).notices).toEqual(['Downloading VAD model...'])
-		expect(backend.emitted).toEqual(['abort_download'])
+		expect(backend.emitted).toEqual([['abort_download', 'ggml-silero-v6.2.0.bin']])
 
 		// A model that cannot work without the file gets the reason, so dictation can say it.
 		const needed = new AbortController()

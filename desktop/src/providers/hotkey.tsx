@@ -13,7 +13,7 @@ import { discardRecording, parseRecordError, RECORD_EVENTS, recordingState, stop
 import { readConfig, usePersisted } from '~/lib/config-store'
 import { createClient, fillPrompt } from '~/lib/ai'
 import { withoutUnsupportedOptions } from '~/lib/model'
-import { saveRecordingProject } from '~/lib/recording-save'
+import { saveRecordingProject, type SavedRecordingFiles } from '~/lib/recording-save'
 import { preflight } from '~/lib/run-preflight'
 import { isUserError } from '~/lib/server-errors'
 import * as transcript from '~/lib/transcript'
@@ -290,14 +290,15 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 				finishIndicator('error', { message })
 				// The words exist only in this capture: keep it as a recording to transcribe later, unless
 				// the user does not want Vibe to save anything.
-				let saved = false
+				let saved: SavedRecordingFiles | null = null
 				if (!transcribed && preferenceRef.current.saveTranscripts) {
 					const { projectsPath, modelOptions, modelPath } = preferenceRef.current
-					saved = (await saveRecordingProject(event.payload, { projectsPath, modelPath, language: modelOptions.lang })) !== null
+					saved = await saveRecordingProject(event.payload, { projectsPath, modelPath, language: modelOptions.lang })
 					keepCapture = !saved
 					if (saved) notifyTranscriptsChanged()
 				}
 				await notify(saved ? m.recordingSavedTitle() : 'Vibe', message)
+				if (saved?.usedDefaultFolder) await notify(m.recordingSavedToDefaultFolder(), m.recordingSavedToDefaultFolderInfo())
 				if (keepCapture) await notify(m.recordingSaveFailed(), m.recordingSaveFailedInfo({ path }))
 			} finally {
 				releaseDictation()

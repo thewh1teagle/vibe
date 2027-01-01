@@ -4,7 +4,7 @@ import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dictationSession } from '~/lib/dictation-session'
 import { notify } from '~/lib/notify'
-import { saveRecordingProject } from '~/lib/recording-save'
+import { saveRecordingProject, type SavedRecordingFiles } from '~/lib/recording-save'
 import { preflight } from '~/lib/run-preflight'
 import { HotkeyProvider } from './hotkey'
 
@@ -181,6 +181,18 @@ describe('dictation owns only its own recorder session', () => {
 		expect(saveRecordingProject).toHaveBeenCalledExactlyOnceWith(finish, expect.anything())
 		expect(notify).toHaveBeenLastCalledWith('Recording saved', 'The file could not be downloaded')
 		expect(count('transcribe')).toBe(0)
+	})
+
+	it('says so when the projects folder was not available and the audio went to the default one', async () => {
+		vi.mocked(preflight).mockResolvedValueOnce({ stop: 'The file could not be downloaded' })
+		vi.mocked(saveRecordingProject).mockResolvedValueOnce({ usedDefaultFolder: true } as SavedRecordingFiles)
+		await mount()
+		await press()
+		await waitFor(() => expect(dictationSession.current()).toBe('d1'))
+		await deliver('record_finish', { path: '/r/d1/mixed.wav', name: 'd.wav', sessionId: 'd1', recovered: false })
+		await waitFor(() => expect(tauri.discarded).toEqual(['d1']))
+		expect(notify).toHaveBeenCalledWith('Recording saved', 'The file could not be downloaded')
+		expect(notify).toHaveBeenLastCalledWith("Your projects folder isn't available", 'The recording was saved in Documents/Vibe instead.')
 	})
 
 	it('leaves the capture on disk when it could not be saved either', async () => {

@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
 import { reportEngineMissing } from '~/lib/engine'
 import { ErrorModalContext } from '~/providers/error-modal'
+import { preflight } from '~/lib/run-preflight'
 import { reconcileProjectName, useTranscribeQueue } from './use-transcribe-queue'
 
 const tauri = vi.hoisted(() => ({
@@ -312,6 +313,19 @@ describe('errors that stop the run', () => {
 		expect(result.current.jobs.map((job) => job.status)).toEqual(['cancelled', 'cancelled', 'cancelled'])
 		expect(toast.error).not.toHaveBeenCalled()
 		expect(tauri.transcribeCalls).toHaveLength(0)
+	})
+
+	it('runs a file added after the cancel, while the preflight is still winding down', async () => {
+		tauri.transcribeCalls.length = 0
+		let finish: (checked: { stop: string }) => void = () => undefined
+		vi.mocked(preflight).mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+		const { result } = renderHook(() => useTranscribeQueue(), { wrapper })
+		act(() => result.current.enqueue([files[0]]))
+		act(() => result.current.cancelAll())
+		act(() => result.current.enqueue([files[1]]))
+		await act(async () => finish({ stop: 'cancelled' }))
+		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(1))
+		expect(result.current.jobs.map((job) => job.status)).toEqual(['cancelled', 'running'])
 	})
 
 	it('still reports an unexpected failure', async () => {

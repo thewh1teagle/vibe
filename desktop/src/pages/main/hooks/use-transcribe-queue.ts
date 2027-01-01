@@ -278,7 +278,11 @@ export function useTranscribeQueue(): TranscribeQueue {
 			const abort = (preflightAbortRef.current = new AbortController())
 			const notice = (message: string) => toast.warning(message, { position: 'bottom-center', duration: 8000 })
 			const checked = await preflight(current, notice, abort.signal)
-			if (abort.signal.aborted) return
+			if (abort.signal.aborted) {
+				// The cancelled files are marked already; what was added since then is a new run.
+				abortAllRef.current = false
+				return
+			}
 			if ('stop' in checked) {
 				failPending(checked.stop)
 				toast.error(checked.stop, { position: 'bottom-center', duration: 8000 })
