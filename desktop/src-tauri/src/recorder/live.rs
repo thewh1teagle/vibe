@@ -2,14 +2,19 @@
 //!
 //! Owned by the session's writer thread. The audio callbacks only send it chunks.
 
+use super::gate::{self, Gate};
 use super::io::{is_disk_full, Fs};
 use super::manifest::{Manifest, ManifestSource, Role, SessionState};
+use super::pause::PauseClock;
 use super::status::{no_signal, Meter, SourceStatus, Warning, WarningKind, NO_SIGNAL_AFTER_NS};
 use super::writer::{SourceWriter, WriterConfig, WriterEvent};
 use chrono::{DateTime, FixedOffset};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+/// How long after Pause a buffering server may still hand over what was captured before it.
+const PAUSE_SETTLED_NS: u64 = 4_500_000_000;
 
 /// Why a stream reported an error, as far as the recorder cares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,7 +25,17 @@ pub enum SourceFailure {
     Stream,
 }
 
+/// One buffer as its stream delivered it.
+pub struct Chunk<'a> {
+    pub at_ns: u64,
+    /// How long before `at_ns` the first sample was captured, if the device says.
+    pub latency_ns: Option<u64>,
+    pub data: &'a [u8],
+    pub peak: f32,
+}
+
 struct LiveSource {
+    gate: Gate,
     writer: SourceWriter,
     meter: Meter,
     failed: bool,
@@ -29,7 +44,13 @@ struct LiveSource {
     disk_full_warned: bool,
 }
 
+/// Every instant that comes in is real time. Writers and the manifest only see the recording
+/// clock, which leaves the pauses out (`pause.rs`).
 pub struct SessionWriter {
+    /// Shared with the engine, which is where Pause and Resume are pressed.
+    pauses: Arc<Mutex<PauseClock>>,
+    /// The pause the files were last brought up to date for, and whether it had settled.
+    checkpointed: Option<(u64, bool)>,
     fs: Arc<dyn Fs>,
     dir: PathBuf,
     manifest: Manifest,
@@ -43,7 +64,14 @@ pub struct SessionWriter {
 impl SessionWriter {
     /// Creates the folder, the manifest and every source's first segment, or nothing: on an
     /// error the folder is removed again.
-    pub fn create(fs: Arc<dyn Fs>, dir: &Path, mut manifest: Manifest, cfg: &WriterConfig, now_ns: u64) -> io::Result<Self> {
+    pub fn create(
+        fs: Arc<dyn Fs>,
+        dir: &Path,
+        mut manifest: Manifest,
+        cfg: &WriterConfig,
+        pauses: Arc<Mutex<PauseClock>>,
+        now_ns: u64,
+    ) -> io::Result<Self> {
         let build = |manifest: &mut Manifest| -> io::Result<Vec<LiveSource>> {
             fs.create_dir_all(dir)?;
             manifest.state = SessionState::Recording;
@@ -63,6 +91,7 @@ impl SessionWriter {
                     let writer =
                         SourceWriter::create(fs.clone(), dir.to_path_buf(), &source.prefix, source.format(), cfg, now_ns)?;
                     Ok(LiveSource {
+                        gate: Gate::new(source.format(), !source.gap_fill, now_ns),
                         writer,
                         meter: Meter::default(),
                         failed: false,
@@ -74,6 +103,8 @@ impl SessionWriter {
         };
         match build(&mut manifest) {
             Ok(sources) => Ok(Self {
+                pauses,
+                checkpointed: None,
                 fs,
                 dir: dir.to_path_buf(),
                 started_wall: DateTime::parse_from_rfc3339(&manifest.started_at).ok(),
@@ -98,8 +129,17 @@ impl SessionWriter {
         &self.manifest.session_id
     }
 
+    fn clock(&self) -> MutexGuard<'_, PauseClock> {
+        self.pauses.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// How much has been recorded: pauses do not count.
     pub fn elapsed_ms(&self, now_ns: u64) -> u64 {
-        now_ns.saturating_sub(self.started_ns) / 1_000_000
+        self.clock().elapsed_ns(now_ns) / 1_000_000
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.clock().is_paused()
     }
 
     /// Frames on disk for a source.
@@ -113,12 +153,47 @@ impl SessionWriter {
         self.sources.get(source).map_or(0, |live| live.writer.filled_frames())
     }
 
+    #[cfg(test)]
     pub fn push(&mut self, source: usize, at_ns: u64, data: &[u8], peak: f32) -> Vec<Warning> {
+        self.push_chunk(
+            source,
+            Chunk {
+                at_ns,
+                latency_ns: None,
+                data,
+                peak,
+            },
+        )
+    }
+
+    pub fn push_chunk(&mut self, source: usize, chunk: Chunk) -> Vec<Warning> {
+        self.accept(source, chunk, |writer, at_ns, data| writer.push(at_ns, data))
+    }
+
+    /// Hand `write` what of a buffer belongs to the recording, with its time on that clock.
+    fn accept(&mut self, source: usize, chunk: Chunk, write: impl Fn(&mut SourceWriter, u64, &[u8])) -> Vec<Warning> {
         let Some(live) = self.sources.get_mut(source) else {
             return Vec::new();
         };
-        live.meter.on_chunk(at_ns, peak);
-        live.writer.push(at_ns, data);
+        let pieces = {
+            // Read under the lock Pause takes: a buffer that arrives after the press sees it.
+            let pauses = self.pauses.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            live.gate
+                .pass(&pauses, chunk.at_ns, chunk.latency_ns, live.writer.position(), chunk.data)
+        };
+        if pieces.is_empty() {
+            live.meter.on_dropped_chunk(chunk.at_ns);
+        }
+        for piece in pieces {
+            let peak = if piece.partial {
+                gate::peak(&piece.data, &self.manifest.sources[source].format())
+            } else {
+                chunk.peak
+            };
+            live.meter.on_chunk(chunk.at_ns, peak);
+            write(&mut live.writer, piece.at_ns, &piece.data);
+            live.writer.count_filled(piece.padded);
+        }
         self.absorb(source)
     }
 
@@ -126,6 +201,7 @@ impl SessionWriter {
     /// PulseAudio server hands audio over in blocks of up to two seconds; at Stop the last
     /// block is still on its way. Never true for sources that deliver as they capture.
     pub fn awaits_tail(&self, stop_ns: u64) -> bool {
+        let stop_ns = self.clock().recorded(stop_ns);
         self.sources
             .iter()
             .any(|live| !live.failed && !live.writer.fills_gaps() && live.writer.tail_owed(stop_ns) > 0)
@@ -133,16 +209,23 @@ impl SessionWriter {
 
     /// A buffer that arrived after Stop. From a buffering source, the part captured before
     /// `stop_ns` is kept; from any other source it is simply the last buffer of the recording.
-    pub fn push_after_stop(&mut self, source: usize, stop_ns: u64, at_ns: u64, data: &[u8], peak: f32) -> Vec<Warning> {
-        let Some(live) = self.sources.get_mut(source) else {
-            return Vec::new();
-        };
-        if live.writer.fills_gaps() {
-            return self.push(source, at_ns, data, peak);
+    pub fn push_chunk_after_stop(&mut self, source: usize, stop_ns: u64, chunk: Chunk) -> Vec<Warning> {
+        if self.sources.get(source).is_some_and(|live| live.writer.fills_gaps()) {
+            return self.push_chunk(source, chunk);
         }
-        live.meter.on_chunk(at_ns, peak);
-        live.writer.push_tail(at_ns, stop_ns, data);
-        self.absorb(source)
+        let stop_ns = self.clock().recorded(stop_ns);
+        self.accept(source, chunk, |writer, at_ns, data| writer.push_tail(at_ns, stop_ns, data))
+    }
+
+    #[cfg(test)]
+    pub fn push_after_stop(&mut self, source: usize, stop_ns: u64, at_ns: u64, data: &[u8], peak: f32) -> Vec<Warning> {
+        let chunk = Chunk {
+            at_ns,
+            latency_ns: None,
+            data,
+            peak,
+        };
+        self.push_chunk_after_stop(source, stop_ns, chunk)
     }
 
     pub fn source_error(&mut self, source: usize, failure: SourceFailure, message: &str) -> Vec<Warning> {
@@ -174,8 +257,13 @@ impl SessionWriter {
         }
     }
 
-    pub fn tick(&mut self, now_ns: u64) -> Vec<Warning> {
+    pub fn tick(&mut self, real_ns: u64) -> Vec<Warning> {
         let mut warnings = Vec::new();
+        let (now_ns, paused_since) = {
+            let clock = self.clock();
+            (clock.recorded(real_ns), clock.paused_since())
+        };
+        self.checkpoint(real_ns, now_ns, paused_since);
         for index in 0..self.sources.len() {
             self.sources[index].writer.tick(now_ns);
             warnings.extend(self.absorb(index));
@@ -198,21 +286,41 @@ impl SessionWriter {
         warnings
     }
 
+    /// Once when a pause begins and once when it has settled: everything recorded so far goes to
+    /// the disk, so a crash or a power cut hours into the pause costs nothing.
+    fn checkpoint(&mut self, real_ns: u64, now_ns: u64, paused_since: Option<u64>) {
+        let due = paused_since.map(|since| (since, real_ns.saturating_sub(since) >= PAUSE_SETTLED_NS));
+        if self.checkpointed == due {
+            return;
+        }
+        self.checkpointed = due;
+        if let Some((_, settled)) = due {
+            for live in &mut self.sources {
+                live.writer.checkpoint(now_ns, settled);
+            }
+        }
+    }
+
     pub fn status(&mut self, now_ns: u64) -> Vec<SourceStatus> {
+        let paused = self.is_paused();
         self.sources
             .iter_mut()
             .zip(&self.manifest.sources)
-            .map(|(live, described)| SourceStatus {
-                role: described.role,
-                name: described.device_name.clone(),
-                state: live.meter.state(now_ns, live.failed),
-                level: live.meter.take_level(),
+            .map(|(live, described)| {
+                let level = live.meter.take_level();
+                SourceStatus {
+                    role: described.role,
+                    name: described.device_name.clone(),
+                    state: live.meter.state(now_ns, live.failed),
+                    level: if paused { 0.0 } else { level },
+                }
             })
             .collect()
     }
 
     /// Stop: finalise every writer and leave the manifest `stopped` with what each source holds.
-    pub fn finalize(mut self, now_ns: u64) -> Manifest {
+    pub fn finalize(mut self, real_ns: u64) -> Manifest {
+        let now_ns = self.clock().recorded(real_ns);
         for index in 0..self.sources.len() {
             self.sources[index].writer.finalize(now_ns);
             self.absorb(index);
@@ -224,7 +332,7 @@ impl SessionWriter {
             described.peak = Some(live.meter.session_peak());
             described.segments = live.writer.segments().to_vec();
         }
-        self.manifest.duration_ms = Some(self.elapsed_ms(now_ns));
+        self.manifest.duration_ms = Some(self.elapsed_ms(real_ns));
         self.manifest.state = SessionState::Stopped;
         self.save_manifest();
         self.manifest

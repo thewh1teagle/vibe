@@ -213,6 +213,17 @@ impl SourceWriter {
         self.frames
     }
 
+    /// Frames the file holds or is owed, those of an undecided hold included: where the next
+    /// one goes.
+    pub fn position(&self) -> u64 {
+        self.frames + self.debt + self.hold.as_ref().map_or(0, |hold| hold.frames)
+    }
+
+    /// Of what was just pushed, `frames` were put in by the recorder (`gate.rs`).
+    pub fn count_filled(&mut self, frames: u64) {
+        self.filled += frames;
+    }
+
     pub fn filled_frames(&self) -> u64 {
         self.filled
     }
@@ -577,6 +588,29 @@ impl SourceWriter {
                 self.fail(now_ns, error);
                 false
             }
+        }
+    }
+
+    /// A pause begins: nothing may arrive for hours, and the recording clock that paces
+    /// [`tick`](Self::tick) stands still, so the file is brought up to date now. With `settled`,
+    /// what belongs before the pause has had time to arrive, so a hold is decided as well.
+    pub fn checkpoint(&mut self, now_ns: u64, settled: bool) {
+        if settled {
+            if let Some(fill) = self.overdue_fill(now_ns.saturating_add(self.cfg.max_hold_ns)) {
+                self.release_hold(now_ns, fill);
+            }
+        }
+        let Some(segment) = self.segment.as_mut() else { return };
+        if segment.data_bytes != segment.header_bytes
+            && segment
+                .file
+                .write_at(0, &header(&self.format, segment.data_bytes as u32))
+                .is_ok()
+        {
+            segment.header_bytes = segment.data_bytes;
+        }
+        if segment.data_bytes != segment.synced_bytes && segment.file.sync_data().is_ok() {
+            segment.synced_bytes = segment.data_bytes;
         }
     }
 

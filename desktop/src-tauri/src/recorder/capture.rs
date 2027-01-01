@@ -24,6 +24,8 @@ pub enum Msg {
     Chunk {
         source: usize,
         at_ns: u64,
+        /// How long before `at_ns` the first sample was captured, as the device tells it.
+        latency_ns: Option<u64>,
         data: Vec<u8>,
         peak: f32,
     },
@@ -393,11 +395,17 @@ where
     let errors = tx.clone();
     device.build_input_stream(
         config,
-        move |data: &[T], _: &_| {
+        move |data: &[T], info: &cpal::InputCallbackInfo| {
             let at_ns = clock.now_ns();
+            let told = info.timestamp();
+            let latency_ns = told
+                .callback
+                .checked_duration_since(told.capture)
+                .map(|latency| latency.as_nanos() as u64);
             tx.send(Msg::Chunk {
                 source,
                 at_ns,
+                latency_ns,
                 data: to_bytes(data),
                 peak: buffer_peak(data),
             })

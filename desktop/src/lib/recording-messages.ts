@@ -119,6 +119,11 @@ export function processingWarning(warning: string | null | undefined): string | 
 }
 
 /** "The recording from 14:32 was interrupted. 47 minutes were saved." */
+/** Why a paused recording's microphone indicator is still on: pausing drops the audio, it does not close the device. */
+export function pausedInfo(sources: { role: SourceRole }[]) {
+	return sources.some((source) => source.role === 'mic') ? m.recordingPausedMicrophoneInfo() : m.recordingPausedInfo()
+}
+
 export function interruptedTitle(startedAt: string | null, durationMs: number, locale?: string) {
 	const date = startedAt ? new Date(startedAt) : null
 	const time = date && !Number.isNaN(date.getTime()) ? date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : '—'

@@ -3,11 +3,14 @@
 
 mod crash;
 mod faults;
+mod golden;
 mod kill;
 mod lifecycle;
 #[cfg(target_os = "linux")]
 mod linux_live;
 mod mic_fallback;
 mod model;
+mod pause;
+mod pause_session;
 mod sim;
 mod support;

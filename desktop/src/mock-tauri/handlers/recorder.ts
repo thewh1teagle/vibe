@@ -35,6 +35,7 @@ interface MockSession {
 	timer: number
 	lost: Set<Role>
 	hadSignal: Set<Role>
+	paused: boolean
 }
 
 const STATUS_TICK_MS = 100
@@ -110,6 +111,8 @@ function warn(session: MockSession, role: Role | null, kind: string, message: st
 }
 
 function onTick(session: MockSession) {
+	// The recorder's clock stands still during a pause; its statuses go on.
+	if (session.paused) return emitStatus(session)
 	session.tick += 1
 	const hasMic = session.sources.some((source) => source.role === 'mic')
 	const hasSystem = session.sources.some((source) => source.role === 'system')
@@ -119,11 +122,46 @@ function onTick(session: MockSession) {
 		warn(session, 'system', 'device_lost', 'The output device was disconnected')
 	}
 	if (session.tick === 50 && session.scenario === 'disk-full') warn(session, null, 'disk_full', 'No space left on device')
+	emitStatus(session)
+}
+
+function emitStatus(session: MockSession) {
 	emitMockEvent('record_status', {
 		sessionId: session.sessionId,
 		elapsedMs: session.tick * STATUS_TICK_MS,
-		sources: session.sources.map((source) => sourceStatus(session, source.role)),
+		paused: session.paused,
+		sources: sources(session),
 	})
+}
+
+function sources(session: MockSession) {
+	return session.sources.map((source) => {
+		const status = sourceStatus(session, source.role)
+		return session.paused ? { ...status, level: 0 } : status
+	})
+}
+
+function currentState() {
+	const session = live ?? finishing
+	if (!session) return { state: 'idle', paused: false }
+	return {
+		state: live ? 'recording' : 'finishing',
+		sessionId: session.sessionId,
+		startedAt: session.startedAt.toISOString(),
+		sources: sources(session),
+		paused: live !== null && session.paused,
+		elapsedMs: session.tick * STATUS_TICK_MS,
+	}
+}
+
+/** Idempotent, and answered with the state that results, like the real one. */
+function setPaused(paused: boolean) {
+	if (live && live.paused !== paused) {
+		live.paused = paused
+		console.info('[mock]', paused ? 'pause_recording' : 'resume_recording')
+		emitStatus(live)
+	}
+	return currentState()
 }
 
 function emitFinish(session: MockSession, durationMs: number, recovered: boolean) {
@@ -207,6 +245,7 @@ export const recorderHandlers: CommandHandlerMap = {
 			timer: 0,
 			lost: new Set(),
 			hadSignal: new Set(),
+			paused: false,
 		}
 		session.timer = window.setInterval(() => onTick(session), STATUS_TICK_MS)
 		live = session
@@ -223,16 +262,11 @@ export const recorderHandlers: CommandHandlerMap = {
 
 	stop_recording: () => stop(),
 
-	recording_state: () => {
-		const session = live ?? finishing
-		if (!session) return { state: 'idle' }
-		return {
-			state: live ? 'recording' : 'finishing',
-			sessionId: session.sessionId,
-			startedAt: session.startedAt.toISOString(),
-			sources: session.sources.map((source) => sourceStatus(session, source.role)),
-		}
-	},
+	pause_recording: () => setPaused(true),
+
+	resume_recording: () => setPaused(false),
+
+	recording_state: () => currentState(),
 
 	complete_recording: (args) => {
 		console.info('[mock] complete_recording: raw captures deleted for', args?.sessionId)
@@ -259,6 +293,7 @@ export const recorderHandlers: CommandHandlerMap = {
 			timer: 0,
 			lost: new Set(),
 			hadSignal: new Set(recording.sources.map((source) => source.role)),
+			paused: false,
 		}
 		emitMockEvent('record_processing', { sessionId: session.sessionId, stage: 'finalizing' })
 		setTimeout(() => emitFinish(session, recording.durationMs, true), 2 * STAGE_MS)

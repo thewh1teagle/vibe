@@ -180,6 +180,8 @@ async fn main() -> Result<()> {
             cmd::audio::get_audio_devices,
             cmd::audio::start_record,
             recorder::stop_recording,
+            recorder::pause_recording,
+            recorder::resume_recording,
             recorder::recording_state,
             recorder::complete_recording,
             recorder::list_interrupted_recordings,
