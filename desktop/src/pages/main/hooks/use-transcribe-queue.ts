@@ -18,6 +18,7 @@ import { KEEP_AWAKE, startKeepAwake, stopKeepAwake } from '~/lib/keep-awake'
 import { validPath } from '~/lib/media'
 import { sharedFolder, summarizeResults, type AutoExportResult } from '~/lib/auto-export'
 import { autoExportTranscript } from '~/lib/auto-export-run'
+import { applyDictionary } from '~/lib/dictionary'
 import { openPath } from '~/lib/app'
 import { notify } from '~/lib/notify'
 import { autoProjectName } from '~/lib/project-name'
@@ -31,13 +32,14 @@ import { ErrorModalContext } from '~/providers/error-modal'
 import { useModelGates } from '~/providers/model-gates'
 import { downloadErrorMessage } from '~/lib/model'
 import { usePreferenceProvider } from '~/providers/preference'
-import { classifyRunFailure, errorParts, jobOptions, longerText, missingFiles, ranOutOfMemory, reloadModel } from './queue-engine'
+import { classifyRunFailure, errorParts, failureText, jobOptions, longerText, missingFiles, ranOutOfMemory, reloadModel } from './queue-engine'
 import { createChecks } from './queue-checks'
 import { batchProgress, createRun, summarizeRun, runFocus, type QueueRun } from './queue-run'
 import type { BatchProgress, BatchSummary, EnqueueItem, Job, JobStage, QueuePause, TranscribeQueue } from './queue-types'
 import { useJobEdits } from './use-job-edits'
 import { useJobSaving } from './use-job-saving'
 import { useQueueView } from './use-queue-view'
+import { useSummaryExport } from './use-summary-export'
 
 export type { BatchProgress, BatchSummary, EnqueueItem, Job, JobStage, JobStatus, QueuePause, TranscribeQueue } from './queue-types'
 
@@ -119,7 +121,9 @@ export function useTranscribeQueue(): TranscribeQueue {
 			}),
 			listen<Segment>('new_segment', ({ payload }) => {
 				const id = activeIdRef.current
-				if (id) commit(jobsRef.current.map((job) => (job.id === id ? { ...job, segments: [...job.segments, payload] } : job)))
+				if (!id) return
+				const written = applyDictionary([payload], preferenceRef.current.dictionary)
+				commit(jobsRef.current.map((job) => (job.id === id ? { ...job, segments: [...job.segments, ...written] } : job)))
 			}),
 			// The backend runs this job again (on the CPU after a GPU failure): its lines arrive anew.
 			listen<string | null>('transcribe_restart', ({ payload }) => {
@@ -155,22 +159,26 @@ export function useTranscribeQueue(): TranscribeQueue {
 		setBatch(batchProgress(runRef.current))
 	}, [])
 
+	const { trackExport, exportSummary } = useSummaryExport({ jobsRef, preferenceRef })
+
 	/**
 	 * Write a finished transcript in the auto-export formats. Never throws and never touches
 	 * the job's status: the transcription succeeded whatever happens to the files.
 	 */
 	const autoExportJob = useCallback(
 		async (job: Job, segments: Segment[]): Promise<AutoExportResult | null> => {
-			const result = await autoExportTranscript(
+			const exporting = autoExportTranscript(
 				{ name: job.name, path: job.path, segments, summary: job.summary, speakerNames: job.speakerNames },
 				preferenceRef.current,
 			)
+			trackExport(job.id, exporting)
+			const result = await exporting
 			if (!result) return null
 			patch(job.id, { exported: result })
 			runResultsRef.current.set(job.id, result)
 			return result
 		},
-		[patch],
+		[patch, trackExport],
 	)
 
 	const { saveJob, autoSaveJob } = useJobSaving({ jobsRef, preferenceRef, patch, serializeProjectOperation })
@@ -334,6 +342,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 							...(await checks.request(next.options ?? jobOptions(current), modelsFolder)),
 						},
 					})
+					result.segments = applyDictionary(result.segments, preferenceRef.current.dictionary)
 					// An abort resolves as a success carrying the partial segments, so only these flags tell them apart.
 					if (abortCurrentRef.current || abortAllRef.current) {
 						stop({ status: 'cancelled' }, result.segments)
@@ -368,15 +377,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 							continue
 						}
 						const failure = classifyRunFailure(code, message, 'file')
-						const shown =
-							failure.kind === 'plain'
-								? failure.message
-								: failure.kind === 'pause'
-									? failure.reason === 'disk_full'
-										? m.queueDiskFullTitle()
-										: m.queueBusyTitle()
-									: message
-						stop({ status: 'error', error: shown, outOfMemory: ranOutOfMemory(code, message) })
+						stop({ status: 'error', error: failureText(failure, message), outOfMemory: ranOutOfMemory(code, message) })
 						trackTranscribeFailed('main', next.path, {
 							attemptId,
 							errorCode: isOutOfMemory(code, message) ? serverErrorCodes.OUT_OF_MEMORY : errorCode(error),
@@ -396,8 +397,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 						}
 						if (failure.kind === 'plain') {
 							toast.error(failure.message, { position: 'bottom-center' })
-							// Memory ran out for this file, not for the shorter ones behind it, but when that
-							// killed the engine they need a new one. Without it the run is over.
+							// Memory ran out for this file, not for the shorter ones behind it: a killed engine starts again for them.
 							const more = jobsRef.current.some((job) => job.status === 'queued' && modelOf(job) === current.modelPath)
 							if (engineDied(message) && more && !(await reloadModel(current, onCpu))) {
 								toast.error(m.transcribeEngineStoppedBatchStopped(), { position: 'bottom-center' })
@@ -623,6 +623,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 		commit,
 		patch,
 		serializeProjectOperation,
+		onSummary: exportSummary,
 	})
 
 	const cancelCurrent = useCallback(() => {

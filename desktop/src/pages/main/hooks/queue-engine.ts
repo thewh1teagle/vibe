@@ -101,3 +101,10 @@ export function classifyRunFailure(code: string | undefined, message: string, du
 	if (fatal === 'disk_full' || fatal === 'busy') return { kind: 'pause', reason: fatal }
 	return { kind: 'report', fatal }
 }
+
+/** What a failed file says on its own row. */
+export function failureText(failure: RunFailure, message: string): string {
+	if (failure.kind === 'plain') return failure.message
+	if (failure.kind === 'pause') return failure.reason === 'disk_full' ? m.queueDiskFullTitle() : m.queueBusyTitle()
+	return message
+}

@@ -97,7 +97,7 @@ pub(super) async fn transcribe(
         .as_deref()
         .map_or_else(
             || Ok(Vec::new()),
-            |model_path| diarization::diarize(model_path, &samples, no_gpu),
+            |model_path| diarization::diarize(model_path, &samples, no_gpu, &|| false),
         )
         .map_err(|err| {
             let (status, code, message) = audio_error(&err.into());
