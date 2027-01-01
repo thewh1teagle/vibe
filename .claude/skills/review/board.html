@@ -25,16 +25,8 @@ nav button { padding: 7px 14px; border-radius: 9px; color: var(--dim); font-size
 nav button[aria-selected=true] { background: var(--hover); color: var(--text); font-weight: 500; } nav button sup { font-size: 12px; font-weight: 400; color: var(--dim); margin-inline-start: 6px; vertical-align: 1px; font-variant-numeric: tabular-nums; }
 #live { width: 7px; height: 7px; border-radius: 9px; background: var(--warn); margin-inline-end: 12px; } #live.on { background: var(--good); }
 nav .end { margin-inline-start: auto; display: flex; align-items: center; gap: 2px; } nav .end button { padding: 5px 10px; font-size: 13px; } nav .end button[aria-pressed=true] { color: var(--text); }
-nav .step { display: flex; align-items: center; margin-inline-start: 14px; padding-inline-start: 14px; border-inline-start: 1px solid var(--line); } nav .step button { font-variant-numeric: tabular-nums; }
-
-/* How far along the round is: one piece per PR, always in sight. */
-#run { display: flex; align-items: center; gap: 20px; padding: 12px 48px 0; } #run:empty { display: none; }
-#run strong { font-size: 22px; font-weight: 600; letter-spacing: -.02em; white-space: nowrap; font-variant-numeric: tabular-nums; } #run strong small { font-size: 13px; font-weight: 400; color: var(--dim); letter-spacing: 0; margin-inline-start: 8px; }
-#run .bar { flex: 1; display: flex; gap: 3px; } #run .bar button { position: relative; flex: 1; min-width: 4px; height: 30px; display: grid; align-items: center; }
-#run .bar i { height: 7px; border-radius: 4px; background: light-dark(#dcdce0, #2c2c31); transition: height .15s, background .3s; } #run .bar button:hover i { height: 13px; background: var(--dim); }
-#run .bar .gone i { background: var(--good); } #run .bar .asked i { background: var(--warn); } #run .bar .here i { height: 15px; background: var(--ink); }
-#run .bar button:hover::after { content: attr(aria-label); position: absolute; top: 30px; inset-inline-start: 50%; transform: translateX(50%); z-index: 5; padding: 5px 11px; border-radius: 8px; background: var(--ink); color: var(--paper); font-size: 13px; white-space: nowrap; pointer-events: none; } [dir=ltr] #run .bar button:hover::after { transform: translateX(-50%); }
-#run .bar button:nth-child(-n+5):hover::after { inset-inline: 0 auto; transform: none; } #run .bar button:nth-last-child(-n+5):hover::after { inset-inline: auto 0; transform: none; }
+/* How far along the round is: a line that fills, nothing to count. */
+#run { height: 2px; margin-top: -1px; background: linear-gradient(var(--good), var(--good)) no-repeat; background-size: var(--done, 0%) 100%; transition: background-size .4s; } [dir=rtl] #run { background-position: right; }
 
 /* The overview of a tab: what there is, before opening one. */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; max-width: 1240px; margin: auto; }
@@ -42,13 +34,19 @@ nav .step { display: flex; align-items: center; margin-inline-start: 14px; paddi
 .grid .why { font-size: 16px; margin: 8px 0 12px; } .grid b { font-size: 17px; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; } .grid p:not(.why) { margin: 6px 0 14px; color: var(--dim); font-size: 13.5px; }
 .grid small { display: flex; align-items: center; gap: 8px; margin-top: auto; font-size: 12.5px; color: var(--dim); }
 
-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-#scroll { flex: 1; overflow: auto; padding: 30px 48px 20px; }
+#all { overflow: auto; padding: 30px 48px; min-height: 0; }
+/* One card, above the others: they stay in sight and in place. */
+#shade { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; gap: 14px; padding: 72px 20px 32px; background: light-dark(#0004, #0008); animation: show .15s; } #shade[hidden] { display: none; }
+@keyframes show { from { opacity: 0; } }
+#modal { position: relative; display: flex; flex-direction: column; width: min(1060px, 100%); min-width: 0; max-height: 100%; border-radius: 20px; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 30px 80px -20px #000a; outline: 0; animation: in .18s ease-out; } #shade.full #modal { width: min(1500px, 100%); }
+#close { position: absolute; top: 14px; inset-inline-end: 14px; z-index: 2; width: 32px; height: 32px; border-radius: 10px; text-align: center; color: var(--dim); } #close:hover { background: var(--hover); color: var(--text); }
+#prev, #next { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--bg); box-shadow: 0 0 0 1px var(--line); text-align: center; font-size: 17px; } #prev:hover, #next:hover { background: var(--hover); } #prev:disabled, #next:disabled { visibility: hidden; }
+#scroll { flex: 1; overflow: auto; padding: 30px 36px 16px; }
 .card { max-width: 1240px; margin: auto; } .card.new { animation: in .18s ease-out; }
 @keyframes in { from { opacity: 0; transform: translateY(4px); } }
 .why { width: fit-content; margin: 8px 0 24px; font: 600 20px/1.35 'Playpen Sans Hebrew', 'Bradley Hand', 'Segoe Print', cursive; color: var(--mark); transform: rotate(-.8deg); }
-header { display: flex; align-items: baseline; gap: 14px; }
-header h2 { font-size: 30px; font-weight: 600; line-height: 1.2; letter-spacing: -.022em; margin: 0; }
+header { display: flex; align-items: baseline; gap: 14px; padding-inline-end: 34px; }
+header h2 { font-size: 26px; font-weight: 600; line-height: 1.2; letter-spacing: -.022em; margin: 0; }
 header small { margin-inline-start: auto; display: flex; gap: 12px; font-size: 13px; color: var(--dim); white-space: nowrap; }
 .impact { color: var(--dim); margin: 0 0 12px; }
 .back { margin: -12px 0 24px; padding: 14px 18px; border-radius: 12px; background: var(--soft); } .back p { margin: 0; } .back p + p { margin-top: 4px; font-weight: 500; } .back b { font-weight: 500; color: var(--dim); margin-inline-end: 8px; }
@@ -56,8 +54,8 @@ header small { margin-inline-start: auto; display: flex; gap: 12px; font-size: 1
 .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .sides.one { grid-template-columns: 1fr; }
 .side { min-width: 0; } .side > b { display: block; font-size: 13px; font-weight: 500; color: var(--dim); margin-bottom: 10px; } .side.after > b { color: var(--text); }
-.frame { position: relative; height: clamp(240px, calc(100vh - 520px), 620px); border-radius: 12px; overflow: hidden; background: var(--soft); box-shadow: 0 0 0 1px var(--line), 0 12px 32px -12px #0006; }
-.sides.full .frame { height: calc(100vh - 400px); }
+.frame { position: relative; height: clamp(220px, calc(100vh - 530px), 460px); border-radius: 12px; overflow: hidden; background: var(--soft); box-shadow: 0 0 0 1px var(--line), 0 12px 32px -12px #0006; }
+.sides.full .frame { height: calc(100vh - 430px); }
 .frame iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; transition: opacity .25s; }
 .frame.loading iframe { opacity: 0; }
 .frame.loading::after { content: ''; position: absolute; inset: 0; margin: auto; width: 18px; height: 18px; border: 2px solid var(--line); border-top-color: var(--dim); border-radius: 50%; animation: spin .8s linear infinite; }
@@ -87,26 +85,27 @@ pre mark { color: inherit; border-radius: 4px; padding: 2px 4px; background: col
 .ask button { padding: 7px 14px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--line); } .ask button:hover { background: var(--hover); } .ask button.on { background: var(--ink); color: var(--paper); }
 .thread { margin-top: 24px; } .thread p { margin: 6px 0; } .thread b { color: var(--dim); font-weight: 500; margin-inline-end: 8px; }
 
-footer { width: 100%; max-width: 1336px; margin: auto; padding: 12px 48px 24px; display: flex; gap: 10px; align-items: center; } footer:empty { display: none; }
+footer { padding: 12px 36px 24px; display: flex; gap: 10px; align-items: center; } footer:empty { display: none; }
 footer textarea { flex: 1; min-width: 80px; height: 44px; resize: none; font: inherit; color: inherit; background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 11px 16px; outline: 0; } footer textarea:focus { border-color: var(--dim); } footer textarea::placeholder { color: var(--dim); }
 footer button { height: 44px; padding: 0 18px; border-radius: 12px; color: var(--dim); } footer button:hover { background: var(--hover); color: var(--text); }
 footer .merge { background: var(--ink); color: var(--paper); font-weight: 600; padding: 0 30px; } footer .merge:hover { background: var(--ink); color: var(--paper); opacity: .88; } footer .merge:disabled { opacity: .3; cursor: default; }
 .empty { display: grid; place-items: center; height: 60vh; font-size: 18px; color: var(--dim); text-align: center; }
-@media (max-width: 1000px) { #run { padding: 8px 16px 0; } nav { padding: 10px 16px; overflow-x: auto; scrollbar-width: none; } #scroll { padding: 20px; } footer { padding: 10px 20px 16px; } header h2 { font-size: 24px; } }
+@media (max-width: 1000px) { nav { padding: 10px 16px; overflow-x: auto; scrollbar-width: none; } #all, #scroll { padding: 20px; } #shade { padding: 12px; } #prev, #next { display: none; } footer { padding: 10px 20px 16px; } header h2 { font-size: 22px; } }
 @media (max-width: 760px) { .sides { grid-template-columns: 1fr; } .frame { height: 34vh; } .plain { height: auto; } footer { flex-wrap: wrap; } footer textarea { flex-basis: 100%; order: -1; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
 <div id="top"><nav id="nav"></nav><div id="run"></div></div>
-<main><div id="scroll"></div><footer id="foot"></footer></main>
+<main id="all"></main>
+<div id="shade" hidden><button id="prev"></button><section id="modal" role="dialog" aria-modal="true" tabindex="-1"><button id="close">✕</button><div id="scroll"></div><footer id="foot"></footer></section><button id="next"></button></div>
 <script>
 const WORDS = {
-	en: { before: 'Before', after: 'After', ready: 'To review', busy: 'In progress', merged: 'Merged', done: 'Done', list: 'Show all', empty: 'Nothing here', left: 'left', passed: (n) => `${n} done`, asked: 'You asked', handling: 'Working on your comment', first: 'After', kinds: { all: 'All', feat: 'Features', fix: 'Fixes' }, later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to Claude',
+	en: { before: 'Before', after: 'After', ready: 'To review', busy: 'In progress', merged: 'Merged', done: 'Done', close: 'Close', next: 'Next', prev: 'Previous', empty: 'Nothing here',  asked: 'You asked', handling: 'Working on your comment', first: 'After', kinds: { all: 'All', feat: 'Features', fix: 'Fixes' }, later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to Claude',
 		listening: 'Claude gets your clicks', away: 'Claude is busy, clicks are kept', loading: 'Starting the app…', full: 'Whole window', zoom: 'Zoom in', clear: 'Nothing is waiting for you', preparing: 'Claude is still working on this one',
 		library: 'New dependency', decision: 'Decision', data: 'User data', deploy: 'Goes live on merge', risk: 'Risk', conflict: 'Conflict', instead: 'Instead of', decisions: 'Decisions', questions: 'Questions', checked: 'Tested', of: '/', nocode: 'These lines did not change', old: 'The code changed since it was judged', levels: { ok: 'Nothing surprising', look: 'Worth a look', stop: 'Do not merge' },
 		areas: { ui: 'UI', rust: 'Rust', engine: 'Engine', website: 'Website', ci: 'CI', tests: 'Tests', other: 'Other' }, alarms: { library: 'New library', permission: 'Permission', unsafe: 'unsafe', setting: 'New setting', network: 'Address' }, ci: { ok: 'CI passed', fail: 'CI failed', wait: 'CI running', none: '' }, you: 'You', claude: 'Claude', stale: 'This card changed. Look again.' },
-	he: { before: 'לפני', after: 'אחרי', ready: 'לביקורת', busy: 'בעבודה', merged: 'מוזג', done: 'הסתיים', list: 'להציג הכול', empty: 'אין כאן כלום', left: 'נשארו', passed: (n) => `עברת על ${n}`, asked: 'ביקשת', handling: 'מטפל בהערה שלך', first: 'אחרי', kinds: { all: 'הכול', feat: 'פיצ׳רים', fix: 'תיקונים' }, later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה ל-Claude',
+	he: { before: 'לפני', after: 'אחרי', ready: 'לביקורת', busy: 'בעבודה', merged: 'מוזג', done: 'הסתיים', close: 'סגירה', next: 'הבא', prev: 'הקודם', empty: 'אין כאן כלום',  asked: 'ביקשת', handling: 'מטפל בהערה שלך', first: 'אחרי', kinds: { all: 'הכול', feat: 'פיצ׳רים', fix: 'תיקונים' }, later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה ל-Claude',
 		listening: 'Claude מקבל את הלחיצות', away: 'Claude עסוק, הלחיצות נשמרות', loading: 'מפעיל את האפליקציה…', full: 'כל החלון', zoom: 'התקרבות', clear: 'שום דבר לא מחכה לך', preparing: 'Claude עדיין עובד על זה',
 		library: 'ספרייה חדשה', decision: 'החלטה', data: 'נתוני משתמשים', deploy: 'עולה לאוויר במיזוג', risk: 'סיכון', conflict: 'קונפליקט', instead: 'במקום', decisions: 'החלטות', questions: 'שאלות', checked: 'נבדק', of: '/', nocode: 'השורות האלה לא השתנו', old: 'הקוד השתנה מאז הביקורת', levels: { ok: 'אין הפתעות', look: 'שווה מבט', stop: 'לא למזג' },
 		areas: { ui: 'UI', rust: 'Rust', engine: 'מנוע', website: 'אתר', ci: 'CI', tests: 'בדיקות', other: 'אחר' }, alarms: { library: 'ספרייה חדשה', permission: 'הרשאה', unsafe: 'unsafe', setting: 'הגדרה חדשה', network: 'כתובת' }, ci: { ok: 'CI עבר', fail: 'CI נכשל', wait: 'CI רץ', none: '' }, you: 'אתה', claude: 'Claude', stale: 'הכרטיס השתנה. כדאי להסתכל שוב.' },
@@ -116,6 +115,7 @@ const el = (tag, props = {}, ...kids) => { const node = Object.assign(document.c
 /** Paths and addresses keep their order inside a right-to-left sentence. */
 const ltr = (text) => document.dir === 'rtl' ? String(text).replace(/(^|[\s(-])([~/.\w-]*[~/][~/.\w-]*|\.\w+)/g, '$1\u2066$2\u2069') : text
 let state = { cards: [], v: -1 }, T = WORDS.en, current = null, full = false, tab = null, drawn = '', frames = new Map(), listening = null
+let drawnAll = null
 const card = (id = current) => state.cards.find((item) => item.id === id)
 const isIdea = (item) => Boolean(item.plan) && !item.sha
 /** A PR built on another one waits for it. */
@@ -130,7 +130,8 @@ const groupOf = (item) => Object.keys(GROUPS).find((name) => GROUPS[name].includ
 const items = (name = group) => state.cards.filter((item) => GROUPS[name].includes(item.status) && shown(item)).sort((a, b) => Boolean(b.asked) - Boolean(a.asked))
 const waiting = () => items('ready')
 /** Every tab opens on all it holds. */
-function openGroup(name) { group = name; listing = true; full = false; tab = null; render(); $('scroll').scrollTop = 0 }
+function openGroup(name) { group = name; listing = true; full = false; tab = null; render(); $('all').scrollTop = 0 }
+const close = () => { listing = true; full = false; render(); document.querySelector(`.grid [data-id="${current}"]`)?.focus() }
 function pick(name) {
 	kind = name; localStorage.setItem('kind', name)
 	if (listing) render(); else openGroup(group)
@@ -152,7 +153,7 @@ function go(id) { current = id; listing = false; group = groupOf(card(id)) ?? gr
 function step(by) {
 	const list = items()
 	const index = list.findIndex((item) => item.id === current)
-	if (list.length) go(list[(index + by + list.length) % list.length].id)
+	if (list[index + by]) go(list[index + by].id)
 }
 
 // ---- the app frames -----------------------------------------------------------------------
@@ -254,9 +255,11 @@ function visual(item) {
 }
 function tile(item) {
 	const said = (item.thread ?? []).findLast((line) => line.who === 'claude')?.text
-	return el('button', { onclick: () => go(item.id) }, el('b', { textContent: item.title || item.id }), item.why && el('p', { className: 'why', textContent: item.why }),
+	const box = el('button', { onclick: () => go(item.id) }, el('b', { textContent: item.title || item.id }), item.why && el('p', { className: 'why', textContent: item.why }),
 		['fixing', 'working'].includes(item.status) && said && el('p', { textContent: said }),
 		el('small', {}, item.asked && el('span', { className: item.status === 'ready' ? 'good' : 'warn', textContent: item.status === 'ready' ? `✓ ${T.asked}` : T.handling }), el('i', { className: `dot ${item.verdict?.level ?? ''}` }), item.pr ? `#${item.pr}` : item.minutes ? `~${item.minutes} ${T.minutes}` : '', item.pr && item.ci === 'fail' && el('span', { className: 'bad', textContent: T.ci.fail })))
+	box.dataset.id = item.id
+	return box
 }
 /** What opens under the sentence, one at a time. Each entry: name, label, content, and whether it needs attention. */
 function tabs(item) {
@@ -313,23 +316,26 @@ function render() {
 	const nav = $('nav'), list = items(), at = list.findIndex((item) => item.id === current)
 	nav.replaceChildren(el('i', { id: 'live', className: listening ? 'on' : '', title: listening ? T.listening : T.away }),
 		...Object.keys(GROUPS).filter((name) => name === 'ready' || name === group || items(name).length).map((name) => el('button', { ariaSelected: String(name === group), onclick: () => openGroup(name) }, T[name], el('sup', { textContent: items(name).length }))),
-		el('div', { className: 'end' }, ...Object.entries(T.kinds).map(([name, label]) => el('button', { ariaPressed: String(kind === name), textContent: label, onclick: () => pick(name) })),
-			list.length > 0 && el('div', { className: 'step' }, !listing && el('button', { textContent: document.dir === 'rtl' ? '→' : '←', onclick: () => step(-1) }), el('button', { dir: 'ltr', title: T.list, textContent: listing ? list.length : `${at < 0 ? '·' : at + 1} / ${list.length}`, onclick: () => { listing = !listing; if (!listing && !card()) current = list[0].id; render() } }), !listing && el('button', { textContent: document.dir === 'rtl' ? '←' : '→', onclick: () => step(1) }))))
+		el('div', { className: 'end' }, ...Object.entries(T.kinds).map(([name, label]) => el('button', { ariaPressed: String(kind === name), textContent: label, onclick: () => pick(name) }))))
 
-	// The whole round, in an order that does not move: green is behind you, yellow went back to Claude.
-	const round = state.cards.filter((item) => item.pr && shown(item) && (['ready', 'approved', 'later', 'merged'].includes(item.status) || (item.asked && item.status === 'fixing')))
-	const left = round.filter((item) => item.status === 'ready').length, number = state.lang === 'he' ? `${T.left} ${left}` : `${left} ${T.left}`
-	$('run').replaceChildren(...(round.length ? [el('strong', {}, number, el('small', { textContent: T.passed(round.length - left) })),
-		el('div', { className: 'bar' }, ...round.map((item) => el('button', { ariaLabel: item.title, className: [!listing && item.id === current && 'here', item.status !== 'ready' && (item.status === 'fixing' ? 'asked' : 'gone')].filter(Boolean).join(' '), onclick: () => go(item.id) }, el('i'))))] : []))
+	const round = state.cards.filter((item) => item.pr && ['ready', 'approved', 'later', 'merged'].includes(item.status))
+	$('run').style.setProperty('--done', `${100 * round.filter((item) => item.status !== 'ready').length / (round.length || 1)}%`)
+
+	const all = JSON.stringify([group, list, state.lang])
+	if (all !== drawnAll) { drawnAll = all; $('all').replaceChildren(list.length ? el('div', { className: 'grid' }, ...list.map(tile)) : el('div', { className: 'empty', textContent: group === 'ready' ? T.clear : T.empty })) }
+	const shade = $('shade'), opening = shade.hidden && !listing
+	shade.hidden = listing; shade.className = full ? 'full' : ''; $('all').inert = $('top').inert = !listing
+	for (const [name, off, arrow] of [['prev', at < 1, '→←'], ['next', at < 0 || at === list.length - 1, '←→']]) Object.assign($(name), { disabled: off, title: T[name], textContent: arrow[document.dir === 'rtl' ? 0 : 1] })
+	$('close').title = T.close
+	if (opening) $('modal').focus()
 
 	const item = listing ? null : card()
 	// Redraw the card only when it changed, so a running app keeps its state.
-	const key = JSON.stringify([listing && [group, list], item, state.facts?.[item?.id], full, T === WORDS.he])
+	const key = JSON.stringify([item, state.facts?.[item?.id], full, T === WORDS.he])
 	if (key !== drawn) {
 		drawn = key
 		const scroll = $('scroll')
-		if (listing && list.length) { frames.clear(); scroll.replaceChildren(el('div', { className: 'grid' }, ...list.map(tile))) }
-		else if (!item) scroll.replaceChildren(el('div', { className: 'empty', textContent: group === 'ready' ? T.clear : T.empty }))
+		if (!item) { frames.clear(); scroll.replaceChildren() }
 		else {
 			const look = JSON.stringify([item.id, item.sha, item.visual, T === WORDS.he]), same = scroll.querySelector('.card')?.dataset.id === item.id
 			let body = scroll.querySelector('.card'), middle = body?.querySelector(':scope > .middle')
@@ -384,12 +390,13 @@ function foot(item) {
 }
 async function approve() {
 	const item = card(), next = nextUp()
-	if (await act({ do: 'merge', id: item.id, sha: item.sha }) && next && next.id !== item.id) go(next.id)
+	if (await act({ do: 'merge', id: item.id, sha: item.sha })) { if (next && next.id !== item.id) go(next.id); else close() }
 }
 addEventListener('keydown', (event) => {
-	if (event.key === 'Escape' && !/TEXTAREA/.test(event.target.tagName)) { listing = true; return render() }
+	if (event.key === 'Escape' && !listing && !/TEXTAREA/.test(event.target.tagName)) return close()
 	if (/TEXTAREA|INPUT/.test(event.target.tagName) || event.metaKey || event.ctrlKey || event.altKey) return
 	const key = event.code
+	if (listing && key !== 'KeyF') return
 	if (key === 'KeyM') document.querySelector('.merge:not(:disabled)')?.click()
 	else if (key === 'KeyC') { event.preventDefault(); document.querySelector('footer textarea')?.focus() }
 	else if (key === 'KeyL') document.querySelector('footer button:last-child')?.click()
@@ -398,6 +405,8 @@ addEventListener('keydown', (event) => {
 	else if (key === 'KeyZ') { full = !full; render() }
 	else if (['ArrowLeft', 'ArrowRight'].includes(key)) step((key === 'ArrowRight') === (document.dir === 'rtl') ? -1 : 1)
 })
+$('shade').onclick = (event) => { if (event.target === $('shade')) close() }
+$('close').onclick = close; $('prev').onclick = () => step(-1); $('next').onclick = () => step(1)
 void poll(); setInterval(poll, 1000)
 </script>
 </body>
