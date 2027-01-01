@@ -106,7 +106,9 @@ pub(crate) fn compute_token_level_timestamps(
                 ts.t_last = t0;
                 ts.tid_last = vocab.token_beg;
             } else {
-                tokens[0].t0 = ts.t_last;
+                // whisper.cpp starts here at the end of the previous segment, which puts the
+                // first word inside the silence before this one, ahead of the segment itself.
+                tokens[0].t0 = t0;
             }
         }
 
@@ -114,7 +116,7 @@ pub(crate) fn compute_token_level_timestamps(
 
         tokens[j].vlen = voice_length(&vocab.token_str(tokens[j].id));
 
-        if tokens[j].pt > thold_pt && tokens[j].ptsum > thold_ptsum && tokens[j].tid > ts.tid_last && tt <= t1 {
+        if tokens[j].pt > thold_pt && tokens[j].ptsum > thold_ptsum && tokens[j].tid > ts.tid_last && (t0..=t1).contains(&tt) {
             if j > 0 {
                 tokens[j - 1].t1 = tt;
             }
@@ -292,4 +294,57 @@ pub(crate) fn wrap_segment(vocab: &Vocab, result: &mut Vec<FullSegment>, max_len
 
     result.last_mut().unwrap().text = text;
     res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::TokenData;
+
+    fn token(id: i32) -> TokenData {
+        TokenData {
+            id,
+            tid: 0,
+            p: 0.0,
+            plog: 0.0,
+            pt: 0.0,
+            ptsum: 0.0,
+            t0: -1,
+            t1: -1,
+            vlen: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_segment_after_a_pause_times_its_words_from_its_own_start() {
+        let words = [" These", " results", " differ"].map(|word| word.as_bytes().to_vec());
+        let vocab = Vocab::new(words.to_vec(), 3);
+        let mut segment = FullSegment {
+            t0: 458,
+            t1: 728,
+            text: String::new(),
+            no_speech_prob: 0.0,
+            tokens: vec![token(0), token(1), token(2), token(vocab.token_beg + 1)],
+            speaker_turn_next: false,
+        };
+        // The segment before this one ended at 182, and a silence follows it.
+        let mut ts = TimestampState {
+            t_beg: 0,
+            t_last: 182,
+            tid_last: vocab.token_beg,
+        };
+        // A confident timestamp guess that falls in the silence is not this segment's.
+        segment.tokens[1].tid = vocab.token_beg + 100;
+        (segment.tokens[1].pt, segment.tokens[1].ptsum) = (1.0, 1.0);
+
+        compute_token_level_timestamps(&vocab, &vec![0.0; 16_000 * 10], &mut ts, &mut segment, 0.01, 0.01);
+
+        assert_eq!(segment.tokens[0].t0, 458);
+        let mut result = vec![segment];
+        assert_eq!(wrap_segment(&vocab, &mut result, 1, true), 3);
+        for line in &result {
+            assert!(line.t0 < line.t1, "{} --> {}", line.t0, line.t1);
+        }
+        assert_eq!((result[0].t0, result[2].t1), (458, 728));
+    }
 }
