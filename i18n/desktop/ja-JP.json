@@ -840,5 +840,11 @@
 	"rosettaNoticeTitle": "VibeはApple silicon MacでIntelモードで動作しています",
 	"rosettaNoticeBody": "Apple silicon版のほうがはるかに高速です。",
 	"rosettaNoticeDownload": "ダウンロード",
-	"close": "閉じる"
+	"close": "閉じる",
+	"dictionary": "辞書",
+	"dictionaryInfo": "モデルが間違えやすい名前や用語を修正します。",
+	"dictionaryNote": "新しい文字起こしと音声入力で、単語単位で置き換えます。保存済みの文字起こしは変わりません。",
+	"dictionaryFrom": "聞こえ方",
+	"dictionaryTo": "表記",
+	"dictionaryAdd": "追加"
 }

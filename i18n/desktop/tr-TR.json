@@ -840,5 +840,11 @@
 	"rosettaNoticeTitle": "Vibe, Apple silicon Mac'te Intel modunda çalışıyor",
 	"rosettaNoticeBody": "Apple silicon sürümü çok daha hızlıdır.",
 	"rosettaNoticeDownload": "İndir",
-	"close": "Kapat"
+	"close": "Kapat",
+	"dictionary": "Sözlük",
+	"dictionaryInfo": "Modelin yanlış yazdığı adları ve terimleri düzeltir.",
+	"dictionaryNote": "Yeni deşifrelerde ve diktede tam sözcükleri değiştirir. Kayıtlı deşifreler değişmez.",
+	"dictionaryFrom": "Duyulan",
+	"dictionaryTo": "Yazılacak",
+	"dictionaryAdd": "Ekle"
 }

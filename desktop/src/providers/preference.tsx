@@ -2,6 +2,7 @@ import { ReactNode, SetStateAction, createContext, useCallback, useContext, useE
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import * as config from '~/lib/config'
 import { DEFAULT_AUTO_EXPORT, type AutoExportSettings } from '~/lib/auto-export'
+import { validEntries, type DictionaryEntry } from '~/lib/dictionary'
 import { CONFIG_KEYS } from '~/lib/config-keys'
 import { KEEP_AWAKE, startKeepAwake, stopKeepAwake } from '~/lib/keep-awake'
 import { deleteConfig, openConfigStore, usePersisted, writeConfigNow } from '~/lib/config-store'
@@ -102,6 +103,9 @@ export interface Preference {
 	setExportOptions: ModifyState<ExportOptions>
 	autoExport: AutoExportSettings
 	setAutoExport: ModifyState<AutoExportSettings>
+	/** Replacements for new transcripts and dictation, the newest first. */
+	dictionary: DictionaryEntry[]
+	setDictionary: (entries: DictionaryEntry[]) => void
 
 	gpuDevice: number | null
 	setGpuDevice: ModifyState<number | null>
@@ -236,6 +240,8 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	const [ytDlpLastUpdateCheck, setYtDlpLastUpdateCheck] = usePersisted<number>(CONFIG_KEYS.ytDlpLastUpdateCheck, 0)
 	const [ytDlpDeclinedVersion, setYtDlpDeclinedVersion] = usePersisted<string | null>(CONFIG_KEYS.ytDlpDeclinedVersion, null)
 
+	const [storedDictionary, setDictionary] = usePersisted<DictionaryEntry[]>(CONFIG_KEYS.dictionary, [])
+	const dictionary = useMemo(() => validEntries(storedDictionary), [storedDictionary])
 	const [recentLanguages, setRecentLanguages] = usePersisted<{ code: string; ts: number }[]>(CONFIG_KEYS.recentLanguages, [])
 	const [diarizeEnabled, setDiarizeEnabled] = usePersisted<boolean>(CONFIG_KEYS.diarizeEnabled, false)
 	const [stableTimestampsEnabled, setStableTimestampsEnabled] = usePersisted<boolean>(CONFIG_KEYS.stableTimestampsEnabled, false)
@@ -432,6 +438,8 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 		setYtDlpDeclinedVersion,
 		autoExport,
 		setAutoExport,
+		dictionary,
+		setDictionary,
 		recentLanguages,
 		setRecentLanguages,
 		diarizeEnabled,

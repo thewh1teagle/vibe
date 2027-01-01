@@ -840,5 +840,11 @@
 	"rosettaNoticeTitle": "Vibe đang chạy ở chế độ Intel trên máy Mac Apple silicon",
 	"rosettaNoticeBody": "Bản dựng Apple silicon nhanh hơn nhiều.",
 	"rosettaNoticeDownload": "Tải xuống",
-	"close": "Đóng"
+	"close": "Đóng",
+	"dictionary": "Từ điển",
+	"dictionaryInfo": "Sửa các tên và thuật ngữ mà mô hình viết sai.",
+	"dictionaryNote": "Thay thế cả từ trong bản chép lời mới và khi đọc chính tả. Các bản chép lời đã lưu không thay đổi.",
+	"dictionaryFrom": "Nghe như",
+	"dictionaryTo": "Viết là",
+	"dictionaryAdd": "Thêm"
 }

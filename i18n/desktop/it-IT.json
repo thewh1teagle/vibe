@@ -840,5 +840,11 @@
 	"rosettaNoticeTitle": "Vibe è in esecuzione in modalità Intel su un Mac Apple silicon",
 	"rosettaNoticeBody": "La versione per Apple silicon è molto più veloce.",
 	"rosettaNoticeDownload": "Scarica",
-	"close": "Chiudi"
+	"close": "Chiudi",
+	"dictionary": "Dizionario",
+	"dictionaryInfo": "Corregge nomi e termini che il modello sbaglia.",
+	"dictionaryNote": "Sostituisce parole intere nelle nuove trascrizioni e nella dettatura. Le trascrizioni salvate non cambiano.",
+	"dictionaryFrom": "Suona come",
+	"dictionaryTo": "Scrivi come",
+	"dictionaryAdd": "Aggiungi"
 }

@@ -840,5 +840,11 @@
 	"rosettaNoticeTitle": "Vibe 正在 Apple silicon Mac 上以 Intel 模式執行",
 	"rosettaNoticeBody": "Apple silicon 版本快得多。",
 	"rosettaNoticeDownload": "下載",
-	"close": "關閉"
+	"close": "關閉",
+	"dictionary": "詞典",
+	"dictionaryInfo": "修正模型經常寫錯的名稱和術語。",
+	"dictionaryNote": "在新的轉錄和語音輸入中替換完整的詞語。已儲存的轉錄不會改變。",
+	"dictionaryFrom": "聽起來像",
+	"dictionaryTo": "寫成",
+	"dictionaryAdd": "新增"
 }
