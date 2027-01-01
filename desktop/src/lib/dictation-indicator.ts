@@ -5,7 +5,7 @@ export type DictationIndicatorStatus = 'recording' | 'transcribing' | 'completed
 export interface DictationIndicatorState {
 	sessionId: number
 	status: DictationIndicatorStatus
-	output?: 'clipboard' | 'type'
+	output?: 'clipboard' | 'type' | 'both'
 	message?: string
 	/** While recording: the microphone that stands in for the one that was asked for. */
 	replacementMicrophone?: string
