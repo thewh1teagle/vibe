@@ -27,6 +27,7 @@ jobs:
           - runner: windows-latest
             windows_lib_flavor: gnu
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -55,8 +56,12 @@ jobs:
       - name: Install LLVM tools (macOS Intel)
         if: runner.os == 'macOS' && runner.arch == 'X64'
         run: |
-          brew install llvm
-          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+          # From the Rust toolchain: Homebrew has no Intel build of LLVM and compiles it for hours.
+          rustup component add llvm-tools
+          bin="$(rustc --print target-libdir)/../bin"
+          "$bin/llvm-objcopy" --version
+          "$bin/llvm-nm" --version
+          echo "$bin" >> "$GITHUB_PATH"
       - name: Configure Vulkan SDK (Windows MSVC)
         if: runner.os == 'Windows' && matrix.windows_lib_flavor == 'msvc'
         shell: pwsh
