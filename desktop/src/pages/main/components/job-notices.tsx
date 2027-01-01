@@ -1,29 +1,59 @@
-import { Bot, CircleAlert, RotateCw } from 'lucide-react'
+import * as dialog from '@tauri-apps/plugin-dialog'
+import { Bot, CircleAlert, Play, RotateCw } from 'lucide-react'
 import { useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import { Button } from '~/components/ui/button'
 import { openSettingsSection } from '~/lib/app'
+import { formatTimestamp } from '~/lib/transcript'
+import { canResume } from '../hooks/use-job-resume'
 import type { Job } from '../hooks/use-transcribe-queue'
 import { useSession } from '../session'
 
 /** Asks the toolbar to open its export dialog for the selected file. */
 export const OPEN_EXPORT_EVENT = 'vibe:open-export'
 
-/** Above the text of a file that failed or was cancelled: what happened, and the way to run it again. */
+/** Above the text of a file that failed or was cancelled: what happened, and the ways on. */
 export function StoppedNotice({ job, dir, canRetry }: { job: Job; dir: 'ltr' | 'rtl'; canRetry: boolean }) {
-	const { queue } = useSession()
+	const { queue, preference } = useSession()
 	const failed = job.status === 'error'
 	if (!failed && !(job.status === 'cancelled' && canRetry)) return null
+	const continues = canRetry && canResume(job, preference)
+	const hasText = job.segments.length > 0
+
+	/** A run from the beginning replaces the text, so the user's own changes to it are asked about. */
+	async function startOver() {
+		if (job.edited && hasText && !(await dialog.ask(m.startOverDiscard(), { kind: 'warning' }))) return
+		queue.retryJob(job.id, { startOver: true })
+	}
 
 	return (
 		<div dir={dir} className="mb-8 space-y-3">
-			<p className={failed ? 'text-sm break-words text-destructive' : 'text-sm text-muted-foreground'}>{failed ? job.error : m.cancelled()}</p>
+			{failed && <p className="text-sm break-words text-destructive">{job.error}</p>}
+			{job.resume ? (
+				<p className="text-sm text-muted-foreground">
+					{m.transcriptStoppedAt({ time: formatTimestamp(Math.floor(job.resume.time) * 100, false, '', false) })}
+					{canRetry && !continues && ` ${m.settingsChangedStartOver()}`}
+				</p>
+			) : (
+				!failed && <p className="text-sm text-muted-foreground">{m.cancelled()}</p>
+			)}
 			<div className="flex flex-wrap gap-2">
+				{/* While a cancel winds down, the run would sweep this file up with the others. */}
+				{continues && (
+					<Button size="sm" className="rounded-full" disabled={queue.isAborting} onClick={() => queue.retryJob(job.id)}>
+						<Play className="h-3.5 w-3.5 rtl:-scale-x-100" />
+						{m.queueContinue()}
+					</Button>
+				)}
 				{canRetry && (
-					// While a cancel winds down, the run would sweep this file up with the others.
-					<Button size="sm" variant="secondary" className="rounded-full" disabled={queue.isAborting} onClick={() => queue.retryJob(job.id)}>
+					<Button
+						size="sm"
+						variant={continues ? 'ghost' : 'secondary'}
+						className="rounded-full"
+						disabled={queue.isAborting}
+						onClick={() => void startOver()}>
 						<RotateCw className="h-3.5 w-3.5" />
-						{m.downloadRetry()}
+						{hasText ? m.startOver() : m.downloadRetry()}
 					</Button>
 				)}
 				{job.outOfMemory && (

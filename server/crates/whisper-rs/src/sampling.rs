@@ -101,6 +101,17 @@ pub(crate) fn compute_probs(logits: &[f32], n_logits: usize, logprobs: &[f32], p
     }
 }
 
+/// The no-speech probability in the first row of `logits`. Like whisper.cpp, a decode writes only
+/// its last row, so after a prompt of several tokens the first one is still from the window before:
+/// `WindowCheckpoint` carries it.
+pub(crate) fn no_speech_prob(logits: &[f32], vocab: &Vocab) -> f32 {
+    let n_logits = vocab.n_vocab as usize;
+    let (mut logprobs, mut probs) = (Vec::new(), Vec::new());
+    compute_logprobs(logits, n_logits, &mut logprobs);
+    compute_probs(logits, n_logits, &logprobs, &mut probs);
+    probs[vocab.token_nosp as usize]
+}
+
 /// Port of `whisper_process_logits` (no grammar, no logit-filter callback).
 pub(crate) fn process_logits(
     model: &Model,

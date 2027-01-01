@@ -14,6 +14,7 @@ pub mod keepawake_cmd;
 pub mod model_paths;
 pub mod permissions;
 mod process_tree;
+mod resume;
 pub mod server_cmd;
 pub mod skill;
 pub mod transcribe;

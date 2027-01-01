@@ -7,6 +7,7 @@ repository.workspace = true
 description = "Silero VAD segmentation on ggml for vibe-server"
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 ggml-rs-sys = { path = "../ggml-rs-sys" }
 

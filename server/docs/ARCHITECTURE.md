@@ -114,6 +114,7 @@ Transcription:
     - `detect_language`
     - `prompt`
     - `enhance_audio`
+    - `checkpoints`, `resume_from`: see [Continuing a stopped transcription](#continuing-a-stopped-transcription)
 
 Documentation endpoints:
 
@@ -150,6 +151,7 @@ Errors are `{ "error": { "code", "message" } }`; the message carries the whole c
 | `busy` | 429 | another transcription still held the model after the 15 s wait |
 | `no_model` | 503 | no model loaded |
 | `invalid_request`, `invalid_audio` | 400 | the form, or the file, is wrong |
+| `cannot_resume` | in the stream | `resume_from` belongs to other audio, another model, engine version, device or other options |
 | `internal_error` | 500 | everything else |
 
 ---
@@ -170,11 +172,29 @@ Events are emitted as newline-delimited JSON objects:
     - `end`
     - `text`
 
+- `checkpoint`, only with `checkpoints=true`
+    - `time`: everything before it is done, and its segments have been sent
+    - `state`: opaque, for `resume_from`
+
+- `resumed`, only with `resume_from`
+    - `time`: where the run goes on; comes before the first progress and segment
+
 - `result`
     - final `text`
 
 - `error`
     - `message` if inference fails before disconnect
+
+### Continuing a stopped transcription
+
+A client that wants to continue keeps the segments that came before the last `checkpoint` and its `state`, and sends the same request again with `resume_from=<state>`. It gets only the rest, on the whole file's timeline, and the two parts together are exactly what one run writes (`scripts/check_resume.py` measures that).
+
+Each engine is stopped and continued at the one place where its memory is small: between two steps of its own loop. Nothing is cut or matched afterwards. The audio is always decoded whole, and VAD and speaker recognition run over all of it again, so regions, mel scaling and speaker numbers are those of the first run.
+
+- Parakeet, Nemotron, Zipformer, and Whisper with `stable_timestamps` transcribe VAD regions one by one (at most about 30 s, except with `stable_timestamps`). The state is the next region's start, and the last token frame for regions that overlap.
+- Whisper otherwise slides a 30 s window. The state is the next window's start, the text that conditions it, the repetition guard's last line, the word-timing position, the no-speech probability the next window reads, and how far each random generator has advanced.
+
+The state also names the audio (a hash of the samples), the model files (size and a few blocks of their content), the engine release (a local build: the program file), the GPU or CPU it ran on, every option that can change the text, and the speaker turns. When any of them differ the answer is the error `cannot_resume`. A server from before this ignores both fields and starts over, without a `resumed` event: that is how a client tells.
 
 Closing the client connection cancels inference immediately via the whisper abort callback.
 

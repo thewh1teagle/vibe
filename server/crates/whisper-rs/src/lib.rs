@@ -8,6 +8,7 @@
 //! Two API levels: [`Context`] keeps the historical whisper-rs surface that
 //! vibe-server consumes, and [`Whisper`]/[`FullParams`] expose the engine directly.
 
+mod checkpoint;
 mod error;
 #[cfg_attr(not(feature = "ffi"), allow(dead_code))]
 mod lang;
@@ -53,6 +54,7 @@ mod vocab;
 #[cfg(not(feature = "ffi"))]
 mod stub;
 
+pub use checkpoint::{Checkpoint, WindowCheckpoint};
 pub use error::{Error, Result};
 pub use options::{ContextOptions, StreamCallbacks, TranscribeOptions};
 
@@ -120,6 +122,8 @@ pub struct FullCallbacks<'a> {
     pub on_progress: Option<Box<dyn FnMut(i32) + Send + 'a>>,
     pub on_new_segment: Option<Box<dyn FnMut(&FullSegment) + Send + 'a>>,
     pub should_abort: Option<Box<dyn FnMut() -> bool + Send + 'a>>,
+    /// The state after each window, once its segments are out; see [`FullParams::resume`].
+    pub on_checkpoint: Option<Box<dyn FnMut(WindowCheckpoint) + Send + 'a>>,
 }
 
 #[cfg(feature = "ffi")]
@@ -226,6 +230,11 @@ pub struct FullParams {
 
     pub greedy_best_of: i32,
     pub beam_size: i32,
+
+    /// Go on from here instead of from the start, over the same samples and parameters.
+    pub resume: Option<WindowCheckpoint>,
+    /// What the first window reads as its no-speech probability, when another stretch came before.
+    pub carried_no_speech: Option<f32>,
 }
 
 #[cfg(feature = "ffi")]
@@ -265,6 +274,8 @@ impl Default for FullParams {
             no_speech_thold: 0.6,
             greedy_best_of: 5,
             beam_size: 5,
+            resume: None,
+            carried_no_speech: None,
         }
     }
 }
@@ -330,6 +341,12 @@ impl Whisper {
     /// The detected (or requested) language id of the last `full` run.
     pub fn lang_id(&self) -> i32 {
         self.state.lang_id
+    }
+
+    /// What the next window will read as its no-speech probability; None before the first decode.
+    pub(crate) fn leftover_no_speech(&self) -> Option<f32> {
+        let logits = &self.state.logits;
+        (!logits.is_empty()).then(|| sampling::no_speech_prob(logits, &self.model.vocab))
     }
 
     pub fn lang_str(id: i32) -> Option<&'static str> {

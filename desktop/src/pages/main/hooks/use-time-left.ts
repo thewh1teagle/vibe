@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import { getLocale } from '~/paraglide/runtime.js'
+import { isPreparing } from '../components/preparing-state'
 import type { BatchProgress, Job } from './queue-types'
 import { batchMinutes, createTimeLeft } from './time-left'
 
@@ -16,7 +17,8 @@ const startMeasuring = () => ({ estimate: createTimeLeft(), startedAt: performan
 export function useTimeLeft(jobs: Job[], batch: BatchProgress | null) {
 	const running = jobs.find((job) => job.status === 'running')
 	const id = running?.id ?? null
-	const progress = running?.progress ?? 0
+	// A continued file starts past zero, but the work is not measured before it goes on.
+	const progress = running && !isPreparing(running) ? running.progress : 0
 	const waiting = jobs.filter((job) => job.status === 'queued').length
 	const [measured, setMeasured] = useState(startMeasuring)
 	const [timeLeft, setTimeLeft] = useState<number | null>(null)

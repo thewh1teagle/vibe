@@ -1,5 +1,5 @@
 import { useCallback, type MutableRefObject } from 'react'
-import type { Segment, SpeakerNames } from '~/lib/transcript'
+import type { Segment, SpeakerMerges, SpeakerNames } from '~/lib/transcript'
 import {
 	notifyTranscriptsChanged,
 	renameTranscript,
@@ -46,12 +46,16 @@ export function useJobEdits({ jobsRef, commit, patch, serializeProjectOperation,
 	 * reason `persist` is: an unwritable file must not cost the user their edit on screen.
 	 */
 	const setSegments = useCallback(
-		(jobId: string, segments: Segment[], speakerNames?: SpeakerNames) => {
+		(jobId: string, segments: Segment[], speakerNames?: SpeakerNames, merged?: SpeakerMerges) => {
 			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
 			if (!job || job.segments === segments) return
-			const changes = { segments, ...(speakerNames ? { speakerNames } : {}) }
-			commit(jobsRef.current.map((candidate) => (candidate.id === jobId ? { ...candidate, ...changes } : candidate)))
-			save(job, (path) => (speakerNames ? updateTranscriptSegments(path, segments, speakerNames) : updateTranscriptSegments(path, segments)))
+			const changes = (candidate: Job): Partial<Job> => ({
+				segments,
+				edited: true,
+				...(speakerNames ? { speakerNames, resume: candidate.resume && { ...candidate.resume, merged } } : {}),
+			})
+			commit(jobsRef.current.map((candidate) => (candidate.id === jobId ? { ...candidate, ...changes(candidate) } : candidate)))
+			save(job, (path) => (speakerNames ? updateTranscriptSegments(path, segments, speakerNames, merged) : updateTranscriptSegments(path, segments)))
 		},
 		[commit, jobsRef, save],
 	)

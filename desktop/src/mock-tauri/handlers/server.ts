@@ -154,7 +154,7 @@ function runTranscribe(
 			return
 		}
 		// `localStorage['mock-transcribe-error'] = 'disk_full' | 'busy' | 'out_of_memory' |
-		// 'server_binary_missing'` fails the next transcription once with that code.
+		// 'server_binary_missing' | 'cannot_resume'` fails the next transcription once with that code.
 		for (const [code, message] of Object.entries(INJECTABLE_ERRORS)) {
 			if (!injectOnce('mock-transcribe-error', code)) continue
 			setTimeout(() => reject(serverError(code, message)), 400)
@@ -185,7 +185,9 @@ function runTranscribe(
 		const startedAt = Date.now()
 		let timer: ReturnType<typeof setInterval> | null = null
 		let unsub: (() => void) | null = null
-		let index = 0
+		// Like the engine: a checkpoint continues after the lines before it, and only the rest comes back.
+		const first = options.resume_from === undefined ? 0 : Number(options.resume_from)
+		let index = first
 		let settled = false
 
 		function finish(written: Segment[]) {
@@ -212,27 +214,29 @@ function runTranscribe(
 			if (settled || typeof transcriptionId !== 'string' || payload !== transcriptionId) return
 			settled = true
 			cleanup()
-			finish(segments.slice(0, index))
+			finish(segments.slice(first, index))
 		}
 
 		// `localStorage['mock-transcribe-minutes'] = '10'` is a long file: one percent at a time over that
 		// many minutes, so the time left shows after the first one.
 		const longMinutes = Number(knob('mock-transcribe-minutes'))
 		const steps = longMinutes > 0 ? 100 : segments.length
-		let step = 0
+		let step = Math.round((first / segments.length) * steps)
 
 		function tick() {
 			if (settled) return
 			step += 1
 			emitMockEvent('transcribe_progress', Math.round((step / steps) * 100))
 			while (index < Math.ceil((step / steps) * segments.length)) {
-				emitMockEvent('new_segment', segments[index])
+				const segment = segments[index]
 				index += 1
+				emitMockEvent('new_segment', segment)
+				if (options.checkpoints) emitMockEvent('transcribe_checkpoint', { state: String(index), time: segment.stop / 100, segments: index - first })
 			}
 			if (step >= steps) {
 				settled = true
 				cleanup()
-				finish(segments)
+				finish(segments.slice(first))
 			}
 		}
 
@@ -242,7 +246,7 @@ function runTranscribe(
 		stages.forEach((stage, at) => setTimeout(() => !settled && emitMockEvent('transcribe_stage', stage), at * TRANSCRIBE_STAGE_MS))
 		setTimeout(() => {
 			if (settled) return
-			emitMockEvent('transcribe_progress', 0)
+			emitMockEvent('transcribe_progress', Math.round((first / segments.length) * 100))
 			timer = setInterval(tick, longMinutes > 0 ? (longMinutes * 60_000) / steps : TRANSCRIBE_SEGMENT_INTERVAL_MS)
 		}, stages.length * TRANSCRIBE_STAGE_MS)
 	})
@@ -253,6 +257,7 @@ const INJECTABLE_ERRORS: Record<string, string> = {
 	busy: 'another transcription is still running',
 	out_of_memory: 'failed to allocate 3.1 GiB for the model',
 	server_binary_missing: 'vibe-server was not found next to the app',
+	cannot_resume: 'the audio is not the same',
 }
 
 export const serverHandlers: CommandHandlerMap = {

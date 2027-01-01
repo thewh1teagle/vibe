@@ -65,6 +65,15 @@ pub(super) async fn transcribe(
         ));
     }
 
+    let values = FormValues::new(&form);
+    if !stream && (values.bool("checkpoints") || values.string("resume_from").is_some()) {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "'checkpoints' and 'resume_from' need 'stream' to be true",
+        ));
+    }
+
     // A streamed request answers at once and reports the slow steps before the
     // first word (decoding the audio, diarization) as stage events, so the
     // caller is not left looking at nothing for minutes on a long file.
@@ -179,6 +188,7 @@ pub(super) fn build_options(
         beam_size: values.i32("beam_size"),
         stable_timestamps,
         vad_model_path,
+        resume: None,
     }
 }
 

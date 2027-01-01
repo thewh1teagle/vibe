@@ -15,7 +15,7 @@ use crate::lone::Lone;
 use crate::mel::{CHUNK_SIZE, SAMPLE_RATE};
 use crate::vocab::Vocab;
 use crate::{
-    model_file, ContextOptions, Error, FullCallbacks, FullParams, FullSegment, Result, SamplingStrategy, Segment,
+    model_file, Checkpoint, ContextOptions, Error, FullCallbacks, FullParams, FullSegment, Result, SamplingStrategy, Segment,
     StreamCallbacks, TranscribeOptions, TranscribeResult, Whisper, Word,
 };
 
@@ -76,7 +76,12 @@ impl Context {
             return transcribe_stable_timestamps(&mut self.whisper, &self.vocab, samples, options, callbacks);
         }
 
-        let params = full_params(&options);
+        let mut params = full_params(&options);
+        params.resume = match &options.resume {
+            Some(Checkpoint::Window(window)) => Some(window.clone()),
+            Some(Checkpoint::Region { .. }) => return Err(Error::Checkpoint),
+            None => None,
+        };
 
         let mut engine_callbacks = FullCallbacks::default();
         if let Some(on_progress) = callbacks.on_progress.as_mut() {
@@ -88,6 +93,10 @@ impl Context {
         }
         if let Some(should_abort) = callbacks.should_abort.as_mut() {
             engine_callbacks.should_abort = Some(Box::new(&mut **should_abort));
+        }
+
+        if let Some(on_checkpoint) = callbacks.on_checkpoint.as_mut() {
+            engine_callbacks.on_checkpoint = Some(Box::new(|window| on_checkpoint(Checkpoint::Window(window))));
         }
 
         let segments = self.whisper.full_stream(&params, samples, &mut engine_callbacks)?;
@@ -169,6 +178,15 @@ fn transcribe_stable_timestamps(
             vad_rs::Error::Cancelled => Error::Aborted,
             error => Error::Message(error.to_string()),
         })?;
+    // The first stretch of a run reads what the one before left behind; see `sampling::no_speech_prob`.
+    let mut carried_no_speech = match &options.resume {
+        Some(Checkpoint::Region { no_speech, .. }) => *no_speech,
+        _ => None,
+    };
+    let resume = options.resume.clone().map(vad_rs::RegionCheckpoint::try_from).transpose()?;
+    let done = resume
+        .map_or(Ok(0), |checkpoint| checkpoint.done(&vad_segments, samples.len()))
+        .map_err(|_| Error::Checkpoint)?;
     if vad_segments.is_empty() {
         if let Some(on_progress) = callbacks.on_progress.as_mut() {
             on_progress(100);
@@ -194,7 +212,7 @@ fn transcribe_stable_timestamps(
         segments: Vec::with_capacity(n_vad_segments),
     };
 
-    for (index, &vad_segment) in vad_segments.iter().enumerate() {
+    for (index, vad_segment) in vad_segments.iter().copied().enumerate().skip(done) {
         if let Some(should_abort) = callbacks.should_abort.as_mut() {
             if should_abort() {
                 return Err(Error::Aborted);
@@ -208,6 +226,7 @@ fn transcribe_stable_timestamps(
             if let Some(should_abort) = callbacks.should_abort.as_mut() {
                 engine_callbacks.should_abort = Some(Box::new(&mut **should_abort));
             }
+            params.carried_no_speech = carried_no_speech.take();
             let segments = whisper.full_stream(&params, window, &mut engine_callbacks)?;
             Ok::<_, Error>(segments.iter().map(|segment| convert(segment, vocab)).collect::<Vec<_>>())
         };
@@ -234,6 +253,13 @@ fn transcribe_stable_timestamps(
             result.segments.push(segment);
         }
 
+        if let Some(on_checkpoint) = callbacks.on_checkpoint.as_mut() {
+            on_checkpoint(Checkpoint::Region {
+                start_sample: vad_rs::RegionCheckpoint::after(&vad_segments, index, samples.len(), None).start_sample,
+                last_frame: None,
+                no_speech: whisper.leftover_no_speech(),
+            });
+        }
         if let Some(on_progress) = callbacks.on_progress.as_mut() {
             on_progress((vad_segment.end_sample * 100 / speech_end) as i32);
         }

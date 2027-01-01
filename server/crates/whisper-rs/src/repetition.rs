@@ -74,6 +74,10 @@ impl RepeatGuard {
         }
     }
 
+    pub(crate) fn previous(&self) -> &str {
+        &self.previous
+    }
+
     pub(crate) fn repeats(&self, text: &str) -> bool {
         !text.is_empty() && text == self.previous
     }

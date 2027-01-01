@@ -228,3 +228,16 @@ it('undoes chained merges one at a time', async () => {
 	await press()
 	expect(job.segments).toBe(three)
 })
+
+it('remembers merges of an unfinished file for the lines still to come, until they are undone', async () => {
+	render(<Harness />)
+	const resume = { state: 's', time: 3, progress: 10, settings: '', lines: 3 }
+	await act(async () => replace({ ...job, status: 'cancelled', resume, segments: segments.map((segment, index) => ({ ...segment, speaker: index })) }))
+	await merge(2, 1)
+	await merge(1, 0)
+	expect(job.resume).toEqual({ ...resume, merged: { 1: 0, 2: 0 } })
+	await press()
+	expect(job.resume).toEqual({ ...resume, merged: { 2: 1 } })
+	await press()
+	expect(job.resume?.merged).toBeUndefined()
+})
