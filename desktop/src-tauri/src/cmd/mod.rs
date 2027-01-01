@@ -3,6 +3,7 @@ pub mod app;
 pub mod audio;
 pub mod config;
 pub mod config_file;
+pub mod config_migration;
 pub mod download;
 mod download_transfer;
 pub mod files;

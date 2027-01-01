@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
-import { load } from '@tauri-apps/plugin-store'
-import { audioExtensions, storeFilename, videoExtensions } from '~/lib/config'
+import { audioExtensions, videoExtensions } from '~/lib/config'
+import { openConfigStore } from '~/lib/config-store'
 import { getMediaDurationSeconds } from '~/lib/media'
 
 export const analyticsEvents = {
@@ -19,7 +19,7 @@ type AnalyticsProps = Record<string, string | number>
 export async function trackAnalyticsEvent(eventName: string, props?: AnalyticsProps) {
 	// Fails closed: a setting that cannot be read means no tracking. The backend checks again.
 	try {
-		const store = await load(storeFilename)
+		const store = await openConfigStore()
 		const enabled = await store.get<boolean>('analytics_enabled')
 		if (enabled === false) {
 			return

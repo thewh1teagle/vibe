@@ -1,8 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { load, type Store } from '@tauri-apps/plugin-store'
+import { load, type Store, type StoreOptions } from '@tauri-apps/plugin-store'
 import { useCallback, useRef, useSyncExternalStore } from 'react'
-import * as config from '~/lib/config'
 
 /**
  * Settings live in `app_config.json` next to the app's other data, not in `localStorage`: the file
@@ -33,11 +32,19 @@ function notify(key: string) {
 	for (const listener of listeners.get(key) ?? []) listener()
 }
 
+/**
+ * Open the settings store by the same absolute path Rust opened it with. The bare filename would
+ * name another file on Linux, where the store plugin looks in the data folder (#1809).
+ */
+export async function openConfigStore(options?: StoreOptions) {
+	return load(await invoke<string>('get_config_path'), options)
+}
+
 /** Must finish before the first render, or every setting would flash its default. */
 export async function loadConfigStore() {
 	try {
 		// The plugin's own save is off: it writes the file in place. Rust saves on every change instead.
-		const loaded = await load(config.storeFilename, { autoSave: false, defaults: {} })
+		const loaded = await openConfigStore({ autoSave: false, defaults: {} })
 		for (const [key, value] of await loaded.entries()) cache.set(key, value)
 		store = loaded
 		await loaded.onChange((key, value) => {

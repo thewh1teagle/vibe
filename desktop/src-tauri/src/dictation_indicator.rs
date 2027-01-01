@@ -1,9 +1,8 @@
-use crate::config::STORE_FILENAME;
+use crate::cmd::config::config_store;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use tauri::webview::PageLoadEvent;
 use tauri::{Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
-use tauri_plugin_store::StoreExt;
 
 const WINDOW_LABEL: &str = "dictation-indicator";
 const ENABLED_KEY: &str = "dictation_indicator_enabled";
@@ -26,7 +25,7 @@ pub struct DictationIndicatorRuntime {
 }
 
 pub fn is_enabled(app: &tauri::AppHandle) -> bool {
-    app.store(STORE_FILENAME)
+    config_store(app)
         .ok()
         .and_then(|store| store.get(ENABLED_KEY))
         .and_then(|value| value.as_bool())
@@ -134,7 +133,7 @@ pub fn get_dictation_indicator_enabled(app: tauri::AppHandle) -> bool {
 
 #[tauri::command]
 pub fn set_dictation_indicator_enabled(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
-    let store = app.store(STORE_FILENAME).map_err(|error| error.to_string())?;
+    let store = config_store(&app).map_err(|error| error.to_string())?;
     store.set(ENABLED_KEY, serde_json::Value::Bool(enabled));
     crate::cmd::config::save_store(&app).map_err(|error| error.to_string())?;
     if !enabled {

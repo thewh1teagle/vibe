@@ -1,11 +1,10 @@
 import { ReactNode, SetStateAction, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
-import { load } from '@tauri-apps/plugin-store'
 import * as config from '~/lib/config'
 import { DEFAULT_AUTO_EXPORT, type AutoExportSettings } from '~/lib/auto-export'
 import { CONFIG_KEYS } from '~/lib/config-keys'
 import { KEEP_AWAKE, startKeepAwake, stopKeepAwake } from '~/lib/keep-awake'
-import { usePersisted, writeConfigNow } from '~/lib/config-store'
+import { openConfigStore, usePersisted, writeConfigNow } from '~/lib/config-store'
 import { TextFormat } from '~/components/format-select'
 import { ModifyState } from '~/lib/types'
 import { supportedLanguages } from '~/lib/i18n'
@@ -309,7 +308,7 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	}, [modelPath])
 
 	useEffect(() => {
-		load(config.storeFilename).then((store) => {
+		openConfigStore().then((store) => {
 			store.get<boolean>('analytics_enabled').then((val) => {
 				if (val !== null && val !== undefined) {
 					setAnalyticsEnabledLocal(val)

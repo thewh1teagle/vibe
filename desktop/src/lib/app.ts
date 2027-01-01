@@ -1,7 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import * as fsExt from '@tauri-apps/plugin-fs'
-import { load } from '@tauri-apps/plugin-store'
-import * as config from './config'
+import { openConfigStore } from './config-store'
 import { NamedPath } from './types'
 
 export function openSettingsSection(scrollTo: string) {
@@ -11,7 +10,7 @@ export function openSettingsSection(scrollTo: string) {
 export async function resetApp() {
 	const modelPath = localStorage.getItem('model_path')
 	try {
-		const store = await load(config.storeFilename)
+		const store = await openConfigStore()
 		await store.clear()
 		if (modelPath) {
 			try {
