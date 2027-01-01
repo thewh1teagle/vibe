@@ -1,5 +1,5 @@
-import { Plus } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { ChevronRight, Plus } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import { Input } from '~/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover'
@@ -20,6 +20,8 @@ interface SpeakerLabelProps {
 	 */
 	speakerAbove?: number
 	onRename: (speaker: number, name: string) => void
+	/** Give every line of this speaker to another. `name` is what the editor calls this one, saved or not. */
+	onMerge: (into: number, name: string) => void
 	/** Move this line to another speaker, or to a brand-new one past the last index. */
 	onAssign: (speaker: number) => void
 }
@@ -27,20 +29,25 @@ interface SpeakerLabelProps {
 const chipClass = 'me-2 align-baseline text-[11px] font-semibold text-muted-foreground'
 const interactiveChipClass =
 	'-mx-1 cursor-pointer rounded-md px-1 transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/80'
+const choiceClass = 'cursor-pointer rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors duration-150'
+const otherChoiceClass = 'border-border bg-muted/50 text-muted-foreground hover:text-foreground'
 
 /**
  * The "Speaker N" tag in front of a line. Clicking it opens a small editor: the name typed there
  * replaces the tag on every line of that speaker, and clearing it brings the default back. The
- * same popover moves just this line to another speaker. A line diarization missed gets a dashed
- * placeholder instead, so it can be given a speaker too.
+ * same popover merges the whole speaker into another one, or moves just this line. Typing a name
+ * another speaker has never merges them, as two people can share one. A line diarization missed gets
+ * a dashed placeholder instead, so it can be given a speaker too.
  */
-export function SpeakerLabel({ speaker, speakers, speakerNames, editable, speakerAbove, onRename, onAssign }: SpeakerLabelProps) {
+export function SpeakerLabel({ speaker, speakers, speakerNames, editable, speakerAbove, onRename, onMerge, onAssign }: SpeakerLabelProps) {
 	const label = m.speakerPrefix()
 	const repeated = speaker != null && speaker === speakerAbove
 	const unknown = speaker == null && speakerAbove != null
 	const current = speaker != null ? speakerNames?.[speaker] : undefined
 	const [open, setOpen] = useState(false)
 	const [draft, setDraft] = useState(current ?? '')
+	const [merging, setMerging] = useState(false)
+	const mergeId = useId()
 	// Escape throws the draft away; every other way of closing (Enter, clicking elsewhere) keeps it.
 	const cancelledRef = useRef(false)
 
@@ -58,7 +65,8 @@ export function SpeakerLabel({ speaker, speakers, speakerNames, editable, speake
 	}
 
 	function handleOpenChange(next: boolean) {
-		if (!next && !cancelledRef.current) saveName()
+		if (next) setMerging(false)
+		else if (!cancelledRef.current) saveName()
 		cancelledRef.current = false
 		setOpen(next)
 	}
@@ -71,6 +79,14 @@ export function SpeakerLabel({ speaker, speakers, speakerNames, editable, speake
 		if (target !== speaker) onAssign(target)
 	}
 
+	function merge(into: number) {
+		// One change, name and lines together, so one undo takes it back.
+		cancelledRef.current = true
+		setOpen(false)
+		onMerge(into, draft)
+	}
+
+	const others = speakers.filter((candidate) => candidate !== speaker)
 	const nextSpeaker = speakers.length ? Math.max(...speakers) + 1 : 0
 
 	return (
@@ -109,7 +125,13 @@ export function SpeakerLabel({ speaker, speakers, speakerNames, editable, speake
 					</button>
 				)}
 			</PopoverTrigger>
-			<PopoverContent align="start" className="w-64 rounded-2xl p-3">
+			<PopoverContent
+				align="start"
+				className="w-64 rounded-2xl p-3"
+				onEscapeKeyDown={() => {
+					// Radix closes the popover on Escape; mark it so the close does not save the draft.
+					cancelledRef.current = true
+				}}>
 				{speaker != null && (
 					<form
 						className="mb-3"
@@ -123,13 +145,43 @@ export function SpeakerLabel({ speaker, speakers, speakerNames, editable, speake
 							autoFocus
 							value={draft}
 							onChange={(event) => setDraft(event.target.value.slice(0, 64))}
-							onKeyDown={(event) => {
-								// Radix closes the popover on Escape; mark it so the close does not save the draft.
-								if (event.key === 'Escape') cancelledRef.current = true
-							}}
 							placeholder={`${label} ${speaker + 1}`}
 							className="h-9"
 						/>
+						{others.length > 0 && (
+							<>
+								<button
+									type="button"
+									id={`${mergeId}-label`}
+									aria-expanded={merging}
+									aria-controls={mergeId}
+									onClick={() => setMerging(!merging)}
+									className="-mx-1 mt-1.5 flex cursor-pointer items-center gap-1 rounded-md px-1 py-0.5 text-start text-[12px] text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/80">
+									{m.mergeSpeaker()}
+									<ChevronRight
+										aria-hidden
+										className={cn('h-3 w-3 shrink-0 transition-transform duration-150', merging ? 'rotate-90' : 'rtl:rotate-180')}
+									/>
+								</button>
+								<div
+									id={mergeId}
+									role="group"
+									aria-labelledby={`${mergeId}-label`}
+									className={cn('mt-1.5 flex-wrap gap-1.5', merging ? 'flex' : 'hidden')}>
+									{others.map((candidate) => (
+										<button
+											key={candidate}
+											type="button"
+											// Two people can share a name; the number tells them apart.
+											title={`${label} ${candidate + 1}`}
+											onClick={() => merge(candidate)}
+											className={cn(choiceClass, otherChoiceClass)}>
+											{speakerName(candidate, label, speakerNames)}
+										</button>
+									))}
+								</div>
+							</>
+						)}
 					</form>
 				)}
 				<p className="mb-2 text-[11px] font-medium tracking-[0.08em] text-muted-foreground uppercase">{m.speakerOfThisLine()}</p>
@@ -140,12 +192,7 @@ export function SpeakerLabel({ speaker, speakers, speakerNames, editable, speake
 							type="button"
 							aria-pressed={candidate === speaker}
 							onClick={() => assign(candidate)}
-							className={cn(
-								'cursor-pointer rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors duration-150',
-								candidate === speaker
-									? 'border-foreground/20 bg-foreground text-background'
-									: 'border-border bg-muted/50 text-muted-foreground hover:text-foreground',
-							)}>
+							className={cn(choiceClass, candidate === speaker ? 'border-foreground/20 bg-foreground text-background' : otherChoiceClass)}>
 							{speakerName(candidate, label, speakerNames)}
 						</button>
 					))}

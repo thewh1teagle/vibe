@@ -34,6 +34,16 @@ export function speakerName(speaker: number, label: string, names?: SpeakerNames
 	return chosen || `${label} ${speaker + 1}`
 }
 
+/**
+ * Every line of one speaker given to another: one person the engine heard as two. The one that stays
+ * keeps its name, or takes the other's when it has none. No other speaker changes its number.
+ */
+export function mergeSpeakers(segments: Segment[], names: SpeakerNames | undefined, from: number, into: number) {
+	const { [from]: given, ...speakerNames } = names ?? {}
+	if (given?.trim() && !speakerNames[into]?.trim()) speakerNames[into] = given.trim()
+	return { segments: segments.map((segment) => (segment.speaker === from ? { ...segment, speaker: into } : segment)), speakerNames }
+}
+
 /** Marks a line nobody was recognized on where it follows a named one, which would otherwise seem to go on. */
 export function unknownSpeaker(label: string): string {
 	return `${label} ?`

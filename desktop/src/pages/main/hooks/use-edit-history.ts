@@ -1,14 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
-import type { Segment } from '~/lib/transcript'
+import { mergeSpeakers as merged, type Segment, type SpeakerNames } from '~/lib/transcript'
 import type { Job, TranscribeQueue } from './queue-types'
 
-const DELETED_TOAST = 'line-deleted'
-const DELETED_TOAST_MS = 6000
+const UNDO_TOAST = 'transcript-undo'
+const UNDO_TOAST_MS = 6000
 const MAX_CHANGES = 200
 
-type Change = { kind: 'segments'; before: Segment[]; after: Segment[] } | { kind: 'speaker'; speaker: number; before: string; after: string }
+/** What a merge of two speakers changes, kept together so one undo takes back all of it. */
+interface Speakers {
+	segments: Segment[]
+	speakerNames: SpeakerNames
+}
+type Change =
+	| { kind: 'segments'; before: Segment[]; after: Segment[] }
+	| { kind: 'speaker'; speaker: number; before: string; after: string }
+	| { kind: 'merge'; line: number; before: Speakers; after: Speakers }
 type Direction = 'undo' | 'redo'
 type History = Record<Direction, Change[]>
 
@@ -50,7 +58,7 @@ export function useEditHistory({
 	queue: Pick<TranscribeQueue, 'setSegments' | 'setSpeakerName'>
 	/** Whether the shortcuts apply: the transcript is on screen and can be edited. */
 	enabled: boolean
-	/** After an undo or redo, with the first line it changed, or null when only a name did. */
+	/** After an undo or redo, with the line to show: the first it changed, where a merge was made, or null when only a name did. */
 	onRestore: (segment: number | null) => void
 }) {
 	const histories = useRef(new Map<string, History>())
@@ -63,17 +71,22 @@ export function useEditHistory({
 		const change = history?.[direction].pop()
 		if (!history || !change) return false
 		const [from, to] = direction === 'undo' ? (['after', 'before'] as const) : (['before', 'after'] as const)
-		const current = change.kind === 'segments' ? job.segments : (job.speakerNames?.[change.speaker] ?? '')
-		if (current !== change[from]) {
+		const intact =
+			change.kind === 'speaker'
+				? (job.speakerNames?.[change.speaker] ?? '') === change[from]
+				: job.segments === (change.kind === 'merge' ? change[from].segments : change[from])
+		if (!intact) {
 			// The transcript was replaced some other way; these changes no longer belong to it.
 			histories.current.delete(historyKey(job))
 			return false
 		}
 		if (change.kind === 'segments') queue.setSegments(job.id, change[to])
+		else if (change.kind === 'merge') queue.setSegments(job.id, change[to].segments, change[to].speakerNames)
 		else queue.setSpeakerName(job.id, change.speaker, change[to])
 		history[direction === 'undo' ? 'redo' : 'undo'].push(change)
-		toast.dismiss(DELETED_TOAST)
-		onRestore(change.kind === 'segments' ? firstDifference(change[to], change[from]) : null)
+		toast.dismiss(UNDO_TOAST)
+		if (change.kind === 'segments') onRestore(firstDifference(change[to], change[from]))
+		else onRestore(change.kind === 'merge' ? change.line : null)
 		return true
 	}, [])
 
@@ -83,21 +96,13 @@ export function useEditHistory({
 		histories.current.set(key, { undo: [...undo, change].slice(-MAX_CHANGES), redo: [] })
 	}, [])
 
-	const setSegments = useCallback(
-		(segments: Segment[], { deleted = false } = {}) => {
-			const { job, queue } = latest.current
-			if (segments === job.segments) return
-			const change: Change = { kind: 'segments', before: job.segments, after: segments }
-			record(change)
-			queue.setSegments(job.id, segments)
-			if (!deleted) {
-				toast.dismiss(DELETED_TOAST)
-				return
-			}
-			toast(m.lineDeleted(), {
-				id: DELETED_TOAST,
+	/** Say what happened, with a way back. */
+	const offerUndo = useCallback(
+		(message: string, change: Change) => {
+			toast(message, {
+				id: UNDO_TOAST,
 				position: 'bottom-center',
-				duration: DELETED_TOAST_MS,
+				duration: UNDO_TOAST_MS,
 				action: {
 					label: m.undo(),
 					onClick: () => {
@@ -108,7 +113,20 @@ export function useEditHistory({
 				},
 			})
 		},
-		[record, step],
+		[step],
+	)
+
+	const setSegments = useCallback(
+		(segments: Segment[], { deleted = false } = {}) => {
+			const { job, queue } = latest.current
+			if (segments === job.segments) return
+			const change: Change = { kind: 'segments', before: job.segments, after: segments }
+			record(change)
+			queue.setSegments(job.id, segments)
+			if (deleted) offerUndo(m.lineDeleted(), change)
+			else toast.dismiss(UNDO_TOAST)
+		},
+		[offerUndo, record],
 	)
 
 	const renameSpeaker = useCallback(
@@ -119,14 +137,28 @@ export function useEditHistory({
 			if (before === after) return
 			record({ kind: 'speaker', speaker, before, after })
 			queue.setSpeakerName(job.id, speaker, after)
-			toast.dismiss(DELETED_TOAST)
+			toast.dismiss(UNDO_TOAST)
 		},
 		[record],
 	)
 
+	/** `line` is where the user did it. `name` is what the merged speaker is called there, which may still be unsaved typing. */
+	const mergeSpeakers = useCallback(
+		(line: number, from: number, into: number, name: string) => {
+			const { job, queue } = latest.current
+			if (from === into) return
+			const before = { segments: job.segments, speakerNames: job.speakerNames ?? {} }
+			const change: Change = { kind: 'merge', line, before, after: merged(job.segments, { ...job.speakerNames, [from]: name }, from, into) }
+			record(change)
+			queue.setSegments(job.id, change.after.segments, change.after.speakerNames)
+			offerUndo(m.speakersMerged(), change)
+		},
+		[offerUndo, record],
+	)
+
 	// The toast speaks of the transcript it was shown over.
 	const currentKey = historyKey(job)
-	useEffect(() => () => void toast.dismiss(DELETED_TOAST), [currentKey])
+	useEffect(() => () => void toast.dismiss(UNDO_TOAST), [currentKey])
 
 	useEffect(() => {
 		if (!enabled) return
@@ -140,5 +172,5 @@ export function useEditHistory({
 		return () => window.removeEventListener('keydown', onKeyDown)
 	}, [enabled, step])
 
-	return useMemo(() => ({ setSegments, renameSpeaker }), [renameSpeaker, setSegments])
+	return useMemo(() => ({ setSegments, renameSpeaker, mergeSpeakers }), [mergeSpeakers, renameSpeaker, setSegments])
 }
