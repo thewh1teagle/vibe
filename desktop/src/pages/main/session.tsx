@@ -16,6 +16,7 @@ import { usePreferenceProvider, type Preference } from '~/providers/preference'
 import { useAudioDownload } from '~/pages/home/hooks/use-audio-download'
 import { useRecording } from '~/pages/home/hooks/use-recording'
 import { useDropTarget } from './hooks/use-drop-target'
+import { useOpenedFiles } from './hooks/use-opened-files'
 import { useSummaries, type Summaries } from './hooks/use-summaries'
 import { useTranscribeQueue, type TranscribeQueue } from './hooks/use-transcribe-queue'
 
@@ -112,15 +113,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		[preference.advancedTranscribeOptions.includeSubFolders],
 	)
 
-	const dragging = useDropTarget(
-		useCallback(
-			(paths: string[]) => {
-				setPanel('none')
-				void enqueuePaths(paths, 'file')
-			},
-			[enqueuePaths],
-		),
+	const addFiles = useCallback(
+		(paths: string[]) => {
+			setPanel('none')
+			void enqueuePaths(paths, 'file')
+		},
+		[enqueuePaths],
 	)
+	const dragging = useDropTarget(addFiles)
+	// Without a model the setup page comes first, and the files wait for it.
+	useOpenedFiles(addFiles, Boolean(preference.modelPath) || preference.skippedSetup)
 
 	/** Downloaded files remain explicitly URL-sourced after they land on disk. */
 	const transcribeDownloads = useCallback(
