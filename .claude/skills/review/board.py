@@ -403,6 +403,13 @@ class Handler(BaseHTTPRequestHandler):
                     return 409
                 event["sha"] = card["sha"]
                 card["status"] = "approved"
+            elif kind == "check":
+                # Approves what comes out of one more review, so it needs no commit.
+                if card["status"] not in ("ready", "later") or not card.get("sha"):
+                    return 409
+                event["sha"] = card["sha"]
+                card.setdefault("thread", []).append({"who": "you", "text": str(act.get("text", ""))[:80]})
+                card.update(status="fixing", asked=card["thread"][-1]["text"])
             elif kind == "start":
                 if card["status"] not in ("idea", "later") or not card.get("plan"):
                     return 409
@@ -410,6 +417,7 @@ class Handler(BaseHTTPRequestHandler):
                 if card.get("ask", {}).get("choice"):
                     event["choice"] = card["ask"]["choice"]
             elif kind == "comment" and str(act.get("text", "")).strip():
+                event["sha"] = card.get("sha")
                 event["text"] = str(act["text"]).strip()[:4000]
                 card.setdefault("thread", []).append({"who": "you", "text": event["text"]})
                 card["asked"] = event["text"][:160]  # stays on the card until it is merged
