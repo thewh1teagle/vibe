@@ -26,6 +26,12 @@ const tauri = vi.hoisted(() => ({
 	/** Where the dictated text went, in order. */
 	outputs: [] as string[],
 	indicatorEnabled: true,
+	/** What `transcribe` rejects with, in order; it works once they run out. */
+	transcribeErrors: [] as unknown[],
+	/** `noGpu` of every model load. */
+	loads: [] as unknown[],
+	/** Models known not to fit the GPU. */
+	onCpu: [] as string[],
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -36,6 +42,8 @@ vi.mock('@tauri-apps/api/core', () => ({
 		if (command === 'start_record') return tauri.startRecord ? tauri.startRecord() : { deviceFallbacks: [] }
 		if (command === 'type_text') tauri.outputs.push(`type:${args?.text}`)
 		if (command === 'discard_recording') tauri.discarded.push(args?.sessionId)
+		if (command === 'load_model') tauri.loads.push(args?.noGpu)
+		if (command === 'transcribe' && tauri.transcribeErrors.length > 0) throw tauri.transcribeErrors.shift()
 		if (command === 'transcribe') return { segments: [{ start: 0, stop: 100, text: 'hello' }] }
 		return null
 	}),
@@ -69,7 +77,10 @@ vi.mock('~/lib/dictation-indicator', () => ({
 }))
 vi.mock('~/lib/recording-save', () => ({ saveRecordingProject: vi.fn(async () => ({})) }))
 vi.mock('~/lib/run-preflight', () => ({ preflight: vi.fn(async (preference: object) => ({ preference })) }))
-vi.mock('~/lib/gpu-memory', () => ({ runsOnCpuHere: () => false }))
+vi.mock('~/lib/gpu-memory', () => ({
+	runsOnCpuHere: (model: string) => tauri.onCpu.includes(model),
+	rememberGpuOutOfMemory: (model: string) => void tauri.onCpu.push(model),
+}))
 vi.mock('~/lib/ai', () => ({ createClient: vi.fn(), fillPrompt: vi.fn() }))
 vi.mock('~/lib/config-store', () => ({
 	readConfig: (_key: string, fallback: unknown) => fallback,
@@ -295,6 +306,9 @@ describe('dictated text goes where the output mode says', () => {
 		tauri.startRecord = null
 		tauri.outputMode = undefined
 		tauri.outputs.length = 0
+		tauri.transcribeErrors = []
+		tauri.loads.length = 0
+		tauri.onCpu.length = 0
 		dictationSession.reset()
 		vi.mocked(notify).mockClear()
 	})
@@ -322,6 +336,26 @@ describe('dictated text goes where the output mode says', () => {
 		await dictate()
 		expect(tauri.outputs).toEqual(outputs)
 		expect(notify).toHaveBeenCalledTimes(notifications)
+	})
+
+	it('moves to the CPU, for good, when the GPU has no room for the model', async () => {
+		tauri.transcribeErrors = [{ code: 'gpu_out_of_memory', message: 'out of GPU memory' }]
+		await dictate()
+		expect(tauri.loads).toEqual([false, true])
+		expect(tauri.onCpu).toEqual(['/models/model.bin'])
+		expect(tauri.outputs).toEqual(['copy:hello'])
+	})
+
+	it.each([
+		['another failure', 'internal_error', [], [false]],
+		['a model already on the CPU', 'gpu_out_of_memory', ['/models/model.bin'], [true]],
+	])('does not retry %s', async (_name, code, onCpu, loads) => {
+		tauri.transcribeErrors = [{ code, message: 'no' }]
+		tauri.onCpu.push(...onCpu)
+		await dictate()
+		expect(tauri.loads).toEqual(loads)
+		expect(tauri.onCpu).toEqual(onCpu)
+		expect(tauri.outputs).toEqual([])
 	})
 
 	it('still types when the copy fails', async () => {
