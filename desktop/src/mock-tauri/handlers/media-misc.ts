@@ -69,6 +69,8 @@ export const mediaMiscHandlers: CommandHandlerMap = {
 		})
 	},
 
+	is_folder_available: (args) => [...virtualFs.keys()].some((path) => path.startsWith(`${String(args?.path ?? '')}/`)),
+
 	get_save_path: (args) => {
 		const targetExt = String(args?.targetExt ?? 'txt')
 		const name = `transcript.${targetExt}`

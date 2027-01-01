@@ -510,8 +510,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 
 			const created: Job[] = accepted.map((file) => ({
 				id: nextJobId(),
-				// A re-transcribed project keeps its own title: prefixing it again would grow
-				// "File-multi" into "File-File-multi" on every run.
+				// A re-transcribed project keeps its own title, which may no longer be the file's name.
 				name: file.projectName ?? autoProjectName(file.name, file.source ?? 'file'),
 				path: file.path,
 				source: file.source ?? 'file',
