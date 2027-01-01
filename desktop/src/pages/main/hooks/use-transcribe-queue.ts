@@ -18,6 +18,7 @@ import { KEEP_AWAKE, startKeepAwake, stopKeepAwake } from '~/lib/keep-awake'
 import { validPath } from '~/lib/media'
 import { sharedFolder, summarizeResults, type AutoExportResult } from '~/lib/auto-export'
 import { autoExportTranscript } from '~/lib/auto-export-run'
+import { applyDictionary } from '~/lib/dictionary'
 import { openPath } from '~/lib/app'
 import { notify } from '~/lib/notify'
 import { autoProjectName } from '~/lib/project-name'
@@ -38,6 +39,7 @@ import type { BatchProgress, BatchSummary, EnqueueItem, Job, JobStage, QueuePaus
 import { useJobEdits } from './use-job-edits'
 import { useJobSaving } from './use-job-saving'
 import { useQueueView } from './use-queue-view'
+import { useSummaryExport } from './use-summary-export'
 
 export type { BatchProgress, BatchSummary, EnqueueItem, Job, JobStage, JobStatus, QueuePause, TranscribeQueue } from './queue-types'
 
@@ -119,7 +121,9 @@ export function useTranscribeQueue(): TranscribeQueue {
 			}),
 			listen<Segment>('new_segment', ({ payload }) => {
 				const id = activeIdRef.current
-				if (id) commit(jobsRef.current.map((job) => (job.id === id ? { ...job, segments: [...job.segments, payload] } : job)))
+				if (!id) return
+				const written = applyDictionary([payload], preferenceRef.current.dictionary)
+				commit(jobsRef.current.map((job) => (job.id === id ? { ...job, segments: [...job.segments, ...written] } : job)))
 			}),
 			// The backend runs this job again (on the CPU after a GPU failure): its lines arrive anew.
 			listen<string | null>('transcribe_restart', ({ payload }) => {
@@ -155,22 +159,26 @@ export function useTranscribeQueue(): TranscribeQueue {
 		setBatch(batchProgress(runRef.current))
 	}, [])
 
+	const { trackExport, exportSummary } = useSummaryExport({ jobsRef, preferenceRef })
+
 	/**
 	 * Write a finished transcript in the auto-export formats. Never throws and never touches
 	 * the job's status: the transcription succeeded whatever happens to the files.
 	 */
 	const autoExportJob = useCallback(
 		async (job: Job, segments: Segment[]): Promise<AutoExportResult | null> => {
-			const result = await autoExportTranscript(
+			const exporting = autoExportTranscript(
 				{ name: job.name, path: job.path, segments, summary: job.summary, speakerNames: job.speakerNames },
 				preferenceRef.current,
 			)
+			trackExport(job.id, exporting)
+			const result = await exporting
 			if (!result) return null
 			patch(job.id, { exported: result })
 			runResultsRef.current.set(job.id, result)
 			return result
 		},
-		[patch],
+		[patch, trackExport],
 	)
 
 	const { saveJob, autoSaveJob } = useJobSaving({ jobsRef, preferenceRef, patch, serializeProjectOperation })
@@ -334,6 +342,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 							...(await checks.request(next.options ?? jobOptions(current), modelsFolder)),
 						},
 					})
+					result.segments = applyDictionary(result.segments, preferenceRef.current.dictionary)
 					// An abort resolves as a success carrying the partial segments, so only these flags tell them apart.
 					if (abortCurrentRef.current || abortAllRef.current) {
 						stop({ status: 'cancelled' }, result.segments)
@@ -357,7 +366,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 						const { code, message } = errorParts(error)
 						if (!onCpu && isGpuOutOfMemory(code, message) && (await reloadOnCpu(current))) {
 							onCpu = true
-							rememberGpuOutOfMemory(current.modelPath)
+							// A process that died on an allocation ran out of system memory: no reason to leave the GPU for good.
+							if (code === serverErrorCodes.GPU_OUT_OF_MEMORY) rememberGpuOutOfMemory(current.modelPath)
 							trackGpuOutOfMemory('main', { attemptId, signal: code === serverErrorCodes.GPU_OUT_OF_MEMORY ? 'error_code' : 'process_death' })
 							toast.warning(m.gpuFallbackToCpu(), { position: 'bottom-center', duration: 8000 })
 							// Back to the queue for one more try; on the CPU an overflow is the plain error.
@@ -613,6 +623,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 		commit,
 		patch,
 		serializeProjectOperation,
+		onSummary: exportSummary,
 	})
 
 	const cancelCurrent = useCallback(() => {

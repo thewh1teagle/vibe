@@ -17,13 +17,15 @@ interface JobEditsDeps {
 	patch: (id: string, changes: Partial<Job>) => void
 	/** Runs one write per job at a time, so a rename and a save can never cross. */
 	serializeProjectOperation: <T>(jobId: string, operation: () => Promise<T>) => Promise<T>
+	/** The job has a new summary. */
+	onSummary?: (jobId: string) => void
 }
 
 /**
  * What the user changes on a job after it exists: its lines, title, speaker names, summary and
  * thread. Each change shows at once and is written back to the job's saved project when it has one.
  */
-export function useJobEdits({ jobsRef, commit, patch, serializeProjectOperation }: JobEditsDeps) {
+export function useJobEdits({ jobsRef, commit, patch, serializeProjectOperation, onSummary }: JobEditsDeps) {
 	/**
 	 * Writes one change to the job's saved project, after any write or rename already under way: each
 	 * one rewrites the whole file, so two at once could leave the older text on disk. A project still
@@ -113,8 +115,9 @@ export function useJobEdits({ jobsRef, commit, patch, serializeProjectOperation 
 			if (!job || job.summary === summary) return
 			commit(jobsRef.current.map((candidate) => (candidate.id === jobId ? { ...candidate, summary } : candidate)))
 			save(job, (path) => updateTranscriptSummary(path, summary))
+			onSummary?.(jobId)
 		},
-		[commit, jobsRef, save],
+		[commit, jobsRef, onSummary, save],
 	)
 
 	const setJobThread = useCallback(

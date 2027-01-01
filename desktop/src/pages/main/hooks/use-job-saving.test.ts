@@ -3,6 +3,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
+import { rememberGpuOutOfMemory } from '~/lib/gpu-memory'
 import { m } from '~/paraglide/messages.js'
 import { hasUnsavedText } from './queue-engine'
 import { reconcileProjectName } from './use-job-saving'
@@ -63,7 +64,14 @@ vi.mock('~/lib/transcripts-store', () => ({
 }))
 vi.mock('~/lib/run-preflight', () => ({ preflight: vi.fn(async (preference: object) => ({ preference })) }))
 vi.mock('~/providers/preference', () => {
-	const preference = { modelPath: '/model.bin', modelOptions: { lang: 'en' }, autoExport: { enabled: true }, exportOptions: {}, saveTranscripts: true }
+	const preference = {
+		modelPath: '/model.bin',
+		modelOptions: { lang: 'en' },
+		autoExport: { enabled: true },
+		exportOptions: {},
+		dictionary: [],
+		saveTranscripts: true,
+	}
 	return { usePreferenceProvider: () => preference }
 })
 
@@ -224,6 +232,19 @@ describe('running a stopped file again', () => {
 		await waitFor(() => expect(result.current.running).toBe(false))
 		expect(result.current.jobs[0].status).toBe('cancelled')
 		expect(mocks.calls).toHaveLength(1)
+	})
+
+	it('remembers a model as too big for the GPU only when the engine says so', async () => {
+		const systemMemory =
+			'vibe-server process died during transcription (exited with code -1)\n\nvibe-server stderr: memory allocation of 536870912 bytes failed'
+		await start('a')
+		await settle(() => mocks.calls[0].reject({ code: 'internal_error', message: systemMemory }))
+		expect(rememberGpuOutOfMemory).not.toHaveBeenCalled()
+
+		mocks.calls.length = 0
+		await start('b')
+		await settle(() => mocks.calls[0].reject({ code: 'gpu_out_of_memory', message: '' }))
+		expect(rememberGpuOutOfMemory).toHaveBeenCalledExactlyOnceWith('/model.bin')
 	})
 
 	it('retries a failed file, and marks the ones that ran out of memory', async () => {

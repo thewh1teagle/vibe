@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => {
 })
 vi.mock('@tanstack/react-virtual', () => ({ useVirtualizer: () => mocks.virtualizer, defaultRangeExtractor: () => [] }))
 vi.mock('~/providers/preference', () => ({ usePreferenceProvider: () => ({ textAreaDirection: 'ltr' }) }))
-vi.mock('../session', () => ({ useSession: () => ({ queue: {}, recoveredRecordings: {} }) }))
+vi.mock('../session', () => ({ useSession: () => ({ queue: {}, timeLeft: null, recoveredRecordings: {} }) }))
 
 const options = { lines: 'original', textSize: 'md', showTimestamps: true, showSpeakers: true } as TranscriptViewOptions
 const words = ['alpha', 'beta word', 'gamma', 'delta word', 'omega']

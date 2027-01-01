@@ -289,7 +289,7 @@ impl Model {
     ) -> Result<LongFormTranscription> {
         self.validate_language(language)?;
         let all_started = Instant::now();
-        let ranges = vad.segments(samples)?;
+        let ranges = vad.segments_cancellable(samples, &mut should_abort)?;
         eprintln!(
             "[zipformer][vad] elapsed_ms={} audio_s={:.3} chunks={}",
             all_started.elapsed().as_millis(),

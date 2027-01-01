@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
+import { resolve } from 'node:path'
 import { renderHook } from '@testing-library/react'
+import { writeFile } from '@tauri-apps/plugin-fs'
 import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useTranscriptExport } from './use-transcript-export'
@@ -8,7 +10,12 @@ import { useTranscriptExport } from './use-transcript-export'
 const disk = vi.hoisted(() => ({ writeTextFile: vi.fn(), isFolderAvailable: vi.fn() }))
 const config = vi.hoisted(() => ({ values: {} as Record<string, unknown> }))
 
+// Node reads the embedded font from disk, not from the dev server's address.
+vi.mock('~/assets/fonts/Rubik-Regular.ttf?url', () => ({
+	default: resolve(import.meta.dirname, '../../../assets/fonts/Rubik-Regular.ttf'),
+}))
 vi.mock('@tauri-apps/api/core', () => ({
+	// Any other command finds nothing: no installed font, for the PDF.
 	invoke: async (command: string, args: unknown) => (command === 'is_folder_available' ? disk.isFolderAvailable(args) : undefined),
 }))
 vi.mock('@tauri-apps/api/path', () => ({
@@ -78,4 +85,15 @@ describe('saving an export', () => {
 		expect(toast.success).not.toHaveBeenCalled()
 		expect(config.values['transcript.exportFolder']).toBeUndefined()
 	})
+	it('names the font to install when no font can show a PDF', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => undefined)
+		const japanese = [{ start: 0, stop: 100, text: 'こんにちは' }]
+		const { result } = renderHook(() =>
+			useTranscriptExport({ segments: japanese, file, format: 'pdf', content: 'transcript', showTimestamps: false, showSpeakers: false }),
+		)
+		await expect(result.current.save()).resolves.toBe(false)
+		expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Noto Sans CJK JP'), expect.anything())
+		expect(writeFile).not.toHaveBeenCalled()
+		expect(toast.success).not.toHaveBeenCalled()
+	}, 30_000)
 })
