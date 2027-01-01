@@ -611,6 +611,8 @@
 	"autoExportChooseFolder": "Избери…",
 	"autoExportReplace": "Замествай файловете, които вече съществуват",
 	"autoExportReplaceInfo": "Изключено: запазва съществуващия файл и отбелязва задачата като пропусната",
+	"autoExportSummary": "Включване на AI резюмето",
+	"autoExportSummaryInfo": "Добавя се към експортираните файлове, щом резюмето е готово",
 	"autoExportSummaryLine": "{formats} · {where}",
 	"autoExportChange": "Промени…",
 	"autoExportRowExported": "експортирано: {formats}",

@@ -1,5 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
-import { DEFAULT_AUTO_EXPORT, exportTranscript, sharedFolder, summarizeResults, type ExportIo, type ExportInput, type ExportRendering } from './auto-export'
+import {
+	DEFAULT_AUTO_EXPORT,
+	exportTranscript,
+	rewriteExport,
+	sharedFolder,
+	summarizeResults,
+	type ExportIo,
+	type ExportInput,
+	type ExportRendering,
+} from './auto-export'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 vi.mock('@tauri-apps/api/path', () => ({ join: vi.fn(), dirname: vi.fn() }))
@@ -103,6 +112,30 @@ describe('exportTranscript', () => {
 		const result = await exportTranscript(input, { ...DEFAULT_AUTO_EXPORT, formats: ['vtt'] }, rendering, io, messages)
 		expect(result.status).toBe('failed')
 		expect(result.detail).toContain('disk full')
+	})
+})
+
+describe('rewriteExport', () => {
+	it('adds the summary to the files the export wrote, and only to those still there', async () => {
+		const { io } = fakeIo(['/rec/interview-02.md', '/rec/other.md'])
+		const texts = new Map<string, string>()
+		io.writeText = async (path, text) => void texts.set(path, text)
+		const exported = {
+			status: 'exported' as const,
+			paths: ['/rec/interview-02.md', '/rec/interview-02.txt'],
+			formats: ['md' as const, 'normal' as const],
+			folder: '/rec',
+		}
+		await rewriteExport({ ...input, summary: 'They said hello.' }, exported, rendering, io)
+		expect([...texts.keys()]).toEqual(['/rec/interview-02.md'])
+		expect(texts.get('/rec/interview-02.md')).toContain('Hello there')
+		expect(texts.get('/rec/interview-02.md')).toContain('They said hello.')
+	})
+
+	it('leaves a file the export skipped alone', async () => {
+		const { io, writes } = fakeIo(['/rec/interview-02.md'])
+		await rewriteExport({ ...input, summary: 'x' }, { status: 'skipped', paths: [], formats: [], folder: '/rec' }, rendering, io)
+		expect(writes).toEqual([])
 	})
 })
 

@@ -16,7 +16,7 @@ import {
 import { KEEP_AWAKE, startKeepAwake, stopKeepAwake } from '~/lib/keep-awake'
 import { validPath } from '~/lib/media'
 import { sharedFolder, summarizeResults, type AutoExportResult } from '~/lib/auto-export'
-import { autoExportTranscript } from '~/lib/auto-export-run'
+import { addSummaryToExport, autoExportTranscript } from '~/lib/auto-export-run'
 import { openPath } from '~/lib/app'
 import { notify } from '~/lib/notify'
 import { autoProjectName } from '~/lib/project-name'
@@ -175,6 +175,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 	const [batch, setBatch] = useState<BatchProgress | null>(null)
 	const [batchSummary, setBatchSummary] = useState<BatchSummary | null>(null)
 	const runResultsRef = useRef<Map<string, AutoExportResult>>(new Map())
+	/** Each job's export, and any rewrite after it: a summary can arrive before the files are written. */
+	const exportsRef = useRef<Map<string, Promise<AutoExportResult | null>>>(new Map())
 
 	/**
 	 * Write a finished transcript in the auto-export formats. Never throws and never touches
@@ -182,10 +184,12 @@ export function useTranscribeQueue(): TranscribeQueue {
 	 */
 	const autoExportJob = useCallback(
 		async (job: Job, segments: Segment[]): Promise<AutoExportResult | null> => {
-			const result = await autoExportTranscript(
+			const exporting = autoExportTranscript(
 				{ name: job.name, path: job.path, segments, summary: job.summary, speakerNames: job.speakerNames },
 				preferenceRef.current,
 			)
+			exportsRef.current.set(job.id, exporting)
+			const result = await exporting
 			if (!result) return null
 			patch(job.id, { exported: result })
 			runResultsRef.current.set(job.id, result)
@@ -559,12 +563,40 @@ export function useTranscribeQueue(): TranscribeQueue {
 		[commit, select],
 	)
 
-	const { setSegments, renameJob, previewJobName, setJobSummary, setJobThread, setSpeakerName } = useJobEdits({
+	const {
+		setSegments,
+		renameJob,
+		previewJobName,
+		setJobSummary: saveJobSummary,
+		setJobThread,
+		setSpeakerName,
+	} = useJobEdits({
 		jobsRef,
 		commit,
 		patch,
 		serializeProjectOperation,
 	})
+
+	/** The transcript is exported the moment it is done; its summary joins the same files here. */
+	const setJobSummary = useCallback(
+		(jobId: string, summary: string) => {
+			saveJobSummary(jobId, summary)
+			const { autoExport } = preferenceRef.current
+			const exporting = exportsRef.current.get(jobId)
+			if (!autoExport.enabled || !autoExport.summary || !exporting) return
+			const rewritten = exporting.then(async (result) => {
+				const job = jobsRef.current.find((candidate) => candidate.id === jobId)
+				if (!job || !result) return result
+				await addSummaryToExport(job, result, preferenceRef.current).catch((error) => {
+					console.error('adding the summary to the exported files failed:', error)
+					toast.error(m.autoExportRowFailed({ detail: String(error) }), { description: job.name, position: 'bottom-center' })
+				})
+				return result
+			})
+			exportsRef.current.set(jobId, rewritten)
+		},
+		[saveJobSummary],
+	)
 
 	const cancelCurrent = useCallback(() => {
 		if (!activeIdRef.current) return

@@ -128,6 +128,9 @@ export function AutoExportSection({ vm }: { vm: SettingsViewModel }) {
 				<SettingsRow label={m.autoExportReplace()} description={m.autoExportReplaceInfo()}>
 					<Switch checked={settings.replace} onCheckedChange={(replace) => update({ replace })} />
 				</SettingsRow>
+				<SettingsRow label={m.autoExportSummary()} description={m.autoExportSummaryInfo()}>
+					<Switch checked={settings.summary ?? false} onCheckedChange={(summary) => update({ summary })} />
+				</SettingsRow>
 				<SettingsRow label={m.showTimestamps()}>
 					<Switch checked={exportOptions.showTimestamps} onCheckedChange={(showTimestamps) => updateExport({ showTimestamps })} />
 				</SettingsRow>

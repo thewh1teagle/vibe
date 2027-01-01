@@ -611,6 +611,8 @@
 	"autoExportChooseFolder": "選択…",
 	"autoExportReplace": "既存のファイルを置き換える",
 	"autoExportReplaceInfo": "オフの場合：既存のファイルを保持し、ジョブをスキップ扱いにします",
+	"autoExportSummary": "AI 要約を含める",
+	"autoExportSummaryInfo": "要約ができ次第、エクスポート済みのファイルに追加します",
 	"autoExportSummaryLine": "{formats} · {where}",
 	"autoExportChange": "変更…",
 	"autoExportRowExported": "{formats} をエクスポートしました",

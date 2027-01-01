@@ -611,6 +611,8 @@
 	"autoExportChooseFolder": "Auswählen …",
 	"autoExportReplace": "Vorhandene Dateien ersetzen",
 	"autoExportReplaceInfo": "Aus: die vorhandene Datei behalten und den Auftrag als übersprungen markieren",
+	"autoExportSummary": "KI-Zusammenfassung einschließen",
+	"autoExportSummaryInfo": "Wird den exportierten Dateien hinzugefügt, sobald die Zusammenfassung fertig ist",
 	"autoExportSummaryLine": "{formats} · {where}",
 	"autoExportChange": "Ändern …",
 	"autoExportRowExported": "{formats} exportiert",

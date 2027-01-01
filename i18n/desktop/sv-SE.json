@@ -611,6 +611,8 @@
 	"autoExportChooseFolder": "Välj…",
 	"autoExportReplace": "Ersätt filer som redan finns",
 	"autoExportReplaceInfo": "Av: behåller den befintliga filen och markerar jobbet som överhoppat",
+	"autoExportSummary": "Ta med AI-sammanfattningen",
+	"autoExportSummaryInfo": "Läggs till i de exporterade filerna när sammanfattningen är klar",
 	"autoExportSummaryLine": "{formats} · {where}",
 	"autoExportChange": "Ändra…",
 	"autoExportRowExported": "exporterade {formats}",

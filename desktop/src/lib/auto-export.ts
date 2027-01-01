@@ -27,6 +27,8 @@ export interface AutoExportSettings {
 	folder: string | null
 	/** Overwrite a file that is already there. Off: leave it and report the job as skipped. */
 	replace: boolean
+	/** Add the AI summary to a job's exported files when it arrives. Absent in older settings: off. */
+	summary?: boolean
 }
 
 export const DEFAULT_AUTO_EXPORT: AutoExportSettings = {
@@ -192,6 +194,19 @@ export async function exportTranscript(
 			}
 		}
 		return { status: 'failed', paths: [], formats: [], folder: '', detail: String(error) }
+	}
+}
+
+/**
+ * Write a job's exported files again, now that it has a summary. Only files this export wrote and
+ * that are still where it put them: one the user moved or deleted does not come back.
+ */
+export async function rewriteExport(input: ExportInput, exported: AutoExportResult, rendering: ExportRendering, io: ExportIo): Promise<void> {
+	for (const [index, path] of exported.paths.entries()) {
+		if (!(await io.exists(path))) continue
+		const rendered = await renderExport(exported.formats[index], input, rendering)
+		if (typeof rendered === 'string') await io.writeText(path, rendered)
+		else await io.writeBytes(path, rendered)
 	}
 }
 

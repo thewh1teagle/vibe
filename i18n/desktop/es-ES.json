@@ -611,6 +611,8 @@
 	"autoExportChooseFolder": "Elegir…",
 	"autoExportReplace": "Reemplazar los archivos que ya existan",
 	"autoExportReplaceInfo": "Desactivado: conserva el archivo existente y marca el trabajo como omitido",
+	"autoExportSummary": "Incluir el resumen de IA",
+	"autoExportSummaryInfo": "Se añade a los archivos exportados cuando el resumen está listo",
 	"autoExportSummaryLine": "{formats} · {where}",
 	"autoExportChange": "Cambiar…",
 	"autoExportRowExported": "{formats} exportado",

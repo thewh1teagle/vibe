@@ -611,6 +611,8 @@
 	"autoExportChooseFolder": "Choose…",
 	"autoExportReplace": "Replace files that already exist",
 	"autoExportReplaceInfo": "Off: keep the existing file and mark the job as skipped",
+	"autoExportSummary": "Include the AI summary",
+	"autoExportSummaryInfo": "Added to the exported files once the summary is ready",
 	"autoExportSummaryLine": "{formats} · {where}",
 	"autoExportChange": "Change…",
 	"autoExportRowExported": "exported {formats}",

@@ -611,6 +611,8 @@
 	"autoExportChooseFolder": "Scegli…",
 	"autoExportReplace": "Sostituisci i file già esistenti",
 	"autoExportReplaceInfo": "Disattivato: tiene il file esistente e segna il lavoro come saltato",
+	"autoExportSummary": "Includi il riepilogo IA",
+	"autoExportSummaryInfo": "Aggiunto ai file esportati appena il riepilogo è pronto",
 	"autoExportSummaryLine": "{formats} · {where}",
 	"autoExportChange": "Cambia…",
 	"autoExportRowExported": "{formats} esportato",

@@ -632,6 +632,8 @@
 	"autoExportChooseFolder": "בחירה…",
 	"autoExportReplace": "החלפת קבצים קיימים",
 	"autoExportReplaceInfo": "כבוי: השארת הקובץ הקיים וסימון המשימה כמדולגת",
+	"autoExportSummary": "הוספת סיכום ה-AI",
+	"autoExportSummaryInfo": "הסיכום מתווסף לקבצים שיוצאו ברגע שהוא מוכן",
 	"autoExportSummaryLine": "{formats} · {where}",
 	"autoExportChange": "שינוי…",
 	"autoExportRowExported": "יוצא {formats}",

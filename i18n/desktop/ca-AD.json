@@ -611,6 +611,8 @@
 	"autoExportChooseFolder": "Tria…",
 	"autoExportReplace": "Substitueix els fitxers que ja existeixin",
 	"autoExportReplaceInfo": "Desactivat: conserva el fitxer existent i marca la tasca com a omesa",
+	"autoExportSummary": "Inclou el resum d'IA",
+	"autoExportSummaryInfo": "S'afegeix als fitxers exportats quan el resum està llest",
 	"autoExportSummaryLine": "{formats} · {where}",
 	"autoExportChange": "Canvia…",
 	"autoExportRowExported": "{formats} exportat",

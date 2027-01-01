@@ -16,6 +16,15 @@ const tauri = vi.hoisted(() => ({
 	failTranscribe: null as ((error: unknown) => void) | null,
 	loadModelError: null as unknown,
 }))
+const exporting = vi.hoisted(() => ({
+	settings: { enabled: false, summary: false },
+	finish: null as ((result: unknown) => void) | null,
+	addSummary: vi.fn(async (..._args: unknown[]) => undefined),
+}))
+vi.mock('~/lib/auto-export-run', () => ({
+	autoExportTranscript: () => (exporting.settings.enabled ? new Promise((resolve) => (exporting.finish = resolve)) : Promise.resolve(null)),
+	addSummaryToExport: exporting.addSummary,
+}))
 
 vi.mock('@tauri-apps/api/core', () => ({
 	invoke: vi.fn(async (command: string, args: Record<string, unknown>) => {
@@ -66,7 +75,7 @@ vi.mock('~/providers/preference', () => {
 		stableTimestampsEnabled: false,
 		modelMetadata: null,
 		modelOptions: { lang: 'en' },
-		autoExport: { enabled: false },
+		autoExport: exporting.settings,
 		saveTranscripts: false,
 		soundOnFinish: false,
 		focusOnFinish: false,
@@ -125,6 +134,42 @@ describe('transcription identity', () => {
 		act(() => result.current.enqueue([{ name: 'b.wav', path: '/media/b.wav' }]))
 		expect(result.current.jobs.map((job) => job.status)).toEqual(['running', 'queued'])
 		expect(tauri.transcribeCalls).toHaveLength(1)
+	})
+})
+
+describe('a summary that arrives after the export (#1790)', () => {
+	const exported = { status: 'exported', paths: ['/out/a.md'], formats: ['md'], folder: '/out' }
+
+	async function finishOne(settings: { enabled: boolean; summary: boolean }) {
+		Object.assign(exporting.settings, settings)
+		exporting.addSummary.mockClear()
+		const { result, jobId } = await startOne()
+		await act(async () => tauri.finishTranscribe?.({ segments: [segment('hello')] }))
+		await waitFor(() => expect(result.current.jobs[0].status).toBe('done'))
+		return { result, jobId }
+	}
+
+	it('joins the exported files, even when it is there before they are written', async () => {
+		const { result, jobId } = await finishOne({ enabled: true, summary: true })
+		await act(async () => result.current.setJobSummary(jobId, 'They said hello.'))
+		expect(exporting.addSummary).not.toHaveBeenCalled()
+		await act(async () => exporting.finish?.(exported))
+		await waitFor(() => expect(exporting.addSummary).toHaveBeenCalledTimes(1))
+		expect(exporting.addSummary.mock.calls[0].slice(0, 2)).toEqual([expect.objectContaining({ summary: 'They said hello.' }), exported])
+
+		// Summarized again: the same files follow.
+		await act(async () => result.current.setJobSummary(jobId, 'Hello, twice.'))
+		await waitFor(() => expect(exporting.addSummary).toHaveBeenCalledTimes(2))
+		Object.assign(exporting.settings, { enabled: false, summary: false })
+	})
+
+	it('stays out of the files when the option is off', async () => {
+		const { result, jobId } = await finishOne({ enabled: true, summary: false })
+		await act(async () => exporting.finish?.(exported))
+		await act(async () => result.current.setJobSummary(jobId, 'They said hello.'))
+		expect(result.current.jobs[0].summary).toBe('They said hello.')
+		expect(exporting.addSummary).not.toHaveBeenCalled()
+		Object.assign(exporting.settings, { enabled: false, summary: false })
 	})
 })
 

@@ -611,6 +611,8 @@
 	"autoExportChooseFolder": "Velg…",
 	"autoExportReplace": "Erstatt filer som allerede finnes",
 	"autoExportReplaceInfo": "Av: beholder den eksisterende filen og merker jobben som hoppet over",
+	"autoExportSummary": "Ta med KI-sammendraget",
+	"autoExportSummaryInfo": "Legges til i de eksporterte filene når sammendraget er klart",
 	"autoExportSummaryLine": "{formats} · {where}",
 	"autoExportChange": "Endre…",
 	"autoExportRowExported": "eksporterte {formats}",

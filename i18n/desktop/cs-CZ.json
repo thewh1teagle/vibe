@@ -611,6 +611,8 @@
 	"autoExportChooseFolder": "Vybrat…",
 	"autoExportReplace": "Přepisovat soubory, které už existují",
 	"autoExportReplaceInfo": "Vypnuto: ponechá stávající soubor a úlohu označí jako přeskočenou",
+	"autoExportSummary": "Zahrnout shrnutí od AI",
+	"autoExportSummaryInfo": "Přidá se do exportovaných souborů, jakmile je shrnutí hotové",
 	"autoExportSummaryLine": "{formats} · {where}",
 	"autoExportChange": "Změnit…",
 	"autoExportRowExported": "exportováno: {formats}",
