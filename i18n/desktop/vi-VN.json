@@ -40,6 +40,7 @@
 	"copied": "Đã sao chép!",
 	"copy": "Sao chép",
 	"copyAgentSkill": "Sao chép hướng dẫn Agent Skill",
+	"copyFailed": "Không thể sao chép vào bộ nhớ tạm",
 	"agentPromptHint": "Hãy yêu cầu Codex hoặc Claude: “Tóm tắt cuộc họp Vibe gần nhất của tôi.”",
 	"copyLogs": "Sao chép nhật ký",
 	"crashedRecently": "Vì ứng dụng bị hỏng gần đây, GPU bị vô hiệu hóa. \nBạn có thể kích hoạt nó trong cài đặt.",

@@ -40,6 +40,7 @@
 	"copied": "Kopierade!",
 	"copy": "Kopiera",
 	"copyAgentSkill": "Kopiera instruktioner för Agent Skill",
+	"copyFailed": "Det gick inte att kopiera till urklipp",
 	"agentPromptHint": "Be Codex eller Claude: ”Sammanfatta mitt senaste Vibe-möte.”",
 	"copyLogs": "Kopiera loggar",
 	"crashedRecently": "Eftersom appen kraschas nyligen är GPU inaktiverad. \nDu kan aktivera det i inställningarna.",

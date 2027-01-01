@@ -40,6 +40,7 @@
 	"copied": "הועתק!",
 	"copy": "העתק",
 	"copyAgentSkill": "העתק הוראות Skill לסוכן",
+	"copyFailed": "ההעתקה ללוח נכשלה",
 	"agentPromptHint": "בקשו מ-Codex או מ-Claude: ״סכם את פגישת Vibe האחרונה שלי.״",
 	"copyLogs": "העתק יומנים",
 	"crashedRecently": "מכיוון שהאפליקציה מתרסקת לאחרונה, ה- GPU מושבת. \nאתה יכול לאפשר זאת בהגדרות.",

@@ -40,6 +40,7 @@
 	"copied": "Zkopírováno!",
 	"copy": "Kopírovat",
 	"copyAgentSkill": "Kopírovat instrukce pro Agent Skill",
+	"copyFailed": "Nepodařilo se zkopírovat do schránky",
 	"agentPromptHint": "Požádejte Codex nebo Claude: „Shrň mou poslední schůzku ve Vibe.“",
 	"copyLogs": "Kopírovat záznamy (logy)",
 	"crashedRecently": "Vzhledem k nedávnému pádu aplikace je grafická karta (GPU) zakázána. Můžete ji znovu povolit v nastavení.",

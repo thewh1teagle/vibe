@@ -40,6 +40,7 @@
 	"copied": "복사되었습니다!",
 	"copy": "복사",
 	"copyAgentSkill": "Agent Skill 안내 복사",
+	"copyFailed": "클립보드에 복사하지 못했습니다",
 	"agentPromptHint": "Codex 또는 Claude에게 요청하세요. “마지막 Vibe 회의를 요약해 줘.”",
 	"copyLogs": "로그 복사",
 	"crashedRecently": "최근 앱 충돌로 인해 GPU가 비활성화되었습니다. 설정에서 다시 활성화할 수 있습니다.",
