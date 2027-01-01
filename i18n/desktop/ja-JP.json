@@ -85,6 +85,8 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "見出しと書式付きの Markdown。",
 	"exportFormatPdf": "PDF",
+	"exportPdfMissingLetters": "インストール済みのフォントにない文字があるため、PDF の一部の文字が欠けています。{fonts} をインストールしてから、もう一度エクスポートしてください。",
+	"exportPdfNoFont": "このコンピューターには、このテキストを表示できるフォントがありません。{fonts} をインストールしてから、もう一度エクスポートしてください。",
 	"exportFormatPdfDescription": "印刷可能な文書。",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "番号付きタイムスタンプを含む字幕。",

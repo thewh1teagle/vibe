@@ -64,6 +64,15 @@ describe('exportTranscript', () => {
 		expect(result.folder).toBe('/rec')
 	})
 
+	it('still writes the other formats when no font can show the PDF', async () => {
+		vi.mocked(transcriptToPdf).mockRejectedValueOnce(new Error('Install Noto Sans CJK JP'))
+		const { io, writes } = fakeIo()
+		const result = await exportTranscript(input, { ...DEFAULT_AUTO_EXPORT, formats: ['pdf', 'vtt'] }, rendering, io, messages)
+		expect(result.status).toBe('failed')
+		expect(result.detail).toContain('Install Noto Sans CJK JP')
+		expect(writes).toEqual(['/rec/interview-02.vtt'])
+	})
+
 	it('keeps an existing file and says so, unless replace is on', async () => {
 		const { io, writes } = fakeIo(['/rec/interview-02.vtt'])
 		const kept = await exportTranscript(input, { ...DEFAULT_AUTO_EXPORT, formats: ['vtt'] }, rendering, io, messages)

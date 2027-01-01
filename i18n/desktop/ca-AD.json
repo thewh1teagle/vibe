@@ -85,6 +85,8 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "Markdown amb encapçalaments i format.",
 	"exportFormatPdf": "PDF",
+	"exportPdfMissingLetters": "Al PDF hi falten algunes lletres perquè cap tipus de lletra instal·lat les té. Instal·leu {fonts} i torneu a exportar.",
+	"exportPdfNoFont": "Cap tipus de lletra d'aquest ordinador pot mostrar aquest text. Instal·leu {fonts} i torneu a exportar.",
 	"exportFormatPdfDescription": "Un document imprimible.",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "Subtítols amb marques de temps numerades.",

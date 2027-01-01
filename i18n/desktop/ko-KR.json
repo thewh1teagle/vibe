@@ -85,6 +85,8 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "제목과 서식이 포함된 Markdown입니다.",
 	"exportFormatPdf": "PDF",
+	"exportPdfMissingLetters": "설치된 글꼴에 없는 글자가 있어 PDF에서 일부 글자가 빠졌습니다. {fonts} 글꼴을 설치한 후 다시 내보내세요.",
+	"exportPdfNoFont": "이 컴퓨터에는 이 텍스트를 표시할 수 있는 글꼴이 없습니다. {fonts} 글꼴을 설치한 후 다시 내보내세요.",
 	"exportFormatPdfDescription": "인쇄 가능한 문서입니다.",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "번호가 매겨진 타임스탬프가 포함된 자막입니다.",

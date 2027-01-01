@@ -85,6 +85,8 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "Başlıklar ve biçimlendirme içeren Markdown.",
 	"exportFormatPdf": "PDF",
+	"exportPdfMissingLetters": "Yüklü yazı tiplerinin hiçbirinde bulunmadığı için PDF'de bazı harfler eksik. {fonts} yükleyin ve yeniden dışa aktarın.",
+	"exportPdfNoFont": "Bu bilgisayardaki hiçbir yazı tipi bu metni gösteremiyor. {fonts} yükleyin ve yeniden dışa aktarın.",
 	"exportFormatPdfDescription": "Yazdırılabilir bir belge.",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "Numaralı zaman damgaları içeren altyazılar.",

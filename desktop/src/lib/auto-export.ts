@@ -196,7 +196,8 @@ export async function exportTranscript(
 		const writtenFormats: TextFormat[] = []
 		const kept: string[] = []
 		let folder = ''
-		for (const format of formats) {
+		// A PDF fails when no installed font has the text, so it goes last: the other files are still written.
+		for (const format of [...formats].sort((a, b) => Number(a === 'pdf') - Number(b === 'pdf'))) {
 			const target = await targetPath(input, format, destination, settings.folder, io)
 			folder = await io.dirname(target)
 			if (!settings.replace && (await io.exists(target))) {
