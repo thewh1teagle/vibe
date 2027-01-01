@@ -168,6 +168,42 @@ fn webview_host(helper: &crate::ProcessInfo, parent: impl Fn(u32) -> Option<crat
     None
 }
 
+/// The apps behind the WebView2 helpers that are capturing, kept for as long as each one does:
+/// finding them lists every process, and a call is polled twice a second. `None` is a helper whose
+/// app was not found, which another look would not change.
+#[cfg(any(target_os = "windows", test))]
+struct WebviewHosts(Vec<(crate::ProcessInfo, Option<crate::ProcessInfo>)>);
+
+#[cfg(any(target_os = "windows", test))]
+impl WebviewHosts {
+    const fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    /// Replace each helper with its app. `find` runs only when there is a helper not seen before.
+    fn resolve(
+        &mut self,
+        processes: &mut [crate::ProcessInfo],
+        find: impl FnOnce(&[crate::ProcessInfo]) -> Vec<Option<crate::ProcessInfo>>,
+    ) {
+        self.0.retain(|(helper, _)| processes.contains(helper));
+        let new: Vec<_> = processes
+            .iter()
+            .filter(|process| is_webview_helper(process) && !self.0.iter().any(|(helper, _)| helper == *process))
+            .cloned()
+            .collect();
+        if !new.is_empty() {
+            let hosts = find(&new);
+            self.0.extend(new.into_iter().zip(hosts));
+        }
+        for process in processes {
+            if let Some((_, Some(host))) = self.0.iter().find(|(helper, _)| helper == process) {
+                *process = host.clone();
+            }
+        }
+    }
+}
+
 /// Windows tells who holds the microphone in two places. The privacy consent store in the registry
 /// is no longer written on recent Windows 11 builds (seen on 26200 and 26300), so a capture leaves
 /// no trace there. The audio engine's capture sessions are documented and carry the pid: they come
@@ -176,8 +212,11 @@ fn webview_host(helper: &crate::ProcessInfo, parent: impl Fn(u32) -> Option<crat
 mod platform {
     use crate::{audio_sessions, MicUsage, ProcessInfo};
     use std::path::Path;
+    use std::sync::{Mutex, PoisonError};
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+
+    static WEBVIEW_HOSTS: Mutex<super::WebviewHosts> = Mutex::new(super::WebviewHosts::new());
 
     const CONSENT_STORE: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
 
@@ -261,12 +300,8 @@ mod platform {
         }
     }
 
-    /// Replace each WebView2 helper with the app it belongs to. Lists every process, so only when
-    /// a helper is capturing.
-    fn resolve_webview_hosts(processes: &mut [ProcessInfo]) {
-        if !processes.iter().any(super::is_webview_helper) {
-            return;
-        }
+    /// The app each WebView2 helper belongs to. Lists every process.
+    fn find_webview_hosts(helpers: &[ProcessInfo]) -> Vec<Option<ProcessInfo>> {
         let mut system = System::new();
         system.refresh_processes_specifics(
             ProcessesToUpdate::All,
@@ -282,16 +317,15 @@ mod platform {
                 bundle_id: None,
             })
         };
-        for process in processes.iter_mut().filter(|process| super::is_webview_helper(process)) {
-            if let Some(host) = super::webview_host(process, parent) {
-                *process = host;
-            }
-        }
+        helpers.iter().map(|helper| super::webview_host(helper, parent)).collect()
     }
 
     pub(super) fn current_usage() -> MicUsage {
         let mut sessions = audio_sessions::capturing_processes();
-        resolve_webview_hosts(&mut sessions);
+        WEBVIEW_HOSTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .resolve(&mut sessions, find_webview_hosts);
         let mut processes = super::merge_owners(sessions, consent_store_owners());
         attach_pids(&mut processes);
         MicUsage {
@@ -499,5 +533,40 @@ Source Output #18
         // The host is gone, or a reused pid makes the chain circular.
         assert_eq!(webview_host(&helper(99), parent), None);
         assert_eq!(webview_host(&helper(1), |pid| Some(helper(pid))), None);
+    }
+
+    #[test]
+    fn the_app_behind_a_webview_helper_is_looked_up_once_per_capture() {
+        let helper = |pid| executable(Some(pid), r"C:\EdgeWebView\msedgewebview2.exe");
+        let teams = executable(Some(10), r"C:\WindowsApps\MSTeams\ms-teams.exe");
+        let zoom = executable(Some(7), r"C:\Zoom\bin\Zoom.exe");
+        let lookups = std::cell::Cell::new(0);
+        let mut hosts = WebviewHosts::new();
+        let mut poll = |mut processes: Vec<crate::ProcessInfo>| {
+            hosts.resolve(&mut processes, |helpers| {
+                lookups.set(lookups.get() + 1);
+                helpers
+                    .iter()
+                    .map(|helper| (helper.pid == Some(30)).then(|| teams.clone()))
+                    .collect()
+            });
+            processes
+        };
+
+        assert_eq!(poll(vec![zoom.clone()]), vec![zoom.clone()]);
+        assert_eq!(lookups.get(), 0);
+        for _ in 0..3 {
+            assert_eq!(poll(vec![zoom.clone(), helper(30)]), vec![zoom.clone(), teams.clone()]);
+        }
+        assert_eq!(lookups.get(), 1);
+        // A helper whose app is gone is not searched for on every poll either.
+        for _ in 0..3 {
+            assert_eq!(poll(vec![helper(30), helper(31)]), vec![teams.clone(), helper(31)]);
+        }
+        assert_eq!(lookups.get(), 2);
+        // The pid may belong to something else by the next capture.
+        poll(Vec::new());
+        poll(vec![helper(30)]);
+        assert_eq!(lookups.get(), 3);
     }
 }

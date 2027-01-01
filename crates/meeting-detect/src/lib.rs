@@ -116,9 +116,9 @@ struct DetectionSnapshot {
     mic_active: bool,
     /// Whether a browser that could be hosting Meet is still running and a microphone candidate.
     browser_present: bool,
-    /// Process names for the log: who holds the microphone, or on macOS, which cannot say, the
-    /// meeting apps and browsers that are running.
-    owners: Vec<String>,
+    /// For the log: what kind of app holds the microphone, or on macOS, which cannot say, which
+    /// kinds are running. Never a name: people paste their log into public issues.
+    owners: Vec<&'static str>,
 }
 
 /// `scan_titles` enables the browser window-title lookup that identifies Meet. Callers that already
@@ -143,7 +143,7 @@ fn poll(scan_titles: bool) -> DetectionSnapshot {
     let browser_present = processes
         .iter()
         .any(|info| process::source(info) == Some(ProcessKind::Browser));
-    let mut owners: Vec<String> = processes.iter().map(|info| info.name.clone()).collect();
+    let mut owners: Vec<&str> = processes.iter().map(kind_for_log).collect();
     owners.sort_unstable();
     owners.dedup();
     DetectionSnapshot {
@@ -151,6 +151,15 @@ fn poll(scan_titles: bool) -> DetectionSnapshot {
         mic_active: true,
         browser_present,
         owners,
+    }
+}
+
+fn kind_for_log(process: &ProcessInfo) -> &'static str {
+    match process::source(process) {
+        Some(ProcessKind::Zoom) => "zoom",
+        Some(ProcessKind::Teams) => "teams",
+        Some(ProcessKind::Browser) => "browser",
+        None => "other",
     }
 }
 
@@ -415,6 +424,20 @@ mod tests {
         let state = classify_active(vec![process("chrome")], true);
         assert!(!state.recording);
         assert_eq!(state.source, None);
+    }
+
+    #[test]
+    fn the_log_names_kinds_of_apps_only() {
+        let process = |name: &str| ProcessInfo {
+            pid: None,
+            name: name.into(),
+            executable: None,
+            bundle_id: None,
+        };
+        assert_eq!(kind_for_log(&process("Zoom.exe")), "zoom");
+        assert_eq!(kind_for_log(&process("ms-teams.exe")), "teams");
+        assert_eq!(kind_for_log(&process("firefox")), "browser");
+        assert_eq!(kind_for_log(&process("private-diary.exe")), "other");
     }
 
     #[test]
