@@ -604,6 +604,8 @@
 	"assignSpeaker": "Tilordne taler",
 	"newSpeaker": "Ny taler",
 	"speakerOfThisLine": "Denne linjen",
+	"mergeSpeaker": "Slå sammen med en annen taler",
+	"speakersMerged": "Talerne er slått sammen",
 	"linkOfTotal": "{current} av {total}",
 	"linksSkipped": "{count} av {total} lenker kunne ikke lastes ned",
 	"linkErrorRateLimited": "Nettstedet begrenser nedlastinger akkurat nå. Prøv igjen senere.",

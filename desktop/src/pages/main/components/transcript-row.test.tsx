@@ -30,6 +30,7 @@ function show(text: string, { speaker = 0, ...props }: Partial<ComponentProps<ty
 			onCommit={noop}
 			onMove={noop}
 			onRenameSpeaker={noop}
+			onMergeSpeakers={noop}
 			onAssignSpeaker={noop}
 			{...props}
 		/>,

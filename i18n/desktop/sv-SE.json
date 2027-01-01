@@ -604,6 +604,8 @@
 	"assignSpeaker": "Tilldela talare",
 	"newSpeaker": "Ny talare",
 	"speakerOfThisLine": "Den här raden",
+	"mergeSpeaker": "Slå ihop med en annan talare",
+	"speakersMerged": "Talarna slogs ihop",
 	"linkOfTotal": "{current} av {total}",
 	"linksSkipped": "{count} av {total} länkar kunde inte laddas ner",
 	"linkErrorRateLimited": "Webbplatsen begränsar nedladdningar just nu. Försök igen senare.",

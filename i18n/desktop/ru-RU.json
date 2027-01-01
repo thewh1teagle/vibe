@@ -615,6 +615,8 @@
 	"assignSpeaker": "Назначить говорящего",
 	"newSpeaker": "Новый говорящий",
 	"speakerOfThisLine": "Эта строка",
+	"mergeSpeaker": "Объединить с другим говорящим",
+	"speakersMerged": "Говорящие объединены",
 	"linkOfTotal": "{current} из {total}",
 	"linksSkipped": "Не удалось скачать {count} из {total} ссылок",
 	"linkErrorRateLimited": "Сайт сейчас ограничивает скачивание. Повторите попытку позже.",

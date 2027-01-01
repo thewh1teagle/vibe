@@ -604,6 +604,8 @@
 	"assignSpeaker": "Sprecher zuweisen",
 	"newSpeaker": "Neuer Sprecher",
 	"speakerOfThisLine": "Diese Zeile",
+	"mergeSpeaker": "Mit anderem Sprecher zusammenführen",
+	"speakersMerged": "Sprecher zusammengeführt",
 	"linkOfTotal": "{current} von {total}",
 	"linksSkipped": "{count} von {total} Links konnten nicht heruntergeladen werden",
 	"linkErrorRateLimited": "Die Website begrenzt gerade Downloads. Versuchen Sie es später erneut.",

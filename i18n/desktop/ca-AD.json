@@ -604,6 +604,8 @@
 	"assignSpeaker": "Assigna un parlant",
 	"newSpeaker": "Parlant nou",
 	"speakerOfThisLine": "Aquesta línia",
+	"mergeSpeaker": "Combina amb un altre parlant",
+	"speakersMerged": "S'han combinat els parlants",
 	"linkOfTotal": "{current} de {total}",
 	"linksSkipped": "No s'han pogut baixar {count} de {total} enllaços",
 	"linkErrorRateLimited": "El lloc està limitant les baixades ara mateix. Torna-ho a provar més tard.",

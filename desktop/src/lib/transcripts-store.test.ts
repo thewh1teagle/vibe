@@ -73,7 +73,8 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
 	readDir: async () => [],
 }))
 
-import { readTranscript, renameTranscript, resolveProjectAudio, saveTranscript } from './transcripts-store'
+import { mergeSpeakers } from './transcript'
+import { readTranscript, renameTranscript, resolveProjectAudio, saveTranscript, updateTranscriptSegments } from './transcripts-store'
 
 const createdAt = new Date(2026, 7, 26, 10, 20, 30)
 const segments = [{ start: 0, stop: 100, text: 'Hello' }]
@@ -246,4 +247,35 @@ describe('project media ownership', () => {
 		expect(await readTranscript(saved!.recordPath)).not.toBeNull()
 		expect(disk.directories.has('/media/projects/Broken-20260826-102030')).toBe(false)
 	})
+})
+
+it('reopens a merged transcript with the speakers it was merged to, and everything else as it was', async () => {
+	disk.files.set('/media/call.wav', new Uint8Array([1]))
+	const words = [{ start: 100, stop: 190, text: ' Edited' }]
+	const talk = [
+		{ start: 0, stop: 100, text: 'Hello', speaker: 0 },
+		{ start: 100, stop: 200, text: 'Edited', speaker: 1, words },
+		{ start: 200, stop: 300, text: 'Nobody' },
+	]
+	const saved = await saveTranscript({
+		name: 'Call',
+		sourcePath: '/media/call.wav',
+		projectsPath: '/media/projects',
+		createdAt,
+		segments: talk,
+		speakerNames: { 1: 'Dana' },
+		summary: 'A call',
+	})
+	const before = await readTranscript(saved!.recordPath)
+	const merged = mergeSpeakers(before!.segments, before!.speakerNames, 1, 0)
+	expect(await updateTranscriptSegments(saved!.recordPath, merged.segments, merged.speakerNames)).toBe(true)
+	expect(await readTranscript(saved!.recordPath)).toEqual({
+		...before,
+		segments: [talk[0], { ...talk[1], speaker: 0 }, talk[2]],
+		speakerNames: { 0: 'Dana' },
+	})
+	// Undone: both speakers are back in the file. An edit of a line alone keeps the names it finds.
+	await updateTranscriptSegments(saved!.recordPath, before!.segments, before!.speakerNames)
+	await updateTranscriptSegments(saved!.recordPath, before!.segments)
+	expect(await readTranscript(saved!.recordPath)).toEqual(before)
 })

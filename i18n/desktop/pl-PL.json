@@ -604,6 +604,8 @@
 	"assignSpeaker": "Przypisz mówcę",
 	"newSpeaker": "Nowy mówca",
 	"speakerOfThisLine": "Ta linia",
+	"mergeSpeaker": "Połącz z innym mówcą",
+	"speakersMerged": "Mówcy połączeni",
 	"linkOfTotal": "{current} z {total}",
 	"linksSkipped": "Nie udało się pobrać {count} z {total} linków",
 	"linkErrorRateLimited": "Strona ogranicza teraz pobieranie. Spróbuj ponownie później.",

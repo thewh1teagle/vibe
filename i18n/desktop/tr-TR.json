@@ -604,6 +604,8 @@
 	"assignSpeaker": "Konuşmacı ata",
 	"newSpeaker": "Yeni konuşmacı",
 	"speakerOfThisLine": "Bu satır",
+	"mergeSpeaker": "Başka bir konuşmacıyla birleştir",
+	"speakersMerged": "Konuşmacılar birleştirildi",
 	"linkOfTotal": "{current} / {total}",
 	"linksSkipped": "{total} bağlantıdan {count} tanesi indirilemedi",
 	"linkErrorRateLimited": "Site şu anda indirmeleri sınırlıyor. Daha sonra tekrar deneyin.",

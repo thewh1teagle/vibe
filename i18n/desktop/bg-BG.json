@@ -615,6 +615,8 @@
 	"assignSpeaker": "Задаване на говорещ",
 	"newSpeaker": "Нов говорещ",
 	"speakerOfThisLine": "Този ред",
+	"mergeSpeaker": "Обединяване с друг говорещ",
+	"speakersMerged": "Говорещите са обединени",
 	"linkOfTotal": "{current} от {total}",
 	"linksSkipped": "{count} от {total} връзки не можаха да бъдат изтеглени",
 	"linkErrorRateLimited": "Сайтът в момента ограничава изтеглянията. Опитайте отново по-късно.",

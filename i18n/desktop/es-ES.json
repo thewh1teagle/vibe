@@ -604,6 +604,8 @@
 	"assignSpeaker": "Asignar hablante",
 	"newSpeaker": "Nuevo hablante",
 	"speakerOfThisLine": "Esta línea",
+	"mergeSpeaker": "Combinar con otro hablante",
+	"speakersMerged": "Hablantes combinados",
 	"linkOfTotal": "{current} de {total}",
 	"linksSkipped": "No se pudieron descargar {count} de {total} enlaces",
 	"linkErrorRateLimited": "El sitio está limitando las descargas en este momento. Inténtalo de nuevo más tarde.",
