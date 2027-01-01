@@ -499,6 +499,8 @@
 	"fromLink": "從連結",
 	"newSession": "新增",
 	"editLine": "編輯此行",
+	"lineDeleted": "已刪除此行",
+	"undo": "復原",
 	"noMatchingLines": "沒有相符的內容。",
 	"play": "播放",
 	"pause": "暫停",

@@ -499,6 +499,8 @@
 	"fromLink": "По ссылке",
 	"newSession": "Новая",
 	"editLine": "Изменить строку",
+	"lineDeleted": "Строка удалена",
+	"undo": "Отменить",
 	"noMatchingLines": "Совпадений нет.",
 	"play": "Воспроизвести",
 	"pause": "Пауза",

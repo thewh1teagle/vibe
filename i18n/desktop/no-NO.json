@@ -499,6 +499,8 @@
 	"fromLink": "Fra lenke",
 	"newSession": "Ny",
 	"editLine": "Rediger linje",
+	"lineDeleted": "Linjen er slettet",
+	"undo": "Angre",
 	"noMatchingLines": "Ingen linjer samsvarer.",
 	"play": "Spill av",
 	"pause": "Pause",

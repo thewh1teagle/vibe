@@ -499,6 +499,8 @@
 	"fromLink": "Från länk",
 	"newSession": "Ny",
 	"editLine": "Redigera rad",
+	"lineDeleted": "Raden togs bort",
+	"undo": "Ångra",
 	"noMatchingLines": "Inga matchande rader.",
 	"play": "Spela upp",
 	"pause": "Pausa",

@@ -499,6 +499,8 @@
 	"fromLink": "מקישור",
 	"newSession": "חדש",
 	"editLine": "עריכת שורה",
+	"lineDeleted": "השורה נמחקה",
+	"undo": "ביטול",
 	"noMatchingLines": "אין שורות תואמות.",
 	"play": "ניגון",
 	"pause": "השהיה",

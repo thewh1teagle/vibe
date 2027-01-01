@@ -499,6 +499,8 @@
 	"fromLink": "Desde enlace",
 	"newSession": "Nueva",
 	"editLine": "Editar línea",
+	"lineDeleted": "Línea eliminada",
+	"undo": "Deshacer",
 	"noMatchingLines": "No hay líneas coincidentes.",
 	"play": "Reproducir",
 	"pause": "Pausar",
