@@ -12,7 +12,6 @@ vi.mock('@tauri-apps/plugin-store', () => ({ load: mocks.load }))
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: mocks.openUrl }))
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({ writeText: mocks.writeText }))
 vi.mock('~/lib/logs', () => ({ collectLogs: async () => 'diagnostics' }))
-vi.mock('~/icons/copy.svg', () => ({ ReactComponent: () => null }))
 
 // A key press on a focused button reaches the page as a click with no mouse events before it.
 const activate = (name: string) => act(async () => void fireEvent.click(screen.getByRole('button', { name })))
@@ -46,4 +45,12 @@ it('reports and copies from the keyboard', async () => {
 	expect(mocks.openUrl).toHaveBeenCalledOnce()
 	await activate(m.exportCopy())
 	expect(mocks.writeText).toHaveBeenCalledWith('boom')
+	expect(screen.getByText(m.copied())).toBeTruthy()
+})
+
+it('does not say copied when the clipboard refused', async () => {
+	vi.spyOn(console, 'error').mockImplementation(() => {})
+	mocks.writeText.mockRejectedValueOnce(new Error('denied'))
+	await activate(m.exportCopy())
+	expect(screen.queryByText(m.copied())).toBeNull()
 })
