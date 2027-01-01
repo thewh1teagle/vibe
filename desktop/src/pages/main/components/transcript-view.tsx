@@ -347,6 +347,7 @@ export default function TranscriptView({
 					<div ref={listRef} className="relative w-full" style={{ height: `${rowVirtualizer.getTotalSize()}px` }}>
 						{rowVirtualizer.getVirtualItems().map((virtualRow) => {
 							const row = visible[virtualRow.index]
+							const above = visible[virtualRow.index - 1]
 							const holds = (id: number) => id >= 0 && rowOf.get(id) === virtualRow.index
 							return (
 								<div
@@ -363,6 +364,8 @@ export default function TranscriptView({
 										editing={editing && holds(editing.id) ? editing : null}
 										activeId={holds(activeId) ? activeId : -1}
 										options={options}
+										direction={preference.textAreaDirection}
+										sameSpeaker={row.speaker != null && row.speaker === above?.speaker}
 										speakerNames={job.speakerNames}
 										speakers={speakers}
 										onStartEdit={startEdit}

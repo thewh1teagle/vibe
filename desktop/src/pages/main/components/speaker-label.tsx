@@ -14,6 +14,8 @@ interface SpeakerLabelProps {
 	speakerNames?: SpeakerNames
 	/** A finished transcript can be edited; a running one only shows the label. */
 	editable: boolean
+	/** The line above already names this speaker: the tag shows only on hover or focus, out of the text's way. */
+	repeated?: boolean
 	onRename: (speaker: number, name: string) => void
 	/** Move this line to another speaker, or to a brand-new one past the last index. */
 	onAssign: (speaker: number) => void
@@ -29,7 +31,7 @@ const interactiveChipClass =
  * same popover moves just this line to another speaker. A line diarization missed gets a dashed
  * placeholder instead, so it can be given a speaker too.
  */
-export function SpeakerLabel({ speaker, speakers, speakerNames, editable, onRename, onAssign }: SpeakerLabelProps) {
+export function SpeakerLabel({ speaker, speakers, speakerNames, editable, repeated = false, onRename, onAssign }: SpeakerLabelProps) {
 	const label = m.speakerPrefix()
 	const current = speaker != null ? speakerNames?.[speaker] : undefined
 	const [open, setOpen] = useState(false)
@@ -42,6 +44,7 @@ export function SpeakerLabel({ speaker, speakers, speakerNames, editable, onRena
 	}, [current, open])
 
 	if (speaker == null && (!editable || speakers.length === 0)) return null
+	if (repeated && !editable) return null
 	if (speaker != null && !editable) return <span className={chipClass}>{speakerName(speaker, label, speakerNames)}</span>
 
 	function saveName() {
@@ -68,7 +71,15 @@ export function SpeakerLabel({ speaker, speakers, speakerNames, editable, onRena
 		<Popover open={open} onOpenChange={handleOpenChange}>
 			<PopoverTrigger asChild>
 				{speaker != null ? (
-					<button type="button" title={m.renameSpeaker()} className={cn(chipClass, interactiveChipClass)}>
+					<button
+						type="button"
+						title={m.renameSpeaker()}
+						className={cn(
+							chipClass,
+							interactiveChipClass,
+							repeated &&
+								'absolute end-0 -top-3 z-10 me-0 border border-border bg-background opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100',
+						)}>
 						{speakerName(speaker, label, speakerNames)}
 					</button>
 				) : (
