@@ -28,6 +28,10 @@ export interface Job {
 	stage?: JobStage
 	segments: Segment[]
 	error?: string
+	/** It failed for lack of memory, so a smaller model is the way on. */
+	outOfMemory?: boolean
+	/** Its text could not be written to disk, so this window holds the only copy. */
+	saveFailed?: boolean
 	/** wall clock seconds the transcription took */
 	seconds?: number
 	/** path of the .vibe.json this job was saved to / loaded from, when persisted */
@@ -78,6 +82,10 @@ export interface TranscribeQueue {
 	enqueue: (files: EnqueueItem[]) => void
 	/** Transcribe the media already attached to a hydrated project with no transcript. */
 	transcribeJob: (jobId: string) => void
+	/** Run a failed or cancelled file again. Continues a paused run. */
+	retryJob: (jobId: string) => Promise<void>
+	/** Write a transcript to the projects folder again after saving it failed. */
+	saveJob: (jobId: string) => Promise<void>
 	/**
 	 * Replace the session with a transcript loaded from the store, shown as a finished job.
 	 * `audioPath` is the media copy kept in the project folder, when it still has one; it becomes the

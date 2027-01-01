@@ -80,6 +80,9 @@ export interface SaveTranscriptInput {
 	language?: string
 	modelPath?: string | null
 	createdAt?: Date
+	speakerNames?: SpeakerNames
+	summary?: string
+	thread?: AiThreadEntry[]
 }
 
 export interface SaveTranscriptResult {
@@ -281,6 +284,9 @@ export async function saveTranscript(input: SaveTranscriptInput): Promise<SaveTr
 			language: input.language,
 			modelPath: input.modelPath ?? null,
 			segments: input.segments,
+			speakerNames: input.speakerNames,
+			summary: input.summary,
+			thread: input.thread,
 		}
 
 		let media: { audioFile: string; path: string } | undefined

@@ -15,6 +15,7 @@ import type { Job } from '../hooks/use-transcribe-queue'
 import type { LinesMode } from '~/lib/transcript-grouping'
 import type { TranscriptTab, TranscriptTextSize, TranscriptViewOptions } from '../hooks/use-transcript-view'
 import { useTranscriptExport } from '../hooks/use-transcript-export'
+import { OPEN_EXPORT_EVENT } from './job-notices'
 import TranscriptExportDialog from './transcript-export-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
 import { useSession } from '../session'
@@ -284,6 +285,11 @@ export default function TranscriptToolbar({
 		if (!job?.summary && exportOptions.content !== 'transcript') updateExport({ content: 'transcript' })
 		setExportOpen(true)
 	}
+
+	useEffect(() => {
+		window.addEventListener(OPEN_EXPORT_EVENT, openExport)
+		return () => window.removeEventListener(OPEN_EXPORT_EVENT, openExport)
+	})
 
 	function closeSearch() {
 		setSearching(false)

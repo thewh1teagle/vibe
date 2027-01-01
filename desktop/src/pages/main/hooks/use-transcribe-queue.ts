@@ -26,23 +26,16 @@ import { reportEngineMissing } from '~/lib/engine'
 import { isGpuOutOfMemory, serverErrorCodes } from '~/lib/server-errors'
 import type { Segment, Transcript } from '~/lib/transcript'
 import type { LinesMode } from '~/lib/transcript-grouping'
-import {
-	notifyTranscriptsChanged,
-	renameTranscript,
-	saveTranscript,
-	updateTranscriptSegments,
-	type TranscriptRecord,
-	type SaveTranscriptResult,
-	type TranscriptEntry,
-} from '~/lib/transcripts-store'
+import type { TranscriptRecord } from '~/lib/transcripts-store'
 import type { ProjectSource } from '~/lib/types'
 import { ErrorModalContext } from '~/providers/error-modal'
 import { useModelGates } from '~/providers/model-gates'
 import { downloadErrorMessage, withoutUnsupportedOptions } from '~/lib/model'
 import { usePreferenceProvider } from '~/providers/preference'
-import { buildSharedOptions, classifyRunFailure, errorParts, reloadOnCpu } from './queue-engine'
+import { buildSharedOptions, classifyRunFailure, errorParts, longerText, ranOutOfMemory, reloadOnCpu } from './queue-engine'
 import type { BatchProgress, BatchSummary, EnqueueItem, Job, JobStage, QueuePause, TranscribeQueue } from './queue-types'
 import { useJobEdits } from './use-job-edits'
+import { useJobSaving } from './use-job-saving'
 
 export type { BatchProgress, BatchSummary, EnqueueItem, Job, JobStage, JobStatus, QueuePause, TranscribeQueue } from './queue-types'
 
@@ -50,27 +43,6 @@ let jobCounter = 0
 function nextJobId() {
 	jobCounter += 1
 	return `job-${jobCounter}`
-}
-
-/** Re-read the live title after every rename so slow disk I/O can never restore a stale draft. */
-export async function reconcileProjectName(
-	initialName: string,
-	saved: SaveTranscriptResult,
-	latestName: () => string | undefined,
-	rename: (path: string, name: string) => Promise<TranscriptEntry | null> = renameTranscript,
-	onRenamed?: (saved: SaveTranscriptResult) => void,
-) {
-	let current = saved
-	let appliedName = initialName
-	for (;;) {
-		const desiredName = latestName()
-		if (!desiredName || desiredName === appliedName) return current
-		const renamed = await rename(current.recordPath, desiredName)
-		if (!renamed) return current
-		current = { recordPath: renamed.path, mediaPath: renamed.mediaPath ?? current.mediaPath }
-		appliedName = desiredName
-		onRenamed?.(current)
-	}
 }
 
 /**
@@ -168,8 +140,12 @@ export function useTranscribeQueue(): TranscribeQueue {
 	}, [commit, patch])
 
 	const failPending = useCallback(
-		(message: string) => {
-			commit(jobsRef.current.map((job) => (job.status === 'queued' || job.status === 'running' ? { ...job, status: 'error', error: message } : job)))
+		(message: string, outOfMemory = false) => {
+			commit(
+				jobsRef.current.map((job) =>
+					job.status === 'queued' || job.status === 'running' ? { ...job, status: 'error', error: message, outOfMemory } : job,
+				),
+			)
 		},
 		[commit],
 	)
@@ -208,43 +184,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 		[patch],
 	)
 
-	/**
-	 * Auto-save a finished job into the transcripts store. Fire-and-forget on purpose: persistence
-	 * must never delay or break the queue, so failures only surface in the console.
-	 */
-	const persist = useCallback(
-		(job: Job, segments: Segment[]) => {
-			const current = preferenceRef.current
-			if (!current.saveTranscripts || segments.length === 0) return
-			void saveTranscript({
-				name: job.name,
-				sourcePath: job.path,
-				projectsPath: current.projectsPath,
-				moveSourceMedia: job.source === 'record' || job.source === 'url',
-				segments,
-				language: current.modelOptions.lang,
-				modelPath: current.modelPath,
-			}).then((saved) => {
-				if (!saved) return
-				// Vibe-owned staging media may be gone now; switch playback to the durable project copy
-				// immediately, before any slower title reconciliation.
-				patch(job.id, { savedPath: saved.recordPath, path: saved.mediaPath })
-				void serializeProjectOperation(job.id, async () => {
-					const final = await reconcileProjectName(
-						job.name,
-						saved,
-						() => jobsRef.current.find((candidate) => candidate.id === job.id)?.name,
-						renameTranscript,
-						(step) => patch(job.id, { savedPath: step.recordPath, path: step.mediaPath }),
-					)
-
-					patch(job.id, { savedPath: final.recordPath, path: final.mediaPath })
-					notifyTranscriptsChanged()
-				})
-			})
-		},
-		[patch, serializeProjectOperation],
-	)
+	const { saveJob, autoSaveJob } = useJobSaving({ jobsRef, preferenceRef, patch, serializeProjectOperation })
 
 	const runLoop = useCallback(async () => {
 		// A paused run waits for Continue; a file added meanwhile just joins the line.
@@ -311,7 +251,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 					setPause({ reason: failure.reason, jobId: null })
 					return
 				}
-				failPending(failure.kind === 'plain' ? failure.message : message)
+				failPending(failure.kind === 'plain' ? failure.message : message, ranOutOfMemory(code, message))
 				if (failure.kind === 'engine_missing') reportEngineMissing()
 				else if (failure.kind === 'plain') toast.error(failure.message, { position: 'bottom-center' })
 				else setErrorModal?.({ log: message, open: true })
@@ -325,10 +265,19 @@ export function useTranscribeQueue(): TranscribeQueue {
 				activeIdRef.current = next.id
 				setActiveId(next.id)
 				if (!pinnedRef.current) select(next.id)
-				patch(next.id, { status: 'running', progress: 0, stage: 'preparing', segments: [], error: undefined })
+				patch(next.id, { status: 'running', progress: 0, stage: 'preparing', segments: [], error: undefined, outOfMemory: undefined })
 				abortCurrentRef.current = false
 
 				const startedAt = performance.now()
+				/** Lines the file has now, or the ones it had before this run when that was more. */
+				const keptText = (written = jobsRef.current.find((job) => job.id === next.id)?.segments ?? []) => longerText(written, next.segments)
+				/** Cancelled: whatever was written so far stays on screen and is saved like a finished transcript. */
+				const keepCancelled = (written?: Segment[]) => {
+					const segments = keptText(written)
+					patch(next.id, { status: 'cancelled', progress: 0, segments })
+					if (segments !== next.segments) autoSaveJob(next.id)
+					trackTranscribeCancelled('main', next.path)
+				}
 				trackTranscribeStarted('main', next.path)
 				try {
 					const result = await invoke<Transcript>('transcribe', {
@@ -340,33 +289,23 @@ export function useTranscribeQueue(): TranscribeQueue {
 							...shared,
 						},
 					})
+					// An abort resolves as a success carrying the partial segments, so only these flags tell them apart.
+					if (abortCurrentRef.current || abortAllRef.current) {
+						keepCancelled(result.segments)
+						continue
+					}
 					const seconds = Math.round((performance.now() - startedAt) / 1000)
 					patch(next.id, { status: 'done', progress: 100, segments: result.segments, seconds })
 					completedAny = true
 					runDone += 1
 					runSeconds += seconds
 					if (runTotal > 1) setBatch({ total: runTotal, done: runDone, startedAt: runStartedAt, secondsPerFile: runSeconds / runDone })
-					if (next.savedPath) {
-						// Renaming a project is asynchronous. Serialize the transcript write behind it and
-						// re-read the live path so completion can never target the folder's old name.
-						void serializeProjectOperation(next.id, async () => {
-							const savedPath = jobsRef.current.find((candidate) => candidate.id === next.id)?.savedPath
-							if (savedPath && (await updateTranscriptSegments(savedPath, result.segments))) notifyTranscriptsChanged()
-						})
-					} else {
-						persist(next, result.segments)
-					}
-					if (!abortCurrentRef.current && !abortAllRef.current) void autoExportJob(next, result.segments)
-					// An abort resolves as a success carrying the partial segments, so only these flags tell them apart.
-					if (abortCurrentRef.current || abortAllRef.current) {
-						trackTranscribeCancelled('main', next.path)
-					} else {
-						trackTranscribeSucceeded('main', { durationSeconds: seconds, segmentsCount: result.segments.length })
-					}
+					autoSaveJob(next.id)
+					void autoExportJob(next, result.segments)
+					trackTranscribeSucceeded('main', { durationSeconds: seconds, segmentsCount: result.segments.length })
 				} catch (error) {
 					if (abortCurrentRef.current || abortAllRef.current) {
-						patch(next.id, { status: 'cancelled', progress: 0 })
-						trackTranscribeCancelled('main', next.path)
+						keepCancelled()
 					} else {
 						const { code, message } = errorParts(error)
 						if (!onCpu && isGpuOutOfMemory(code, message) && (await reloadOnCpu(current))) {
@@ -387,7 +326,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 										? m.queueDiskFullTitle()
 										: m.queueBusyTitle()
 									: message
-						patch(next.id, { status: 'error', progress: 0, error: shown })
+						patch(next.id, { status: 'error', progress: 0, error: shown, outOfMemory: ranOutOfMemory(code, message), segments: keptText() })
 						trackTranscribeFailed('main', next.path, { errorCode: errorCode(error), errorMessage: message, userError: failure.kind === 'user' })
 						if (failure.kind === 'pause') {
 							// One message for the run, not one failure per file: everything behind this file
@@ -468,7 +407,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 			// A file enqueued while the loop was winding down would otherwise stay queued forever.
 			if (!abortAllRef.current && jobsRef.current.some((job) => job.status === 'queued')) void runLoop()
 		}
-	}, [autoExportJob, commit, ensureDiarizeModel, failPending, patch, persist, select, serializeProjectOperation, setErrorModal, setPause])
+	}, [autoExportJob, autoSaveJob, commit, ensureDiarizeModel, failPending, patch, select, setErrorModal, setPause])
 
 	const unexportedCount = jobs.filter((job) => job.status === 'done' && job.segments.length > 0 && !job.exported).length
 
@@ -503,6 +442,22 @@ export function useTranscribeQueue(): TranscribeQueue {
 		)
 		void runLoop()
 	}, [commit, runLoop, setPause])
+
+	/** Run a failed or cancelled file again, in its own place in the list. */
+	const retryJob = useCallback(
+		async (jobId: string) => {
+			// The partial text of a cancelled file may still be saving, and that can move its media.
+			await projectOperationsRef.current.get(jobId)?.catch(() => undefined)
+			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
+			if (!job || !['error', 'cancelled'].includes(job.status)) return
+			pinnedRef.current = true
+			patch(jobId, { status: 'queued', progress: 0, error: undefined })
+			select(jobId)
+			if (pauseRef.current) resume()
+			else void runLoop()
+		},
+		[patch, resume, runLoop, select],
+	)
 
 	const transcribeJob = useCallback(
 		(jobId: string) => {
@@ -566,7 +521,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 			}
 			pinnedRef.current = true
 			// A paused run still has its files waiting for Continue: opening a project must not drop them.
-			commit(runningRef.current || pauseRef.current ? [...jobsRef.current, job] : [job])
+			// Neither may a transcript that could not be saved: this window has its only copy.
+			commit([...jobsRef.current.filter((other) => runningRef.current || pauseRef.current || other.saveFailed), job])
 			select(job.id)
 			return id
 		},
@@ -622,6 +578,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 		selectJob,
 		enqueue,
 		transcribeJob,
+		retryJob,
+		saveJob,
 		hydrate,
 		setSegments,
 		renameJob,
