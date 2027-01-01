@@ -16,9 +16,16 @@ pub fn free_space(dir: &Path) -> Option<u64> {
 /// Bytes free at this moment, without what macOS could still remove: the number that counts once a
 /// write has failed for lack of room.
 pub fn free_now(dir: &Path) -> Option<u64> {
-    fs4::available_space(dir)
+    let stats = fs4::statvfs(dir)
         .inspect_err(|error| tracing::debug!("could not read the free space of {}: {error}", dir.display()))
-        .ok()
+        .ok()?;
+    known_free(stats.total_space(), stats.available_space())
+}
+
+/// Some network and FUSE mounts answer the query with zeros instead of an error. A drive of no
+/// size at all did not say how much is free.
+fn known_free(total: u64, available: u64) -> Option<u64> {
+    (total > 0).then_some(available)
 }
 
 #[cfg(target_os = "macos")]
@@ -40,5 +47,11 @@ mod tests {
     fn a_real_folder_has_a_size_and_a_missing_one_does_not() {
         assert!(free_space(&std::env::temp_dir()).is_some_and(|bytes| bytes > 0));
         assert_eq!(free_space(Path::new("/no/such/folder/anywhere")), None);
+    }
+
+    #[test]
+    fn a_drive_that_reports_no_size_is_unknown_and_a_full_one_is_full() {
+        assert_eq!(known_free(0, 0), None);
+        assert_eq!(known_free(8_000_000, 0), Some(0));
     }
 }
