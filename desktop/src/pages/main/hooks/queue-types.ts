@@ -40,6 +40,8 @@ export interface Job {
 	hydrated?: boolean
 	/** Last AI summary of this transcript, when one was made. */
 	summary?: string
+	/** Counts how often a run replaced the text, so a summary of the old text can be told apart. */
+	textRun?: number
 	/** Questions asked about this transcript and their answers, oldest first. */
 	thread?: AiThreadEntry[]
 	/** Names the user gave the diarized speakers, by zero-based speaker index. */

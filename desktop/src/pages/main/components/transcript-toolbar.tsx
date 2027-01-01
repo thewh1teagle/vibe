@@ -138,7 +138,7 @@ function SummaryMenu({ job, tab, setTab }: { job: Job | null; tab: TranscriptTab
 	const summaryError = job ? summaries.errors[job.id] : undefined
 	const hasSummary = Boolean(job?.summary)
 	const hasText = (job?.segments.length ?? 0) > 0
-	const canSummarize = summaries.enabled && hasText && job?.status !== 'running'
+	const canSummarize = summaries.enabled && hasText && job?.status !== 'running' && job?.status !== 'queued'
 	const actionLabel =
 		!canSummarize && hasSummary
 			? m.summaryTab()

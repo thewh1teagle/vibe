@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 	openSettings: vi.fn(),
 	pending: {} as Record<string, boolean>,
 }))
-vi.mock('../session', () => ({ useSession: () => ({ queue: mocks.queue, summaries: { pending: mocks.pending } }) }))
+vi.mock('../session', () => ({ useSession: () => ({ queue: mocks.queue }) }))
 vi.mock('~/lib/app', () => ({ openSettingsSection: mocks.openSettings }))
 
 const job = (changes: Partial<Job>) => ({ id: 'a', name: 'Call', path: '/a.wav', status: 'done', progress: 0, segments: [], ...changes }) as Job
@@ -29,14 +29,6 @@ it('offers Retry on a cancelled file', async () => {
 	expect(screen.queryByRole('button', { name: m.selectModel() })).toBeNull()
 	await press(m.downloadRetry())
 	expect(mocks.queue.retryJob).toHaveBeenCalledWith('a')
-})
-
-it('waits for a summary of the partial text before it can be replaced', async () => {
-	mocks.pending.a = true
-	render(<StoppedNotice job={job({ status: 'cancelled' })} dir="ltr" canRetry />)
-	await press(m.downloadRetry())
-	expect(mocks.queue.retryJob).not.toHaveBeenCalled()
-	delete mocks.pending.a
 })
 
 it('leads to the models when memory ran out', async () => {

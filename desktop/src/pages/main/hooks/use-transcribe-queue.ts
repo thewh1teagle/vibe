@@ -275,6 +275,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 				abortCurrentRef.current = false
 
 				const startedAt = performance.now()
+				/** What changes with a new text: the summary of the old one goes. */
+				const newText = { summary: undefined, textRun: (next.textRun ?? 0) + 1 }
 				/**
 				 * Cancelled or failed: the lines written so far stay on screen and are saved like a finished
 				 * transcript, unless the file had more before this run. A summary goes with the text it was made from.
@@ -282,7 +284,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 				const stop = (changes: Partial<Job>, written = jobsRef.current.find((job) => job.id === next.id)?.segments ?? []) => {
 					const segments = longerText(written, next.segments)
 					const replaced = segments !== next.segments
-					patch(next.id, { ...changes, progress: 0, segments, ...(replaced ? { summary: undefined } : {}) })
+					patch(next.id, { ...changes, progress: 0, segments, ...(replaced ? newText : {}) })
 					if (replaced) autoSaveJob(next.id)
 				}
 				trackTranscribeStarted('main', next.path)
@@ -304,7 +306,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 					}
 					const seconds = Math.round((performance.now() - startedAt) / 1000)
 					// A summary made from the partial text of an earlier run does not describe this one.
-					patch(next.id, { status: 'done', progress: 100, segments: result.segments, seconds, summary: undefined })
+					patch(next.id, { status: 'done', progress: 100, segments: result.segments, seconds, ...newText })
 					completedAny = true
 					runDone += 1
 					runSeconds += seconds
@@ -324,7 +326,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 							trackGpuOutOfMemory('main', { signal: code === serverErrorCodes.GPU_OUT_OF_MEMORY ? 'error_code' : 'process_death' })
 							toast.warning(m.gpuFallbackToCpu(), { position: 'bottom-center', duration: 8000 })
 							// Back to the queue for one more try; on the CPU an overflow is the plain error.
-							patch(next.id, { status: 'queued', progress: 0 })
+							// The lines it has are saved first: the CPU run may be cancelled before it gets this far.
+							stop({ status: 'queued' })
 							continue
 						}
 						const failure = classifyRunFailure(code, message)

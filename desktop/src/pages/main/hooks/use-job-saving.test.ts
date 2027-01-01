@@ -147,6 +147,21 @@ describe('running a stopped file again', () => {
 		expect(mocks.calls[1].path).toBe(saved.mediaPath)
 	})
 
+	it('saves the lines of a GPU attempt even when the CPU retry is cancelled with fewer', async () => {
+		const result = await start('a')
+		const stream = (text: string) => act(() => mocks.listeners.get('new_segment')?.({ payload: lines(text)[0] }))
+		stream('one')
+		stream('two')
+		await settle(() => mocks.calls[0].reject({ code: 'gpu_out_of_memory', message: '' }))
+		await waitFor(() => expect(mocks.calls).toHaveLength(2))
+		stream('one')
+		act(() => result.current.cancelCurrent())
+		await settle(() => mocks.calls[1].resolve({ segments: lines('one') }))
+		const [job] = result.current.jobs
+		expect([job.status, texts(job.segments), hasUnsavedText(job)]).toEqual(['cancelled', ['one', 'two'], false])
+		expect(texts(mocks.save.mock.calls[0][0].segments)).toEqual(['one', 'two'])
+	})
+
 	it('retries a failed file, and marks the ones that ran out of memory', async () => {
 		const result = await start('a', 'b')
 		await settle(() => mocks.calls[0].reject({ code: 'out_of_memory', message: 'failed to allocate' }))
