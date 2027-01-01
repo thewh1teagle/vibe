@@ -5,7 +5,7 @@ vi.mock('@tauri-apps/plugin-store', () => ({ load: vi.fn() }))
 
 const { invoke } = await import('@tauri-apps/api/core')
 const { load } = await import('@tauri-apps/plugin-store')
-const { errorCode, fileExt, newAttemptId, trackTranscribeCancelled, trackTranscribeFailed } = await import('./analytics')
+const { errorCode, fileExt, newAttemptId, trackFasterModel, trackTranscribeCancelled, trackTranscribeFailed } = await import('./analytics')
 
 describe('fileExt', () => {
 	it('reports a known media extension, lowercase', () => {
@@ -81,6 +81,13 @@ describe('attempts', () => {
 				},
 			},
 		])
+	})
+
+	it('says what became of an offered model, and not which', async () => {
+		analyticsEnabled(true)
+		vi.mocked(invoke).mockReset().mockResolvedValue(undefined)
+		await trackFasterModel('ACCEPTED', 'switch')
+		expect(sent()).toEqual([{ name: 'faster_model_accepted', props: { kind: 'switch' } }])
 	})
 
 	it('sends nothing when analytics is off', async () => {

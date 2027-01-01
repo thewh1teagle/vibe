@@ -18,6 +18,7 @@ import { useRecording } from '~/pages/home/hooks/use-recording'
 import { hasUnsavedText } from './hooks/queue-engine'
 import { useDropTarget } from './hooks/use-drop-target'
 import { useOpenedFiles } from './hooks/use-opened-files'
+import { useFasterModel, type FasterModel } from './hooks/use-faster-model'
 import { useTimeLeft } from './hooks/use-time-left'
 import { useSummaries, type Summaries } from './hooks/use-summaries'
 import { useTranscribeQueue, type TranscribeQueue } from './hooks/use-transcribe-queue'
@@ -40,6 +41,8 @@ export interface Session {
 	timeLeft: number | null
 	/** The same for the whole batch, the running file included. */
 	batchTimeLeft: number | null
+	/** A faster model to offer while the running file is really slow. */
+	fasterModel: FasterModel | null
 	/** AI summaries of finished transcripts (settings → Summarize). */
 	summaries: Summaries
 	preference: Preference
@@ -69,7 +72,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	const preference = usePreferenceProvider()
 	const recordingController = useRecordingController()
 	const queue = useTranscribeQueue()
-	const { timeLeft, batchTimeLeft } = useTimeLeft(queue.jobs, queue.batch)
+	const { timeLeft, wholeMs, batchTimeLeft } = useTimeLeft(queue.jobs, queue.batch)
+	const fasterModel = useFasterModel(queue, wholeMs)
 	const summaries = useSummaries(queue)
 	const [panel, setPanel] = useState<IdlePanel>('none')
 	const [collectingFolder, setCollectingFolder] = useState(false)
@@ -275,6 +279,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			queue,
 			timeLeft,
 			batchTimeLeft,
+			fasterModel,
 			summaries,
 			preference,
 			dragging,
@@ -293,6 +298,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			queue,
 			timeLeft,
 			batchTimeLeft,
+			fasterModel,
 			summaries,
 			preference,
 			dragging,
