@@ -90,6 +90,21 @@ pub fn is_illegal_instruction(status: ExitStatus) -> bool {
     status.code().is_some_and(|code| code as u32 == STATUS_ILLEGAL_INSTRUCTION)
 }
 
+/// SIGKILL: on Linux nearly always the OOM killer, which leaves no output. No other setup of the
+/// engine needs less memory, so there is no point in trying one.
+pub fn is_killed(status: ExitStatus) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        status.signal() == Some(9)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = status;
+        false
+    }
+}
+
 /// What to tell the user about a Windows crash code. Unix exit codes stop at 255, so none of
 /// these can match there and the function needs no platform gate (which also lets it be tested
 /// everywhere).

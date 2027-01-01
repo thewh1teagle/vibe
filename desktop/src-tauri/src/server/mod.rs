@@ -133,16 +133,28 @@ pub async fn death_report(state: &tokio::sync::Mutex<crate::setup::ServerState>,
         .await
 }
 
-/// How the engine is set up right now and whether it died on an illegal instruction, for deciding
-/// what to try after a failed transcription. `None` when no engine was started.
-pub async fn setup_after_failure(state: &tokio::sync::Mutex<crate::setup::ServerState>) -> Option<(Setup, bool)> {
+/// How the engine is set up right now and how it died, if it did.
+pub struct FailedEngine {
+    pub setup: Setup,
+    pub illegal_instruction: bool,
+    /// See [`exit::is_killed`].
+    pub killed: bool,
+}
+
+/// What to know about the engine before trying again after a failed transcription. `None` when no
+/// engine was started.
+pub async fn engine_after_failure(state: &tokio::sync::Mutex<crate::setup::ServerState>) -> Option<FailedEngine> {
     let mut state = state.lock().await;
     let process = state.process.as_mut()?;
     let setup = Setup {
         no_gpu: !process.loaded_model()?.gpu,
         cpu_variant: process.cpu_variant(),
     };
-    Some((setup, process.died_with_illegal_instruction()))
+    Some(FailedEngine {
+        setup,
+        illegal_instruction: process.died_with_illegal_instruction(),
+        killed: process.was_killed(),
+    })
 }
 
 /// What the sidecar printed lately, for an error that is not a death but that its

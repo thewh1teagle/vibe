@@ -181,16 +181,19 @@ async fn aborted(abort: &AtomicBool) {
     }
 }
 
+/// What `work` resolves to, or `None` as soon as `abort` is set.
+async fn unless_aborted<F: std::future::Future>(work: F, abort: &AtomicBool) -> Option<F::Output> {
+    tokio::select! {
+        biased;
+        () = aborted(abort) => None,
+        output = work => Some(output),
+    }
+}
+
 /// The next item of `stream`, or `None` as soon as `abort` is set, whichever comes first. Waiting
 /// on the stream alone meant Cancel did nothing until the server's next event.
 async fn next_unless_aborted<S: futures_util::Stream + Unpin>(stream: &mut S, abort: &AtomicBool) -> Option<S::Item> {
-    if abort.load(Ordering::Relaxed) {
-        return None;
-    }
-    tokio::select! {
-        item = stream.next() => item,
-        () = aborted(abort) => None,
-    }
+    unless_aborted(stream.next(), abort).await.flatten()
 }
 
 /// Told to the main window when the one CPU retry of a GPU failure has ended, so it can remember
@@ -272,22 +275,24 @@ pub async fn transcribe(
         if abort.load(Ordering::Relaxed) {
             return Err(failure.error);
         }
-        let setup = crate::server::setup_after_failure(&server_state).await;
-        let on_gpu = setup.is_some_and(|(setup, _)| !setup.no_gpu);
-        let retry = setup.filter(|&(_, illegal_instruction)| {
+        let engine = crate::server::engine_after_failure(&server_state).await;
+        failure.died &= !engine.as_ref().is_some_and(|engine| engine.killed);
+        let on_gpu = engine.as_ref().is_some_and(|engine| !engine.setup.no_gpu);
+        let setup = engine.as_ref().map(|engine| engine.setup);
+        let retry = engine.filter(|engine| {
             should_retry_on_cpu(&failure.error, failure.died, on_gpu, false)
-                || (!on_gpu && should_retry_cpu_crash(&failure, illegal_instruction))
+                || (!on_gpu && should_retry_cpu_crash(&failure, engine.illegal_instruction))
         });
         let next = match retry {
-            Some((setup, illegal_instruction)) => {
+            Some(engine) => {
                 if recovery.is_none() {
                     let model = loaded_model(&server_state).await.map(|model| model.path);
-                    recovery = Some(Retries::new(model, setup));
+                    recovery = Some(Retries::new(model, engine.setup));
                 }
                 recovery.as_mut().and_then(|retries| {
                     retries.next(Failure {
                         died: failure.died,
-                        illegal_instruction,
+                        illegal_instruction: engine.illegal_instruction,
                         gpu_error: failure.error.code == GPU_ERROR,
                         out_of_memory: false,
                     })
@@ -309,7 +314,7 @@ pub async fn transcribe(
             next.label(),
             failure.error.message
         );
-        if let Some((from, _)) = setup {
+        if let Some(from) = setup {
             if on_gpu && next.no_gpu {
                 crate::analytics::track_event_handle_with_props(
                     &app_handle,
@@ -324,7 +329,19 @@ pub async fn transcribe(
             .emit_to("main", "transcribe_restart", transcription_id.as_deref())
             .log_error();
         let _ = set_progress_bar(&app_handle, Some(0.0));
-        let reloaded = super::server_cmd::reload_loaded_model(&app_handle, next).await;
+        // On its own task, so Cancel returns at once. The reload goes on and keeps the engine locked:
+        // the next file of the queue waits for it and finds its model.
+        let app_handle_c = app_handle.clone();
+        let reload =
+            tauri::async_runtime::spawn(async move { super::server_cmd::reload_loaded_model(&app_handle_c, next).await });
+        let Some(reloaded) = unless_aborted(reload, &abort).await else {
+            let _ = set_progress_bar(&app_handle, None);
+            return Ok(Transcript {
+                processing_time_sec: 0,
+                segments: Vec::new(),
+            });
+        };
+        let reloaded = reloaded.unwrap_or_else(|error| Err(error.into()));
         if let (Ok(setup), Some(retries)) = (&reloaded, recovery.as_mut()) {
             retries.loaded_with(*setup);
         }
@@ -341,14 +358,6 @@ pub async fn transcribe(
                     failure.error.message,
                     next.label()
                 ),
-            });
-        }
-        if abort.load(Ordering::Relaxed) {
-            // Cancelled during the reload: an abort resolves like one mid-stream, with what it has.
-            let _ = set_progress_bar(&app_handle, None);
-            return Ok(Transcript {
-                processing_time_sec: 0,
-                segments: Vec::new(),
             });
         }
     }
@@ -516,8 +525,8 @@ async fn run_attempt(
 #[cfg(test)]
 mod tests {
     use super::{
-        abort_targets, next_unless_aborted, should_retry_cpu_crash, should_retry_on_cpu, AttemptError, CommandError, Failure,
-        Retries, Setup,
+        abort_targets, next_unless_aborted, should_retry_cpu_crash, should_retry_on_cpu, unless_aborted, AttemptError,
+        CommandError, Failure, Recovery, Retries, Setup,
     };
     use crate::cmd::config::CpuVariant;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -669,10 +678,20 @@ mod tests {
             cpu_variant: CpuVariant::Auto,
         };
         let mut retries = Retries::new(None, gpu);
+        retries.recovery = Recovery::with_builds(gpu, true);
         assert_eq!(retries.next(crash).unwrap().label(), "cpu/auto");
         assert!(retries.gpu_was_the_problem());
+        assert_eq!(retries.next(crash).unwrap().label(), "cpu/auto");
         assert_eq!(retries.next(crash).unwrap().label(), "cpu/baseline");
         assert!(!retries.gpu_was_the_problem());
-        assert_eq!(retries.tried(), "gpu/auto, cpu/auto, cpu/baseline");
+        assert_eq!(retries.tried(), "gpu/auto, cpu/auto, cpu/auto, cpu/baseline");
+    }
+
+    #[tokio::test]
+    async fn a_cancel_does_not_wait_for_the_reload() {
+        let abort = AtomicBool::new(true);
+        assert_eq!(unless_aborted(std::future::pending::<()>(), &abort).await, None);
+        abort.store(false, Ordering::Relaxed);
+        assert_eq!(unless_aborted(async { 7 }, &abort).await, Some(7));
     }
 }

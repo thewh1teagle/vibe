@@ -2,7 +2,7 @@ use super::CommandError;
 use crate::cmd::config::CpuVariant;
 use crate::error::CommandResult;
 use crate::error::LogError;
-use crate::server::{load_with_recovery, LoadError, ServerApiError, Setup, SERVER_BINARY_MISSING};
+use crate::server::{load_with_recovery, LoadError, Recovery, ServerApiError, Setup, SERVER_BINARY_MISSING};
 use crate::setup::ServerState;
 use eyre::{Context, ContextCompat, Result};
 use serde::Serialize;
@@ -199,7 +199,7 @@ pub async fn load_model(
     let previous = std::sync::Mutex::new(asked);
     let loaded = load_with_recovery(
         &mut state_guard.process,
-        asked,
+        Recovery::new(asked),
         &model_path,
         gpu_device,
         |variant| spawn_server(&app_handle, unload_timeout_minutes, variant),
@@ -228,10 +228,10 @@ pub async fn load_model(
 
     keep_cpu_variant(&app_handle, cpu_variant, loaded.setup.cpu_variant);
     if loaded.gpu_crashed {
-        // Without this the next launch crashes the engine again before it gets to the CPU.
+        // Without this the next launch crashes the engine again before it gets to the CPU. The window
+        // tells the user when it gets this, so the result below does not say it a second time.
         super::transcribe::emit_gpu_fallback_result(&app_handle, &Some(model_path.clone()), true, &None);
-    }
-    if loaded.gpu_failed {
+    } else if loaded.gpu_failed {
         return Ok("gpu_fallback".to_string());
     }
     Ok(model_path)
@@ -259,13 +259,13 @@ pub(crate) fn track_cpu_build_step(app_handle: &tauri::AppHandle, from: Setup, t
     );
 }
 
-/// Keep the CPU build that worked, so the next launch does not die again first (#1499, #1731), and
-/// tell the window, which tells the user: the choice shows in Settings and can be changed there.
+/// Keep the CPU build that worked, so the next launch does not die again first (#1499, #1731), until
+/// the app is updated, and tell the window, which tells the user: the choice shows in Settings and can be changed there.
 pub(crate) fn keep_cpu_variant(app_handle: &tauri::AppHandle, asked: CpuVariant, worked: CpuVariant) {
     if asked == worked {
         return;
     }
-    crate::cmd::config::set_cpu_variant(app_handle, worked).log_error();
+    crate::cmd::config::keep_cpu_variant_fallback(app_handle, asked, worked).log_error();
     app_handle
         .emit_to("main", "cpu_variant_fallback", worked.as_str())
         .log_error();
@@ -289,7 +289,7 @@ pub(crate) async fn reload_loaded_model(app_handle: &tauri::AppHandle, setup: Se
     state_guard.process = None;
     let loaded = load_with_recovery(
         &mut state_guard.process,
-        setup,
+        Recovery::new(setup),
         &model.path,
         model.gpu_device,
         |variant| spawn_server(app_handle, unload_timeout_minutes, variant),

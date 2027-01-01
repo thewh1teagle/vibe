@@ -17,8 +17,11 @@ const CRASH: Failure = Failure {
 
 /// Every setup tried when each attempt fails with `failure`.
 fn walk(start: Setup, failure: Failure) -> Vec<String> {
-    let mut recovery = Recovery::new(start);
-    let mut steps = vec![start.label()];
+    walk_from(Recovery::with_builds(start, true), failure)
+}
+
+fn walk_from(mut recovery: Recovery, failure: Failure) -> Vec<String> {
+    let mut steps = vec![recovery.current().label()];
     while let Some(next) = recovery.next(failure) {
         steps.push(next.label());
         assert!(steps.len() < 20, "the walk must end: {steps:?}");
@@ -30,13 +33,25 @@ fn walk(start: Setup, failure: Failure) -> Vec<String> {
 fn a_crash_goes_to_the_cpu_and_then_to_lower_builds() {
     assert_eq!(
         walk(setup(false, AUTO), CRASH),
-        ["gpu/auto", "cpu/auto", "cpu/baseline", "cpu/baseline", "cpu/sse", "cpu/sse"]
+        ["gpu/auto", "cpu/auto", "cpu/auto", "cpu/baseline", "cpu/sse"]
     );
     // Someone who already runs on the CPU gets the lower builds too, after one repeat.
     assert_eq!(
         walk(setup(true, BASELINE), CRASH),
-        ["cpu/baseline", "cpu/baseline", "cpu/sse", "cpu/sse"]
+        ["cpu/baseline", "cpu/baseline", "cpu/sse"]
     );
+}
+
+#[test]
+fn an_engine_with_one_build_does_not_repeat_itself() {
+    let one_build = |no_gpu| Recovery::with_builds(setup(no_gpu, AUTO), false);
+    assert_eq!(walk_from(one_build(false), CRASH), ["gpu/auto", "cpu/auto"]);
+    assert_eq!(walk_from(one_build(true), CRASH), ["cpu/auto"]);
+    let illegal = Failure {
+        illegal_instruction: true,
+        ..CRASH
+    };
+    assert_eq!(walk_from(one_build(true), illegal), ["cpu/auto"]);
 }
 
 #[test]
@@ -55,7 +70,7 @@ fn an_illegal_instruction_lowers_the_build_without_a_repeat() {
 
 #[test]
 fn a_gpu_crash_after_a_lowered_build_keeps_that_build_on_the_cpu() {
-    let mut recovery = Recovery::new(setup(false, AUTO));
+    let mut recovery = Recovery::with_builds(setup(false, AUTO), true);
     let illegal = Failure {
         illegal_instruction: true,
         ..CRASH
@@ -193,7 +208,7 @@ exec sleep 60
             let mut process = None;
             let result = load_with_recovery(
                 &mut process,
-                start,
+                Recovery::with_builds(start, true),
                 "/models/model.bin",
                 None,
                 |variant| ServerProcess::spawn(&self.binary, None, 5, variant),
@@ -240,10 +255,26 @@ exec sleep 60
         assert_eq!(loaded.setup, setup(true, SSE));
         assert!(!loaded.gpu_failed);
         assert_eq!(process.unwrap().cpu_variant(), SSE);
-        assert_eq!(
-            engine.seen(),
-            ["cpu/auto", "cpu/auto", "cpu/baseline", "cpu/baseline", "cpu/sse"]
-        );
+        assert_eq!(engine.seen(), ["cpu/auto", "cpu/auto", "cpu/baseline", "cpu/sse"]);
+    }
+
+    #[tokio::test]
+    async fn one_cpu_crash_after_a_gpu_crash_keeps_the_build() {
+        let loads = std::sync::atomic::AtomicU32::new(0);
+        let works = move |_| loads.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 2;
+        let engine = Engine::start("once", dies_unless(SEGV, works)).await;
+        let loaded = engine.load(setup(false, AUTO)).await.0.unwrap();
+        assert_eq!(loaded.setup, setup(true, AUTO));
+        assert_eq!(engine.seen(), ["gpu/auto", "cpu/auto", "cpu/auto"]);
+    }
+
+    #[tokio::test]
+    async fn an_engine_the_system_killed_is_not_loaded_again() {
+        for (name, no_gpu, seen) in [("killed", true, "cpu/auto"), ("killed-gpu", false, "gpu/auto")] {
+            let engine = Engine::start(name, dies_unless(9, |_| false)).await;
+            assert!(engine.load(setup(no_gpu, AUTO)).await.0.is_err());
+            assert_eq!(engine.seen(), [seen]);
+        }
     }
 
     #[tokio::test]
@@ -269,7 +300,7 @@ exec sleep 60
         let error = report.downcast_ref::<LoadError>().unwrap();
         assert!(error.died);
         assert!(error.message.starts_with("vibe-server process died during model loading"));
-        let tried = "Tried: gpu/baseline signal 11, cpu/baseline signal 11, cpu/sse signal 11, cpu/sse signal 11";
+        let tried = "Tried: gpu/baseline signal 11, cpu/baseline signal 11, cpu/baseline signal 11, cpu/sse signal 11";
         assert!(error.message.ends_with(tried), "{}", error.message);
     }
 

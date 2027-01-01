@@ -1,4 +1,4 @@
-use super::exit::{death_detail, describe_exit, exit_hint, is_illegal_instruction, DeathPhase};
+use super::exit::{death_detail, describe_exit, exit_hint, is_illegal_instruction, is_killed, DeathPhase};
 use super::{LoadError, ReadySignal, ServerProcess, StderrTail};
 use crate::cmd::config::CpuVariant;
 use eyre::{bail, Context, ContextCompat, Result};
@@ -269,6 +269,11 @@ impl ServerProcess {
     /// The child is gone and died on an instruction this CPU cannot run.
     pub fn died_with_illegal_instruction(&mut self) -> bool {
         self.exit_status().is_some_and(is_illegal_instruction)
+    }
+
+    /// Stopped by the system rather than by a fault of its own.
+    pub fn was_killed(&mut self) -> bool {
+        self.exit_status().is_some_and(is_killed)
     }
 
     /// Bounded wait for the collector to reach EOF before snapshotting: the child

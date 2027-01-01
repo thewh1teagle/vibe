@@ -3,7 +3,8 @@
 //!
 //! A crash in a graphics driver or in native code takes the whole sidecar down, and on the affected
 //! machine it does so every time. Every step here starts a fresh process, and the walk always ends:
-//! each step either gives up the GPU, uses up the one repeat, or moves to a lower build.
+//! each step either gives up the GPU, uses up the one repeat, or moves to a lower build. Only the
+//! x86_64 engine has lower builds.
 
 use super::exit::short_exit;
 use super::{LoadError, ServerProcess};
@@ -28,7 +29,7 @@ impl Setup {
 /// How an attempt failed, as far as the next step depends on it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Failure {
-    /// The process is gone.
+    /// The process crashed. One the system killed (the Linux OOM killer) did not.
     pub died: bool,
     /// It died on an instruction the CPU cannot run, which another try cannot change.
     pub illegal_instruction: bool,
@@ -42,15 +43,22 @@ pub struct Failure {
 #[derive(Debug)]
 pub struct Recovery {
     current: Setup,
-    /// Crashes seen on `current.cpu_variant`, with and without the GPU.
-    crashes: u32,
+    /// Whether the engine has more than one build of its CPU backend.
+    has_builds: bool,
+    /// Crashes seen with the GPU off. One with the GPU on is blamed on the GPU.
+    cpu_crashes: u32,
 }
 
 impl Recovery {
     pub fn new(setup: Setup) -> Self {
+        Self::with_builds(setup, cfg!(target_arch = "x86_64"))
+    }
+
+    pub(crate) fn with_builds(setup: Setup, has_builds: bool) -> Self {
         Self {
             current: setup,
-            crashes: 0,
+            has_builds,
+            cpu_crashes: 0,
         }
     }
 
@@ -58,17 +66,19 @@ impl Recovery {
         self.current
     }
 
+    fn lower_build(&self) -> Option<CpuVariant> {
+        self.current.cpu_variant.lower().first().copied().filter(|_| self.has_builds)
+    }
+
     /// The setup to try after `failure`, or `None` when nothing is left that could go better.
     ///
-    /// A lower CPU build is many times slower and is kept for later launches, so a crash that is not
-    /// an illegal instruction has to happen twice on a build before that build is given up.
+    /// The lower CPU builds are many times slower, so a crash that is not an illegal instruction has
+    /// to happen twice on the CPU before the first step down.
     pub fn next(&mut self, failure: Failure) -> Option<Setup> {
-        if failure.died {
-            self.crashes += 1;
-        }
         if failure.died && failure.illegal_instruction {
-            if let Some(&lower) = self.current.cpu_variant.lower().first() {
-                return Some(self.move_to(lower));
+            if let Some(lower) = self.lower_build() {
+                self.current.cpu_variant = lower;
+                return Some(self.current);
             }
         }
         if !self.current.no_gpu {
@@ -81,17 +91,12 @@ impl Recovery {
         if !failure.died || failure.illegal_instruction || failure.out_of_memory {
             return None;
         }
-        if self.crashes < 2 {
-            return Some(self.current);
+        let lower = self.lower_build()?;
+        self.cpu_crashes += 1;
+        if self.cpu_crashes > 1 {
+            self.current.cpu_variant = lower;
         }
-        let &lower = self.current.cpu_variant.lower().first()?;
-        Some(self.move_to(lower))
-    }
-
-    fn move_to(&mut self, lower: CpuVariant) -> Setup {
-        self.current.cpu_variant = lower;
-        self.crashes = 0;
-        self.current
+        Some(self.current)
     }
 }
 
@@ -112,18 +117,17 @@ pub struct Loaded {
     pub gpu_crashed: bool,
 }
 
-/// Load `path`, starting over in a fresh process on the next setup for as long as the failure leaves
-/// one to try. `process` holds the running engine and is replaced by every restart; `spawn` starts
+/// Load `path`, starting over in a fresh process on the next setup of `recovery` for as long as the
+/// failure leaves one to try. `process` holds the running engine and is replaced by every restart; `spawn` starts
 /// one; `on_step` hears about each step before it is taken.
 pub async fn load_with_recovery(
     process: &mut Option<ServerProcess>,
-    setup: Setup,
+    mut recovery: Recovery,
     path: &str,
     gpu_device: Option<i32>,
     spawn: impl Fn(CpuVariant) -> Result<ServerProcess>,
     on_step: impl Fn(&LoadError, Setup),
 ) -> Result<Loaded> {
-    let mut recovery = Recovery::new(setup);
     let mut attempts: Vec<String> = Vec::new();
     // The last failure seen with the GPU allowed: whether it was a crash or a GPU error.
     let mut gpu_failure: Option<(CpuVariant, bool)> = None;
@@ -148,7 +152,7 @@ pub async fn load_with_recovery(
         };
         let out_of_memory = is_out_of_memory(&error.message);
         let failure = Failure {
-            died: error.died,
+            died: error.died && !server.was_killed(),
             illegal_instruction: error.died && server.died_with_illegal_instruction(),
             gpu_error: matches!(error.code.as_str(), "gpu_error" | "gpu_out_of_memory"),
             out_of_memory,
