@@ -25,6 +25,7 @@ const tauri = vi.hoisted(() => ({
 	outputMode: undefined as string | undefined,
 	/** Where the dictated text went, in order. */
 	outputs: [] as string[],
+	heard: 'hello',
 	indicatorEnabled: true,
 	/** What `transcribe` rejects with, in order; it works once they run out. */
 	transcribeErrors: [] as unknown[],
@@ -44,7 +45,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 		if (command === 'discard_recording') tauri.discarded.push(args?.sessionId)
 		if (command === 'load_model') tauri.loads.push(args?.noGpu)
 		if (command === 'transcribe' && tauri.transcribeErrors.length > 0) throw tauri.transcribeErrors.shift()
-		if (command === 'transcribe') return { segments: [{ start: 0, stop: 100, text: 'hello' }] }
+		if (command === 'transcribe') return { segments: [{ start: 0, stop: 100, text: tauri.heard }] }
 		return null
 	}),
 }))
@@ -104,6 +105,7 @@ vi.mock('~/providers/preference', () => {
 		modelMetadata: null,
 		modelOptions: {},
 		projectsPath: null,
+		dictionary: [{ from: 'cooper netties', to: 'Kubernetes' }],
 		saveTranscripts: true,
 		ai: { connection: {}, tasks: { dictation: { enabled: false, prompt: '' } } },
 	}
@@ -336,6 +338,18 @@ describe('dictated text goes where the output mode says', () => {
 		await dictate()
 		expect(tauri.outputs).toEqual(outputs)
 		expect(notify).toHaveBeenCalledTimes(notifications)
+	})
+
+	it.each([
+		['the first try', []],
+		['the retry on the CPU', [{ code: 'gpu_out_of_memory', message: 'out of GPU memory' }]],
+	])('goes through the dictionary after %s', async (_name, errors) => {
+		tauri.heard = 'deploy it to cooper netties.'
+		tauri.transcribeErrors = [...errors]
+		await dictate()
+		tauri.heard = 'hello'
+		expect(tauri.loads).toHaveLength(errors.length + 1)
+		expect(tauri.outputs).toEqual(['copy:deploy it to Kubernetes.'])
 	})
 
 	it('moves to the CPU, for good, when the GPU has no room for the model', async () => {

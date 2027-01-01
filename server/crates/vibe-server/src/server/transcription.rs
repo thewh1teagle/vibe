@@ -93,9 +93,9 @@ pub(super) async fn transcribe(
     drop(file);
 
     let no_gpu = model.no_gpu;
-    let diar_segments = diarize_model
-        .as_deref()
-        .map_or_else(Vec::new, |model_path| diarization::diarize(model_path, &samples, no_gpu));
+    let diar_segments = diarize_model.as_deref().map_or_else(Vec::new, |model_path| {
+        diarization::diarize(model_path, &samples, no_gpu, &|| false)
+    });
 
     let verbose = config.verbose();
     let ctx = model

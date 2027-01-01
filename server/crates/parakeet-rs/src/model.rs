@@ -165,7 +165,7 @@ impl Model {
     ) -> Result<LongFormTranscription> {
         let all_started = Instant::now();
         let vad_started = Instant::now();
-        let ranges = vad.segments(samples)?;
+        let ranges = vad.segments_cancellable(samples, &mut should_abort)?;
         eprintln!(
             "[parakeet][vad] elapsed_ms={} audio_s={:.3} chunks={}",
             vad_started.elapsed().as_millis(),

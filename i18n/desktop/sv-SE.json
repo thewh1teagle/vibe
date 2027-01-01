@@ -235,8 +235,8 @@
 	"recordingShortcutEnabledInfo": "Starta eller stoppa en inspelning var du än är.",
 	"recordingShortcut": "Kortkommando",
 	"recordingShortcutInfo": "Spelar in de källor som valts på fliken Spela in. Tryck en gång för att starta och en gång till för att stoppa.",
-	"meetPermission": "Google Meet-identifiering",
-	"meetPermissionInfo": "Kräver behörighet för Skärminspelning. Zoom och Teams fungerar utan.",
+	"meetPermission": "Identifiering av Google Meet och Cal Video",
+	"meetPermissionInfo": "Kräver behörighet för Skärminspelning för att läsa webbläsarfönstrens titlar. Zoom och Teams fungerar utan.",
 	"microphonePermission": "Mikrofon",
 	"microphonePermissionInfo": "Krävs för att spela in ljud från mikrofonen.",
 	"systemAudioPermission": "Systemljud",
@@ -653,7 +653,8 @@
 	"exportAllFinished": "Exportera alla färdiga ({count})",
 	"batchLabel": "Batch",
 	"batchProgress": "{done} av {total}",
-	"batchTimeLeft": "cirka {minutes} min kvar",
+	"batchTimeLeft": "cirka {time} kvar",
+	"timeLeftUnderMinute": "mindre än en minut kvar",
 	"batchFinishedTitle": "Batchen är klar",
 	"batchFinishedHeadline": "Batchen är klar · {total} filer på {minutes} min",
 	"batchFinishedFiles": "{count} filer transkriberade",
@@ -839,5 +840,11 @@
 	"rosettaNoticeTitle": "Vibe körs i Intel-läge på en Mac med Apple silicon",
 	"rosettaNoticeBody": "Versionen för Apple silicon är mycket snabbare.",
 	"rosettaNoticeDownload": "Ladda ner",
-	"close": "Stäng"
+	"close": "Stäng",
+	"dictionary": "Ordlista",
+	"dictionaryInfo": "Rättar namn och termer som modellen skriver fel.",
+	"dictionaryNote": "Ersätter hela ord i nya transkriberingar och vid diktering. Sparade transkriberingar ändras inte.",
+	"dictionaryFrom": "Låter som",
+	"dictionaryTo": "Skriv som",
+	"dictionaryAdd": "Lägg till"
 }

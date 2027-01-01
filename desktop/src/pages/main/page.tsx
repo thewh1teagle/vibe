@@ -1,44 +1,15 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { m } from '~/paraglide/messages.js'
 import { useAppShortcut } from '~/lib/app-shortcut'
-import Layout, { SIDEBAR_STORAGE_KEY, TOGGLE_SIDEBAR_EVENT } from '~/components/layout'
+import Layout, { TOGGLE_SIDEBAR_EVENT } from '~/components/layout'
 import IdleHero from './components/idle-hero'
 import PlayerBar from './components/player-bar'
 import RecentsSidebar from './components/recents-sidebar'
 import RunChip from './components/run-chip'
 import SessionView from './components/session-view'
+import { useSidebarVisible } from './hooks/use-sidebar-visible'
 import { SessionProvider, useSession } from './session'
-
-/** Collapsed = hidden entirely; the state lives in localStorage so it survives a reload. */
-function useSidebarVisible() {
-	const [visible, setVisible] = useState(() => {
-		try {
-			// Open by default: only an explicit collapse keeps it shut.
-			return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) !== 'collapsed'
-		} catch {
-			return true
-		}
-	})
-
-	useEffect(() => {
-		function toggle() {
-			setVisible((previous) => {
-				const next = !previous
-				try {
-					window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? 'expanded' : 'collapsed')
-				} catch {
-					/* private mode — the toggle still works for this session */
-				}
-				return next
-			})
-		}
-		window.addEventListener(TOGGLE_SIDEBAR_EVENT, toggle)
-		return () => window.removeEventListener(TOGGLE_SIDEBAR_EVENT, toggle)
-	}, [])
-
-	return visible
-}
 
 function MainContent() {
 	const { mode, dragging } = useSession()

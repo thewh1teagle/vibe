@@ -3,6 +3,7 @@ import { AlertCircle, Check, CircleSlash, X } from 'lucide-react'
 import { m } from '~/paraglide/messages.js'
 import { Spinner } from '~/components/ui/spinner'
 import { cn } from '~/lib/style'
+import { timeLeftLabel } from '../hooks/use-time-left'
 import type { Job } from '../hooks/use-transcribe-queue'
 import { useSession } from '../session'
 import { isPreparing, stageLabel } from './preparing-state'
@@ -22,11 +23,11 @@ function StatusIcon({ job }: { job: Job }) {
 	}
 }
 
-function statusLabel(job: Job) {
+function statusLabel(job: Job, timeLeft: number | null) {
 	if (job.saveFailed && job.status !== 'running') return m.transcriptNotSaved()
 	switch (job.status) {
 		case 'running':
-			return isPreparing(job) ? stageLabel(job) : `${Math.round(job.progress)}%`
+			return isPreparing(job) ? stageLabel(job) : `${Math.round(job.progress)}%${timeLeft === null ? '' : ` · ${timeLeftLabel(timeLeft)}`}`
 		case 'done': {
 			const took = job.seconds != null ? m.transcribeTook({ total: String(job.seconds) }) : m.transcribed()
 			const exported = job.exported
@@ -52,7 +53,7 @@ function statusLabel(job: Job) {
 }
 
 export default function FileQueue() {
-	const { queue } = useSession()
+	const { queue, timeLeft } = useSession()
 
 	return (
 		<div className="flex h-full min-h-0 flex-col">
@@ -117,7 +118,7 @@ export default function FileQueue() {
 									'mt-1 ps-6 truncate text-[11px]',
 									job.status === 'error' || job.saveFailed ? 'text-destructive' : 'text-muted-foreground',
 								)}>
-								{statusLabel(job)}
+								{statusLabel(job, timeLeft)}
 							</p>
 
 							{job.status === 'running' && (
