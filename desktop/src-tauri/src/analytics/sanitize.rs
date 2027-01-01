@@ -618,4 +618,14 @@ mod tests {
             assert!(webview_event(name, Some(json!({ "source": "main" }))).is_none(), "{name}");
         }
     }
+
+    #[test]
+    fn the_setups_a_recovery_tried_are_kept() {
+        for tried in [
+            "vibe-server process died during model loading\n\nTried: gpu/auto 0xC0000005, cpu/auto 0xC0000005, cpu/sse 0xC000001D",
+            "no\n\nTried: gpu/auto gpu_error, cpu/auto signal 4, cpu/baseline signal 11",
+        ] {
+            assert_eq!(scrub_message(tried, &identity()), tried);
+        }
+    }
 }
