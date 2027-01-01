@@ -2,7 +2,7 @@ import * as dialogPlugin from '@tauri-apps/plugin-dialog'
 import { m } from '~/paraglide/messages.js'
 import { Switch } from '~/components/ui/switch'
 import { formatExtensions, type TextFormat } from '~/components/format-select'
-import type { AutoExportDestination, AutoExportSettings } from '~/lib/auto-export'
+import { canCarrySummary, type AutoExportDestination, type AutoExportSettings } from '~/lib/auto-export'
 import { projectExportFilename } from '~/lib/project-name'
 import { cn } from '~/lib/style'
 import { SettingsGroup, SettingsRow, type SettingsViewModel } from './shared'
@@ -127,6 +127,13 @@ export function AutoExportSection({ vm }: { vm: SettingsViewModel }) {
 			<SettingsGroup title={m.exportOptions()}>
 				<SettingsRow label={m.autoExportReplace()} description={m.autoExportReplaceInfo()}>
 					<Switch checked={settings.replace} onCheckedChange={(replace) => update({ replace })} />
+				</SettingsRow>
+				<SettingsRow label={m.autoExportSummary()} description={m.autoExportSummaryInfo()}>
+					<Switch
+						checked={settings.summary ?? false}
+						disabled={settings.formats.length > 0 && !settings.formats.some(canCarrySummary)}
+						onCheckedChange={(summary) => update({ summary })}
+					/>
 				</SettingsRow>
 				<SettingsRow label={m.showTimestamps()}>
 					<Switch checked={exportOptions.showTimestamps} onCheckedChange={(showTimestamps) => updateExport({ showTimestamps })} />

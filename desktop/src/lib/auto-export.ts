@@ -27,6 +27,8 @@ export interface AutoExportSettings {
 	folder: string | null
 	/** Overwrite a file that is already there. Off: leave it and report the job as skipped. */
 	replace: boolean
+	/** Add the AI summary to a job's exported files when it arrives. Absent in older settings: off. */
+	summary?: boolean
 }
 
 export const DEFAULT_AUTO_EXPORT: AutoExportSettings = {
@@ -48,6 +50,37 @@ export interface AutoExportResult {
 	folder: string
 	/** What was skipped or why the destination changed, for the row and the details list. */
 	detail?: string
+	/** Names this export, so a later rewrite can tell its own files from ones another export replaced. */
+	id?: symbol
+}
+
+/** The export that wrote each path last, and a fingerprint of what it left there once written. */
+const lastWriters = new Map<string, { id: symbol; print?: string }>()
+/** Windows and macOS see one file whatever the case, and macOS whatever the Unicode form. */
+const writerKey = (path: string) => path.normalize('NFC').toLowerCase()
+
+/** Tells whether a file still holds what was written to it. Not for security, and no copy is kept. */
+function fingerprint(content: string | Uint8Array) {
+	const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : content
+	let a = 0x811c9dc5
+	let b = 0x9e3779b9
+	for (const byte of bytes) {
+		a = Math.imul(a ^ byte, 0x01000193)
+		b = Math.imul(b ^ byte, 0x5bd1e995) + 1
+	}
+	return `${bytes.length}:${a >>> 0}:${b >>> 0}`
+}
+
+async function writeExport(path: string, content: string | Uint8Array, id: symbol, io: ExportIo) {
+	if (typeof content === 'string') await io.writeText(path, content)
+	else await io.writeBytes(path, content)
+	const writer = lastWriters.get(writerKey(path))
+	if (writer?.id === id) writer.print = fingerprint(content)
+}
+
+/** SRT holds numbered cues and nothing else, so a summary has no place in it. */
+export function canCarrySummary(format: TextFormat) {
+	return format !== 'srt'
 }
 
 /** What a job hands over to be exported: no React, no queue types. */
@@ -80,6 +113,7 @@ export interface ExportIo {
 	mkdir: (path: string) => Promise<void>
 	writeText: (path: string, text: string) => Promise<void>
 	writeBytes: (path: string, bytes: Uint8Array) => Promise<void>
+	readBytes: (path: string) => Promise<Uint8Array>
 }
 
 export function tauriExportIo(projectsPath: string | null): ExportIo {
@@ -92,6 +126,7 @@ export function tauriExportIo(projectsPath: string | null): ExportIo {
 		mkdir: (path) => fs.mkdir(path, { recursive: true }),
 		writeText: (path, text) => fs.writeTextFile(path, text),
 		writeBytes: (path, bytes) => fs.writeFile(path, bytes),
+		readBytes: (path) => fs.readFile(path),
 	}
 }
 
@@ -155,12 +190,14 @@ export async function exportTranscript(
 	messages: { skipped: (names: string) => string; fallback: string },
 ): Promise<AutoExportResult> {
 	const formats = settings.formats.length > 0 ? settings.formats : DEFAULT_AUTO_EXPORT.formats
+	const id = Symbol('export')
 	const attempt = async (destination: AutoExportDestination): Promise<AutoExportResult> => {
 		const written: string[] = []
 		const writtenFormats: TextFormat[] = []
 		const kept: string[] = []
 		let folder = ''
-		for (const format of formats) {
+		// A PDF fails when no installed font has the text, so it goes last: the other files are still written.
+		for (const format of [...formats].sort((a, b) => Number(a === 'pdf') - Number(b === 'pdf'))) {
 			const target = await targetPath(input, format, destination, settings.folder, io)
 			folder = await io.dirname(target)
 			if (!settings.replace && (await io.exists(target))) {
@@ -169,15 +206,15 @@ export async function exportTranscript(
 			}
 			await io.mkdir(folder)
 			const rendered = await renderExport(format, input, rendering)
-			if (typeof rendered === 'string') await io.writeText(target, rendered)
-			else await io.writeBytes(target, rendered)
+			lastWriters.set(writerKey(target), { id })
+			await writeExport(target, rendered, id, io)
 			written.push(target)
 			writtenFormats.push(format)
 		}
 		if (written.length === 0 && kept.length > 0) {
 			return { status: 'skipped', paths: [], formats: [], folder, detail: messages.skipped(kept.join(', ')) }
 		}
-		return { status: 'exported', paths: written, formats: writtenFormats, folder, detail: kept.length ? messages.skipped(kept.join(', ')) : undefined }
+		return { status: 'exported', paths: written, formats: writtenFormats, folder, detail: kept.length ? messages.skipped(kept.join(', ')) : undefined, id }
 	}
 
 	try {
@@ -193,6 +230,30 @@ export async function exportTranscript(
 		}
 		return { status: 'failed', paths: [], formats: [], folder: '', detail: String(error) }
 	}
+}
+
+/**
+ * Write a job's exported files again, now that it has a summary. Only files this export wrote and
+ * that are still as it left them: one the user moved or deleted does not come back, one they edited
+ * keeps their edits, and one that a same-named recording replaced keeps that recording's text.
+ * A file that cannot be written does not hold back the others; the first such error is thrown at the end.
+ */
+export async function rewriteExport(input: ExportInput, exported: AutoExportResult, rendering: ExportRendering, io: ExportIo): Promise<void> {
+	const errors: unknown[] = []
+	for (const [index, path] of exported.paths.entries()) {
+		const format = exported.formats[index]
+		try {
+			if (!canCarrySummary(format) || !(await io.exists(path))) continue
+			const rendered = await renderExport(format, input, rendering)
+			const current = fingerprint(await io.readBytes(path))
+			const writer = lastWriters.get(writerKey(path))
+			if (!writer || writer.id !== exported.id || writer.print !== current) continue
+			await writeExport(path, rendered, writer.id, io)
+		} catch (error) {
+			errors.push(error)
+		}
+	}
+	if (errors.length > 0) throw errors[0]
 }
 
 /** One line for the toast and the notification: "12 exported, 2 skipped, 1 in the projects folder". */
