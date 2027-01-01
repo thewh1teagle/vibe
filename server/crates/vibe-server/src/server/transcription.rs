@@ -95,7 +95,14 @@ pub(super) async fn transcribe(
     let no_gpu = model.no_gpu;
     let diar_segments = diarize_model
         .as_deref()
-        .map_or_else(Vec::new, |model_path| diarization::diarize(model_path, &samples, no_gpu));
+        .map_or_else(
+            || Ok(Vec::new()),
+            |model_path| diarization::diarize(model_path, &samples, no_gpu),
+        )
+        .map_err(|err| {
+            let (status, code, message) = audio_error(&err.into());
+            error(status, code, &message)
+        })?;
 
     let verbose = config.verbose();
     let ctx = model
