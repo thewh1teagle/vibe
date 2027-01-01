@@ -69,6 +69,15 @@ def withdraw(state, card_id):
     state["events"] = [event for event in state["events"] if not undelivered(event, card_id)]
 
 
+def work(state, card, minutes):
+    """An agent is on this card, for about this long. What it really took corrects the next forecasts."""
+    now, old = time.time(), card.pop("work", None)
+    if minutes:
+        card["work"] = {"at": now, "minutes": minutes}
+    elif old and now - old["at"] > 60:
+        state["pace"] = [*state.get("pace", []), round((now - old["at"]) / 60 / old["minutes"], 2)][-15:]
+
+
 def move(state, card, status):
     """The session sets a status. An approval it has not received yet stays on the card, with its
     undo: the screen must not ask for a click that is already on its way."""
@@ -76,6 +85,8 @@ def move(state, card, status):
         card["was"] = status
         return
     card["status"] = status
+    if status not in ("working", "fixing"):
+        work(state, card, None)
     if status != "approved":
         card.pop("queued", None)
 
@@ -377,7 +388,7 @@ class Handler(BaseHTTPRequestHandler):
                         about[card["id"]] = facts(card)
                     except subprocess.CalledProcessError:
                         pass  # not fetched yet
-            return self.reply(200, {"facts": about, **{k: state[k] for k in ("lang", "title", "v", "cards")}, "talk": state.get("talk", []), "hosts": hosts, "listening": listening,
+            return self.reply(200, {"facts": about, **{k: state[k] for k in ("lang", "title", "v", "cards")}, "talk": state.get("talk", []), "pace": state.get("pace", []), "now": time.time(), "hosts": hosts, "listening": listening,
                                      "unsent": [event.get("id") for event in state["events"] if not event.get("sent")]})
         if path.startswith("/image/"):
             file = DIR / "images" / Path(path).name
@@ -399,7 +410,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             root = build(side_sha(card, side)).resolve()
         except Exception as error:
-            # Reported like a broken scene, so Claude sees it and the frame does not wait forever.
+            # Reported like a broken scene, so the agent sees it and the frame does not wait forever.
             failed = json.dumps({"done": True, "rects": [], "problems": [f"build failed ({side}): {str(error)[:200]}"]}).replace("<", "\\u003c")
             page = f"<pre>{html.escape(str(error)[:1500])}</pre><script>parent.postMessage({failed}, '*')</script>"
             return self.reply(500, page.encode(), "text/html")
@@ -520,7 +531,7 @@ def put(source):
         for card in cards:
             old = find(state, card["id"])
             if card.get("changed"):  # said in the chat of the card, where it was asked for
-                card["thread"] = [*((old or {}).get("thread") or []), {"who": "claude", "text": card.pop("changed")}]
+                card["thread"] = [*((old or {}).get("thread") or []), {"who": "agent", "text": card.pop("changed")}]
             if old:
                 status = card.pop("status", None)
                 old.update(card)
@@ -536,21 +547,23 @@ def put(source):
     print(f"saved {len(cards)}")
 
 
-def set_status(card_id, status, say, options=()):
+def set_status(card_id, status, say, options=(), minutes=None):
     if len(say) > LIMITS["reply"]:
         sys.exit(f"--say: {len(say)} characters, at most {LIMITS['reply']}")
 
     def change(state):
         card = find(state, card_id) or sys.exit(f"no card {card_id}")
         move(state, card, status)
+        if minutes:
+            work(state, card, minutes)
         if say:
-            card.setdefault("thread", []).append({"who": "claude", "text": say, **({"options": options} if options else {})})
+            card.setdefault("thread", []).append({"who": "agent", "text": say, **({"options": options} if options else {})})
     update(change)
 
 
 def say(text, options):
     def change(state):
-        state.setdefault("talk", []).append({"who": "claude", "text": text, **({"options": options} if options else {})})
+        state.setdefault("talk", []).append({"who": "agent", "text": text, **({"options": options} if options else {})})
     update(change)
 
 
@@ -612,6 +625,7 @@ def main():
     sayer = commands.add_parser("say"); sayer.add_argument("text"); sayer.add_argument("options", nargs="*")
     setter.add_argument("id"); setter.add_argument("status", choices=STATUSES); setter.add_argument("--say", default="")
     setter.add_argument("--options", nargs="+", default=[], help="answers the maintainer can click")
+    setter.add_argument("--minutes", type=float, help="an agent starts on it now and needs about this long")
     commands.add_parser("wait"); commands.add_parser("show")
     starter = commands.add_parser("new")
     starter.add_argument("--lang", default="en"); starter.add_argument("--title", default="")
@@ -626,7 +640,7 @@ def main():
         server.serve_forever()
     elif args.command == "put": put(args.file)
     elif args.command == "say": say(args.text, args.options)
-    elif args.command == "set": set_status(args.id, args.status, args.say, args.options)
+    elif args.command == "set": set_status(args.id, args.status, args.say, args.options, args.minutes)
     elif args.command == "wait": wait()
     elif args.command == "show": show()
     else: new(args.lang, args.title)
