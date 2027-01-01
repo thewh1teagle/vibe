@@ -34,6 +34,8 @@ mod full;
 #[cfg(feature = "ffi")]
 mod kv;
 #[cfg(feature = "ffi")]
+mod lone;
+#[cfg(feature = "ffi")]
 mod mel;
 #[cfg(feature = "ffi")]
 mod model;

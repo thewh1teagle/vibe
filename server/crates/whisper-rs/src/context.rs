@@ -11,6 +11,7 @@ use std::sync::Once;
 
 use ggml_rs_sys as ffi;
 
+use crate::lone::Lone;
 use crate::mel::{CHUNK_SIZE, SAMPLE_RATE};
 use crate::vocab::Vocab;
 use crate::{
@@ -175,17 +176,17 @@ fn transcribe_stable_timestamps(
         return Ok(TranscribeResult::default());
     }
 
+    let speech_end = vad_segments[vad_segments.len() - 1].end_sample;
     let mut params = full_params(&options);
     if !params.detect_language && matches!(params.language.as_deref(), None | Some("" | "auto")) {
-        // Once for the recording, from the 30 s after its first speech: left to each chunk,
-        // a short one could come out in another language.
-        let start = vad_segments[0].start_sample;
-        let window = &samples[start..samples.len().min(start + CHUNK_SIZE * SAMPLE_RATE)];
+        // Once for the recording, from its first 30 s of speech: left to each chunk, a short
+        // one could come out in another language.
+        let window = first_speech(samples, &vad_segments, CHUNK_SIZE * SAMPLE_RATE);
         let detect = FullParams {
             detect_language: true,
             ..params.clone()
         };
-        whisper.full(&detect, window)?;
+        whisper.full(&detect, &window)?;
         params.language = Whisper::lang_str(whisper.lang_id()).map(str::to_string);
     }
     let n_vad_segments = vad_segments.len();
@@ -193,7 +194,7 @@ fn transcribe_stable_timestamps(
         segments: Vec::with_capacity(n_vad_segments),
     };
 
-    for (index, vad_segment) in vad_segments.into_iter().enumerate() {
+    for (index, &vad_segment) in vad_segments.iter().enumerate() {
         if let Some(should_abort) = callbacks.should_abort.as_mut() {
             if should_abort() {
                 return Err(Error::Aborted);
@@ -201,18 +202,26 @@ fn transcribe_stable_timestamps(
         }
 
         let t0cs = vad_segment.start_centiseconds();
-        let window = &samples[vad_segment.start_sample..vad_segment.end_sample];
-
-        let decoded = {
+        let region = &samples[vad_segment.start_sample..vad_segment.end_sample];
+        let mut decode = |window: &[f32]| {
             let mut engine_callbacks = FullCallbacks::default();
             if let Some(should_abort) = callbacks.should_abort.as_mut() {
                 engine_callbacks.should_abort = Some(Box::new(&mut **should_abort));
             }
-            whisper.full_stream(&params, window, &mut engine_callbacks)?
+            let segments = whisper.full_stream(&params, window, &mut engine_callbacks)?;
+            Ok::<_, Error>(segments.iter().map(|segment| convert(segment, vocab)).collect::<Vec<_>>())
         };
+        let before = index.checked_sub(1).map(|before| vad_segments[before]);
+        let mut decoded = Vec::new();
+        if let Some(lone) = before.and_then(|before| Lone::after(before, vad_segment, samples)) {
+            decoded = decode(&lone.audio)?;
+            decoded = decoded.into_iter().filter_map(|segment| lone.keep(segment)).collect();
+        }
+        if decoded.is_empty() {
+            decoded = decode(region)?;
+        }
 
-        for segment in &decoded {
-            let mut segment = convert(segment, vocab);
+        for mut segment in decoded {
             segment.start += t0cs;
             segment.end += t0cs;
             for word in &mut segment.words {
@@ -226,11 +235,19 @@ fn transcribe_stable_timestamps(
         }
 
         if let Some(on_progress) = callbacks.on_progress.as_mut() {
-            on_progress(((index + 1) * 100 / n_vad_segments) as i32);
+            on_progress((vad_segment.end_sample * 100 / speech_end) as i32);
         }
     }
 
     Ok(result)
+}
+
+/// The first `limit` samples of speech, without the silence between the regions.
+fn first_speech(samples: &[f32], regions: &[vad_rs::SpeechSegment], limit: usize) -> Vec<f32> {
+    let speech = regions
+        .iter()
+        .flat_map(|region| &samples[region.start_sample..region.end_sample]);
+    speech.take(limit).copied().collect()
 }
 
 /// Maps the historical `TranscribeOptions` onto the engine's `FullParams`,
@@ -362,6 +379,17 @@ extern "C" fn ggml_abort_callback(message: *const c_char) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_language_is_heard_in_speech_and_not_in_the_silence_after_a_first_word() {
+        let samples = (0..100).map(|index| index as f32).collect::<Vec<_>>();
+        let regions = [(1, 3), (50, 60), (90, 100)].map(|(start_sample, end_sample)| vad_rs::SpeechSegment {
+            start_sample,
+            end_sample,
+        });
+        assert_eq!(first_speech(&samples, &regions, 5), [1.0, 2.0, 50.0, 51.0, 52.0]);
+        assert_eq!(first_speech(&samples, &regions, 1000).len(), 22);
+    }
 
     #[test]
     fn decoder_options_are_capped_for_both_sampling_strategies() {
