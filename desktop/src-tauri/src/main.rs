@@ -31,6 +31,8 @@ mod tray;
 mod updater;
 
 #[cfg(target_os = "macos")]
+mod app_menu;
+#[cfg(target_os = "macos")]
 mod dock;
 #[cfg(target_os = "macos")]
 mod system_audio;
@@ -121,7 +123,10 @@ async fn main() -> Result<()> {
 
     #[cfg(target_os = "macos")]
     {
-        builder = builder.plugin(tauri_nspanel::init());
+        builder = builder
+            .plugin(tauri_nspanel::init())
+            .menu(app_menu::build)
+            .on_menu_event(app_menu::on_event);
     }
 
     // Test builds only (`--features e2e`): a WebDriver server inside the app. Not compiled otherwise.
@@ -151,6 +156,8 @@ async fn main() -> Result<()> {
             cmd::skill::install_agent_skill,
             cmd::skill::get_agent_paths,
             tray::set_tray,
+            #[cfg(target_os = "macos")]
+            app_menu::set_settings_menu,
             cmd::transcribe::transcribe,
             cmd::files::glob_files,
             cmd::files::is_folder_available,
