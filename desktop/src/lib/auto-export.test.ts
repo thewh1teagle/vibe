@@ -159,6 +159,14 @@ describe('rewriteExport', () => {
 		expect(texts.get('/out/interview-02.md')).toContain('Second summary.')
 	})
 
+	it('keeps every paragraph of a summary inside the VTT note', async () => {
+		const { io, texts } = disk()
+		const exported = await exportTranscript(input, { ...settings, formats: ['vtt'] }, rendering, io, messages)
+		await rewriteExport({ ...input, summary: 'First.\n\n- One --> two\n \nLast.' }, exported, rendering, io)
+		const blocks = texts.get('/out/interview-02.vtt')!.split('\n\n')
+		expect(blocks[blocks.length - 1]).toBe('NOTE Summary\nFirst.\n- One -> two\nLast.')
+	})
+
 	it('never puts a summary into SRT', async () => {
 		const { io, texts } = disk()
 		const exported = await exportTranscript(withSummary, { ...settings, formats: ['srt', 'vtt'] }, rendering, io, messages)
