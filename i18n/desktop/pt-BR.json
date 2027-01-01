@@ -604,6 +604,8 @@
 	"assignSpeaker": "Atribuir falante",
 	"newSpeaker": "Novo falante",
 	"speakerOfThisLine": "Esta linha",
+	"mergeSpeaker": "Mesclar com outro falante",
+	"speakersMerged": "Falantes mesclados",
 	"linkOfTotal": "{current} de {total}",
 	"linksSkipped": "{count} de {total} links não puderam ser baixados",
 	"linkErrorRateLimited": "O site está limitando downloads no momento. Tente novamente mais tarde.",

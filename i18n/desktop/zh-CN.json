@@ -604,6 +604,8 @@
 	"assignSpeaker": "指定说话人",
 	"newSpeaker": "新说话人",
 	"speakerOfThisLine": "此行",
+	"mergeSpeaker": "与其他说话人合并",
+	"speakersMerged": "已合并说话人",
 	"linkOfTotal": "第 {current} 个，共 {total} 个",
 	"linksSkipped": "{total} 个链接中有 {count} 个无法下载",
 	"linkErrorRateLimited": "该网站目前限制下载。请稍后再试。",

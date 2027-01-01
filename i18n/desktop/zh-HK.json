@@ -615,6 +615,8 @@
 	"assignSpeaker": "指定說話者",
 	"newSpeaker": "新說話者",
 	"speakerOfThisLine": "此行",
+	"mergeSpeaker": "與其他說話者合併",
+	"speakersMerged": "已合併說話者",
 	"linkOfTotal": "第 {current} 個，共 {total} 個",
 	"linksSkipped": "{total} 個連結中有 {count} 個無法下載",
 	"linkErrorRateLimited": "該網站目前限制下載。請稍後再試。",

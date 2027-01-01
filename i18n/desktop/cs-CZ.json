@@ -604,6 +604,8 @@
 	"assignSpeaker": "Přiřadit mluvčího",
 	"newSpeaker": "Nový mluvčí",
 	"speakerOfThisLine": "Tento řádek",
+	"mergeSpeaker": "Sloučit s jiným mluvčím",
+	"speakersMerged": "Mluvčí sloučeni",
 	"linkOfTotal": "{current} z {total}",
 	"linksSkipped": "{count} z {total} odkazů se nepodařilo stáhnout",
 	"linkErrorRateLimited": "Web teď omezuje stahování. Zkuste to znovu později.",

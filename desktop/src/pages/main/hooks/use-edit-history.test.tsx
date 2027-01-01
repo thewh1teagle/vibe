@@ -14,7 +14,15 @@ vi.mock('~/lib/transcripts-store', () => {
 	// Each write waits to be let through, so a test decides how slow the disk is.
 	const write = (key: string) => (path: string, value: unknown) =>
 		new Promise<boolean>((resolve) => mocks.writes.push(() => ((mocks.disk[`${path}:${key}`] = value), resolve(true))))
-	return { updateTranscriptSegments: write('segments'), updateTranscriptSpeakerNames: write('names') }
+	const lines = write('segments')
+	return {
+		updateTranscriptSegments: (path: string, value: unknown, names?: unknown) =>
+			lines(path, value).then((written) => {
+				if (names) mocks.disk[`${path}:names`] = names
+				return written
+			}),
+		updateTranscriptSpeakerNames: write('names'),
+	}
 })
 
 const segments: Segment[] = [
@@ -175,4 +183,48 @@ it('never steps from the lines of a new run back into the changes of the old one
 	expect(job.segments[0].text).toBe('One')
 	await press({ shiftKey: true })
 	expect(job.segments).toBe(edited)
+})
+
+const merge = (from: number, into: number, name = '') => act(async () => history.mergeSpeakers(1, from, into, name))
+
+it('merges two speakers and takes lines and names back in one step', async () => {
+	render(<Harness />)
+	await act(async () => history.renameSpeaker(0, 'Dana'))
+	await merge(1, 0, ' Typed ')
+	const merged = job
+	expect(job.segments.map((segment) => segment.speaker)).toEqual([0, 0, 0])
+	expect(job.speakerNames).toEqual({ 0: 'Dana' })
+	await press()
+	expect(job.segments).toBe(segments)
+	expect(job.speakerNames).toEqual({ 0: 'Dana', 1: 'Typed' })
+	expect(onRestore).toHaveBeenLastCalledWith(1)
+	await press({ shiftKey: true })
+	expect(job).toEqual(merged)
+	while (mocks.writes.length) await act(async () => mocks.writes.shift()?.())
+	expect(mocks.disk).toEqual({ '/a:segments': merged.segments, '/a:names': merged.speakerNames })
+})
+
+it('undoes only the merge from its toast, then the name typed for it', async () => {
+	render(<Harness />)
+	await merge(1, 0, ' Dana ')
+	expect(job.speakerNames).toEqual({ 0: 'Dana' })
+	await act(async () => mocks.toast.mock.lastCall?.[1].action.onClick())
+	expect(job.segments).toBe(segments)
+	expect(job.speakerNames).toEqual({ 1: 'Dana' })
+	expect(mocks.toast.dismiss).toHaveBeenCalledTimes(1)
+	await press()
+	expect(job.speakerNames).toEqual({})
+})
+
+it('undoes chained merges one at a time', async () => {
+	render(<Harness />)
+	await edit(job.segments.map((segment, index) => ({ ...segment, speaker: index })))
+	const three = job.segments
+	await merge(2, 1)
+	await merge(1, 0)
+	expect(job.segments.map((segment) => segment.speaker)).toEqual([0, 0, 0])
+	await press()
+	expect(job.segments.map((segment) => segment.speaker)).toEqual([0, 1, 1])
+	await press()
+	expect(job.segments).toBe(three)
 })

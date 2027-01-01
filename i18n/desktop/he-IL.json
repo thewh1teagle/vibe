@@ -615,6 +615,8 @@
 	"assignSpeaker": "שיוך דובר",
 	"newSpeaker": "דובר חדש",
 	"speakerOfThisLine": "שורה זו",
+	"mergeSpeaker": "מיזוג עם דובר אחר",
+	"speakersMerged": "הדוברים מוזגו",
 	"linkOfTotal": "{current} מתוך {total}",
 	"linksSkipped": "{count} מתוך {total} קישורים לא ניתנים להורדה",
 	"linkErrorRateLimited": "האתר מגביל הורדות כרגע. נסו שוב מאוחר יותר.",

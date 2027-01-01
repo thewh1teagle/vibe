@@ -53,6 +53,8 @@ interface TranscriptRowProps {
 	onCommit: (sentence: Sentence, text: string, then?: 'next' | 'previous') => void
 	onMove: (id: number, direction: 1 | -1, caret: CaretIntent) => void
 	onRenameSpeaker: (speaker: number, name: string) => void
+	/** Give every line of the row's speaker to `into`. */
+	onMergeSpeakers: (row: Paragraph, into: number, name: string) => void
 	onAssignSpeaker: (row: Paragraph, speaker: number) => void
 }
 
@@ -74,6 +76,7 @@ const TranscriptRow = memo(function TranscriptRow({
 	onCommit,
 	onMove,
 	onRenameSpeaker,
+	onMergeSpeakers,
 	onAssignSpeaker,
 }: TranscriptRowProps) {
 	const single = row.sentences.length === 1
@@ -150,6 +153,7 @@ const TranscriptRow = memo(function TranscriptRow({
 						editable={editable}
 						speakerAbove={speakerAbove}
 						onRename={onRenameSpeaker}
+						onMerge={(into, name) => onMergeSpeakers(row, into, name)}
 						onAssign={(speaker) => onAssignSpeaker(row, speaker)}
 					/>
 				)}
