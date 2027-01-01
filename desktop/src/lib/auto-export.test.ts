@@ -9,6 +9,7 @@ import {
 	type ExportInput,
 	type ExportRendering,
 } from './auto-export'
+import { transcriptToPdf } from '~/lib/pdf/transcript-pdf'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 vi.mock('@tauri-apps/api/path', () => ({ join: vi.fn(), dirname: vi.fn() }))
@@ -49,6 +50,7 @@ function fakeIo(existing: string[] = [], readOnly: string | null = null) {
 		writeBytes: async (path) => {
 			writes.push(path)
 		},
+		readBytes: async () => new Uint8Array(),
 	}
 	return { io, writes }
 }
@@ -124,6 +126,8 @@ describe('rewriteExport', () => {
 		const { io } = fakeIo()
 		const texts = new Map<string, string>()
 		io.writeText = async (path, text) => void texts.set(path, text)
+		io.writeBytes = async (path, bytes) => void texts.set(path, new TextDecoder().decode(bytes))
+		io.readBytes = async (path) => new TextEncoder().encode(texts.get(path))
 		io.exists = async (path) => texts.has(path)
 		return { io, texts }
 	}
@@ -136,6 +140,37 @@ describe('rewriteExport', () => {
 		expect([...texts.keys()]).toEqual(['/out/interview-02.md'])
 		expect(texts.get('/out/interview-02.md')).toContain('Hello there')
 		expect(texts.get('/out/interview-02.md')).toContain('They said hello.')
+	})
+
+	it('keeps what the user changed in a file since, and still updates the others', async () => {
+		const { io, texts } = disk()
+		vi.mocked(transcriptToPdf).mockImplementation(async (_segments, summary) => new TextEncoder().encode(`pdf ${summary}`))
+		const exported = await exportTranscript(input, { ...settings, formats: ['md', 'pdf', 'normal'] }, rendering, io, messages)
+		const fixed = texts.get('/out/interview-02.md')!.replace('Hello', 'Hallo')
+		texts.set('/out/interview-02.md', fixed)
+		await rewriteExport(withSummary, exported, rendering, io)
+		expect(texts.get('/out/interview-02.md')).toBe(fixed)
+		expect(texts.get('/out/interview-02.pdf')).toBe('pdf They said hello.')
+		expect(texts.get('/out/interview-02.txt')).toContain('They said hello.')
+
+		// A second summary follows the first, until the user edits that file too.
+		await rewriteExport({ ...input, summary: 'Again.' }, exported, rendering, io)
+		expect(texts.get('/out/interview-02.txt')).toContain('Again.')
+		texts.set('/out/interview-02.txt', 'my notes')
+		await rewriteExport(withSummary, exported, rendering, io)
+		expect(texts.get('/out/interview-02.txt')).toBe('my notes')
+	})
+
+	it('reports a file that cannot be written after updating the others', async () => {
+		const { io, texts } = disk()
+		const exported = await exportTranscript(input, { ...settings, formats: ['md', 'normal'] }, rendering, io, messages)
+		const { writeText } = io
+		io.writeText = async (path, text) => {
+			if (path.endsWith('.md')) throw new Error('locked')
+			await writeText(path, text)
+		}
+		await expect(rewriteExport(withSummary, exported, rendering, io)).rejects.toThrow('locked')
+		expect(texts.get('/out/interview-02.txt')).toContain('They said hello.')
 	})
 
 	it('leaves a file the export skipped alone', async () => {
