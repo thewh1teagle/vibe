@@ -289,6 +289,51 @@ fn a_server_that_skips_leaks_nothing() {
     }
 }
 
+/// The same from a server that delivers every ten milliseconds without a break. Once the skip is
+/// a few seconds old it is no longer in doubt: a pause long after it loses nothing.
+#[test]
+fn a_skip_long_ago_costs_nothing() {
+    for (block_ns, chunk_ns) in [(None, 10 * MS), (Some(100 * MS), 20 * MS), (Some(1920 * MS), 160 * MS)] {
+        for skip_ms in [60, 1000, 3000] {
+            let mut mic = stream(Role::Mic, 8_000, 1);
+            mic.spec.fill_gaps = false;
+            mic.told_ns = Some(0);
+            mic.chunk_ns = chunk_ns;
+            mic.block_ns = block_ns;
+            mic.quiet = vec![(5 * SEC, (5_000 + skip_ms) * MS)];
+            let presses = vec![(20 * SEC, 22 * SEC), (25 * SEC, 26 * SEC)];
+            let out = take(&[mic], &presses, 32 * SEC, skip_ms);
+            out.leaks_nothing(0, 28.0);
+            for (from, to) in [(15_000.0, 19_990.0), (22_090.0, 24_990.0), (26_090.0, 31_900.0)] {
+                let held = out.holds_ms(0, from, to);
+                assert!(
+                    held > to - from - 25.0,
+                    "{block_ns:?}, skip {skip_ms}: {held} ms from {from} to {to}"
+                );
+            }
+        }
+    }
+}
+
+/// This program is too slow for a while: what a server had ready is read late, and then bit by
+/// bit. It looks newer than it is until the backlog is gone.
+#[test]
+fn a_backlog_read_slowly_leaks_nothing() {
+    for (chunk_ns, read_ns) in [(10 * MS, 2 * MS), (10 * MS, 8 * MS), (100 * MS, 30 * MS), (100 * MS, 70 * MS)] {
+        for stall_ms in [200, 900, 1500] {
+            for resume_ms in (9_800..13_000).step_by(170) {
+                let mut mic = stream(Role::Mic, 8_000, 1);
+                mic.spec.fill_gaps = false;
+                mic.told_ns = Some(0);
+                mic.chunk_ns = chunk_ns;
+                mic.backlog = Some((10 * SEC, stall_ms * MS, read_ns));
+                let presses = vec![(8 * SEC, resume_ms * MS)];
+                take(&[mic], &presses, 20 * SEC, resume_ms).leaks_nothing(0, 28.0);
+            }
+        }
+    }
+}
+
 /// Stop while paused, on a sound card whose clock runs slow: the file is short of the recording
 /// clock, which looks like audio that is still to come. Nothing is: Stop must not wait for it.
 #[test]

@@ -8,6 +8,8 @@ mod kill;
 mod lifecycle;
 #[cfg(target_os = "linux")]
 mod linux_live;
+#[cfg(target_os = "linux")]
+mod linux_pause;
 mod mic_fallback;
 mod model;
 mod pause;

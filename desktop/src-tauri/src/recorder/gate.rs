@@ -22,6 +22,9 @@ const MAX_LATE_NS: u64 = 10_000_000_000;
 const SAME_DELIVERY_NS: u64 = 20_000_000;
 /// A delivery is judged after this long even if buffers keep coming.
 const MAX_DELIVERY_NS: u64 = 100_000_000;
+/// The estimates of where a stream began are kept for the last three to four of these, or as many
+/// deliveries where those are further apart: longer than a late client needs to catch up.
+const SLOT_NS: u64 = 1_000_000_000;
 /// A buffering server hands over at least this often; a longer silence is a stream that stopped.
 const MAX_BLOCK_NS: u64 = 4_000_000_000;
 /// The two estimates of a capture time may differ by this much before it counts as unknown.
@@ -60,7 +63,9 @@ struct Served {
     last_at_ns: Option<u64>,
     /// When the stream would have begun, by the last buffer that arrived.
     origin: i64,
-    /// The same by the last buffer of each of the last deliveries.
+    /// The earliest that came out since `slot_ns`, and in each of the three slots before.
+    least: i64,
+    slot_ns: u64,
     recent: [i64; 3],
     held: Vec<Held>,
 }
@@ -71,21 +76,26 @@ impl Served {
         let gap_ns = self.last_at_ns.map_or(0, |last| at_ns.saturating_sub(last));
         if gap_ns > MAX_BLOCK_NS {
             self.recent = [i64::MAX; 3];
-        } else if gap_ns > SAME_DELIVERY_NS {
+            self.least = i64::MAX;
+            self.slot_ns = at_ns;
+        } else if at_ns.saturating_sub(self.slot_ns) >= SLOT_NS {
             self.recent.rotate_left(1);
-            self.recent[2] = self.origin;
+            self.recent[2] = self.least;
+            self.least = i64::MAX;
+            self.slot_ns = at_ns;
         }
         let position = self.frames;
         self.frames += frames;
         self.last_at_ns = Some(at_ns);
         self.origin = at_ns as i64 - format.ns_of(self.frames) as i64;
+        self.least = self.least.min(self.origin);
         position
     }
 
     /// When the stream began: at the earliest, and at the latest. They differ when the last
-    /// deliveries do not agree: the server skipped audio, or this client read it late.
+    /// seconds do not agree: the server skipped audio, or this client read it late.
     fn origins(&self) -> (i64, i64) {
-        let earliest = self.recent.iter().fold(self.origin, |least, origin| least.min(*origin));
+        let earliest = self.recent.iter().fold(self.least, |least, origin| least.min(*origin));
         if self.origin - earliest > UNSURE_NS {
             (earliest, self.origin)
         } else {
@@ -127,6 +137,8 @@ impl Gate {
                 frames: 0,
                 last_at_ns: None,
                 origin: 0,
+                least: i64::MAX,
+                slot_ns: 0,
                 recent: [i64::MAX; 3],
                 held: Vec::new(),
             }),

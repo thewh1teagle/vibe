@@ -27,6 +27,8 @@ pub struct Stream {
     pub jitter_ns: u64,
     /// Every n-th buffer is this much later still.
     pub late: Option<(u64, u64)>,
+    /// From the first instant on, nothing is read for the second; then one buffer every third.
+    pub backlog: Option<(u64, u64, u64)>,
     /// The device clock, against real time.
     pub drift_ppm: i64,
     /// Everything captured in a block of this length arrives together at its end.
@@ -45,6 +47,7 @@ pub fn stream(role: Role, rate: u32, channels: u16) -> Stream {
         told_ns: Some(15 * MS),
         jitter_ns: MS,
         late: None,
+        backlog: None,
         drift_ppm: 0,
         block_ns: None,
         starts_ns: 0,
@@ -88,6 +91,10 @@ pub fn deliveries(source: usize, stream: &Stream, end_ns: u64, rng: &mut Rng) ->
             .map_or(0, |(_, by)| by);
         let at_ns = complete + stream.latency_ns + late_ns + rng.below(stream.jitter_ns.max(1));
         let at_ns = out.last().map_or(at_ns, |last| at_ns.max(last.at_ns));
+        let at_ns = match (stream.backlog, out.last()) {
+            (Some((from, stall, read)), Some(last)) if at_ns >= from => at_ns.max(from + stall).max(last.at_ns + read),
+            _ => at_ns,
+        };
         let data = (0..frames)
             .flat_map(|frame| {
                 stamp(real(index * frames + frame))

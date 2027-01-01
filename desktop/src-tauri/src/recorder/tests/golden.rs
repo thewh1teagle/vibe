@@ -52,7 +52,8 @@ fn run(specs: &[SourceSpec], mut deliveries: Deliveries, end_ns: u64, tail_ns: u
     world.engine.finish_live(writer, end_ns + tail_ns);
     let mut hash = Sha256::new();
     for path in world.fs.paths() {
-        hash.update(path.to_string_lossy().as_bytes());
+        // The same name on every system.
+        hash.update(path.to_string_lossy().replace('\\', "/").as_bytes());
         hash.update(world.fs.bytes(&path));
     }
     format!("{:x}", hash.finalize())[..16].to_string()
