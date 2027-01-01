@@ -128,7 +128,7 @@ Documentation endpoints:
 2. Multipart `file` is streamed to a temp file on disk as it arrives (max size: `15 GiB`; other fields max `64 KiB` each). The temp file is removed when the request ends, on every path. A `path` request skips this
 3. The transcription service then waits up to 15 s for the global model mutex (a cancelled transcription needs a moment to let go); only after that does the request fail with `429 busy`
 4. If no model is loaded, request fails with `503`
-5. Audio is decoded from that path via `audio::read_file_with_options` (a 16 kHz mono s16 WAV directly, anything else through ffmpeg into a private temp WAV); ffmpeg is looked up in `VIBE_SERVER_FFMPEG_PATH`, then next to the executable, then on PATH
+5. Audio is decoded from that path via `audio::read_file_with_options` (a 16 kHz mono s16 WAV directly, anything else through ffmpeg, which writes raw samples to a pipe; nothing touches the disk); ffmpeg is looked up in `VIBE_SERVER_FFMPEG_PATH`, then next to the executable, then on PATH
 6. Transcription runs via `Context::transcribe_stream(...)`
     - non-stream requests still use the stream-capable path
     - client disconnect triggers the abort callback; in stream mode it also kills a running ffmpeg conversion and skips diarization and decoding that nobody waits for
@@ -146,7 +146,7 @@ Errors are `{ "error": { "code", "message" } }`; the message carries the whole c
 | `gpu_error` | 500 | a ggml backend failed to allocate or compute a graph while the model was on a GPU; reloading with `no_gpu` may work |
 | `gpu_out_of_memory` | 500 | the GPU ran out of memory |
 | `out_of_memory` | 500 | system memory ran out |
-| `disk_full` | 507 | no room in the temp folder for the upload or the converted audio; the message names the folder |
+| `disk_full` | 507 | no room in the temp folder for the upload; the message names the folder |
 | `busy` | 429 | another transcription still held the model after the 15 s wait |
 | `no_model` | 503 | no model loaded |
 | `invalid_request`, `invalid_audio` | 400 | the form, or the file, is wrong |

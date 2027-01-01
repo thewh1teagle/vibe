@@ -126,13 +126,10 @@ pub(super) async fn transcribe(
 }
 
 /// How a failed decode is reported. ffmpeg that is missing or cannot be started is the
-/// server's problem, not the file's, so it is not called "invalid audio"; neither is a
-/// temp folder with no room left, which the user can fix and the next file would hit too.
+/// server's problem, not the file's, so it is not called "invalid audio"; neither is
+/// audio that does not fit in memory.
 pub(super) fn audio_error(err: &anyhow::Error) -> (StatusCode, &'static str, String) {
-    if err.downcast_ref::<audio::DiskFull>().is_some() {
-        tracing::error!("{err}");
-        (StatusCode::INSUFFICIENT_STORAGE, "disk_full", err.to_string())
-    } else if err.downcast_ref::<audio::OutOfMemory>().is_some() {
+    if err.downcast_ref::<audio::OutOfMemory>().is_some() {
         tracing::error!("{err}");
         (StatusCode::INTERNAL_SERVER_ERROR, "out_of_memory", err.to_string())
     } else if err.downcast_ref::<audio::FfmpegError>().is_some() {
@@ -206,11 +203,6 @@ mod tests {
 
     #[test]
     fn a_failed_decode_is_reported_by_whose_problem_it_is() {
-        let full: anyhow::Error = audio::DiskFull { dir: "/tmp".into() }.into();
-        let (status, code, message) = audio_error(&full);
-        assert_eq!((status, code), (StatusCode::INSUFFICIENT_STORAGE, "disk_full"));
-        assert!(message.contains("temporary folder /tmp"), "{message}");
-
         // An hour and a half: what was asked for is in the message.
         let (status, code, message) = audio_error(&audio::OutOfMemory { samples: 86_400_000 }.into());
         assert_eq!((status, code), (StatusCode::INTERNAL_SERVER_ERROR, "out_of_memory"));
