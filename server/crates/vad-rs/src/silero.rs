@@ -12,9 +12,13 @@ use std::ptr;
 use ggml_rs_sys as sys;
 
 use crate::model::{Model, Tensor};
+use crate::{Error, Result};
 
 /// whisper.cpp's `whisper_vad_default_context_params().n_threads`.
 const N_THREADS: i32 = 4;
+
+/// Windows between two looks at the caller's cancel check: about a second of audio.
+const CANCEL_CHECK_WINDOWS: usize = 32;
 
 pub(crate) struct Silero {
     model: Model,
@@ -204,7 +208,7 @@ impl Silero {
     /// Mirror of `whisper_vad_detect_speech`: reset the LSTM state, then run
     /// the graph over consecutive windows (the last one zero-padded) and
     /// collect one speech probability per window.
-    pub(crate) fn probs(&mut self, samples: &[f32]) -> Option<Vec<f32>> {
+    pub(crate) fn probs(&mut self, samples: &[f32], cancel: &mut dyn FnMut() -> bool) -> Result<Vec<f32>> {
         let n_window = self.n_window();
         let n_chunks = samples.len().div_ceil(n_window);
         let mut probs = Vec::with_capacity(n_chunks);
@@ -212,6 +216,9 @@ impl Silero {
         unsafe {
             sys::ggml_backend_buffer_clear(self.state_buffer, 0);
             for chunk in 0..n_chunks {
+                if chunk % CANCEL_CHECK_WINDOWS == 0 && cancel() {
+                    return Err(Error::Cancelled);
+                }
                 let start = chunk * n_window;
                 let end = (start + n_window).min(samples.len());
                 window[..end - start].copy_from_slice(&samples[start..end]);
@@ -223,14 +230,14 @@ impl Silero {
                     std::mem::size_of_val(window.as_slice()),
                 );
                 if sys::ggml_backend_graph_compute(self.backend, self.graph) != sys::ggml_status_GGML_STATUS_SUCCESS {
-                    return None;
+                    return Err(Error::Segmentation);
                 }
                 let mut prob = 0.0f32;
                 sys::ggml_backend_tensor_get(self.prob, (&mut prob as *mut f32).cast(), 0, std::mem::size_of::<f32>());
                 probs.push(prob);
             }
         }
-        Some(probs)
+        Ok(probs)
     }
 }
 
