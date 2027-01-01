@@ -1,15 +1,11 @@
-use std::borrow::Cow;
-
 use anyhow::{bail, Context as _};
 use serde::Serialize;
 use whisper_rs::{ContextOptions, Segment, StreamCallbacks, TranscribeOptions, TranscribeResult, Word};
 
+use crate::short_clip::ShortClip;
+
 /// Centiseconds per encoder frame of the Parakeet and Nemotron FastConformers (80 ms).
 const FRAME_CS: i64 = 8;
-
-/// The least audio the GGUF engines are given: 1 s at 16 kHz. A single word cut close is
-/// shorter, and ending right on it they drop the word or its last letters.
-const MIN_GGUF_SAMPLES: usize = 16_000;
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct EngineCapabilities {
@@ -152,13 +148,28 @@ impl Engine {
         &mut self,
         samples: &[f32],
         options: TranscribeOptions,
+        mut callbacks: StreamCallbacks<'_>,
+    ) -> anyhow::Result<TranscribeResult> {
+        // Whisper pads every window to 30 s itself.
+        let clip = if self.requires_vad() { ShortClip::pad(samples) } else { None };
+        let Some(clip) = clip else {
+            return self.transcribe_samples(samples, options, callbacks);
+        };
+        let mut result = self.transcribe_samples(&clip.padded, options.clone(), clip.trim_callbacks(&mut callbacks))?;
+        if result.segments.is_empty() {
+            // The voice detector counts speech running to the end of the audio up to that end,
+            // so a word just long enough for it can be too short once silence follows.
+            result = self.transcribe_samples(samples, options, clip.trim_callbacks(&mut callbacks))?;
+        }
+        Ok(clip.trim(result))
+    }
+
+    fn transcribe_samples(
+        &mut self,
+        samples: &[f32],
+        options: TranscribeOptions,
         callbacks: StreamCallbacks<'_>,
     ) -> anyhow::Result<TranscribeResult> {
-        let samples = &*match self {
-            // Whisper pads every window to 30 s itself.
-            Self::Whisper(_) => Cow::Borrowed(samples),
-            _ => pad_short_clip(samples),
-        };
         let mut result = match self {
             Self::Whisper(context) => return context.transcribe_stream(samples, options, callbacks).map_err(Into::into),
             Self::Nemotron { model, vad } => {
@@ -281,16 +292,6 @@ impl Engine {
             }
         }
     }
-}
-
-/// `samples`, followed by silence if they are shorter than [`MIN_GGUF_SAMPLES`].
-fn pad_short_clip(samples: &[f32]) -> Cow<'_, [f32]> {
-    if samples.is_empty() || samples.len() >= MIN_GGUF_SAMPLES {
-        return Cow::Borrowed(samples);
-    }
-    let mut padded = samples.to_vec();
-    padded.resize(MIN_GGUF_SAMPLES, 0.0);
-    Cow::Owned(padded)
 }
 
 /// The GGUF engines share one shape: each transcribes VAD regions on its own,
@@ -502,18 +503,6 @@ fn piece_words<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_clips_under_a_second_are_padded() {
-        let padded = pad_short_clip(&[0.5; 7_000]);
-        assert_eq!(padded.len(), MIN_GGUF_SAMPLES);
-        assert!(padded[..7_000].iter().all(|&sample| sample == 0.5));
-        assert!(padded[7_000..].iter().all(|&sample| sample == 0.0));
-        for length in [0, MIN_GGUF_SAMPLES, MIN_GGUF_SAMPLES + 1] {
-            let samples = vec![0.5; length];
-            assert!(matches!(pad_short_clip(&samples), Cow::Borrowed(same) if same.len() == length));
-        }
-    }
 
     #[test]
     fn pieces_group_into_words_with_their_times() {
