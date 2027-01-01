@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Segment, Word } from './transcript'
-import { groupSegments, linesForExport, replaceSentence, segmentsOf, toParagraphs, toSentences, type LinesMode, type Sentence } from './transcript-grouping'
+import { deleteSentence, groupSegments, idAfterDelete, linesForExport, replaceSentence, segmentsOf, toParagraphs, toSentences, type LinesMode, type Sentence } from './transcript-grouping'
 
 /** A segment as an engine with word timings delivers it: every word keeps its leading space, time shared by length. */
 function timed(text: string, start: number, stop: number, speaker?: number): Segment {
@@ -296,6 +296,68 @@ describe('replaceSentence', () => {
 	})
 })
 
+describe('deleteSentence', () => {
+	it('removes the whole line in the original view', () => {
+		const segments = [timed(' One.', 0, 100, 0), timed(' Two.', 100, 200, 1), timed(' Three.', 200, 300, 0)]
+		const next = deleteSentence(segments, groupSegments(segments, 'original')[1].sentences[0])
+		expect(next).toEqual([segments[0], segments[2]])
+		expect(next[0]).toBe(segments[0])
+		expect(next[1]).toBe(segments[2])
+	})
+
+	it('takes one sentence out of a longer line and keeps the timings of the rest', () => {
+		const segments = [timed(' One two. Three four. Five six.', 0, 600)]
+		const [first, middle, last] = toSentences(segments)
+		const without = (sentence: Sentence) => deleteSentence(segments, sentence)[0]
+		expect(without(first)).toMatchObject({ start: first.stop, stop: 600, text: ' Three four. Five six.', words: segments[0].words?.slice(2) })
+		expect(without(last)).toMatchObject({ start: 0, stop: last.start, text: ' One two. Three four.', words: segments[0].words?.slice(0, 4) })
+		expect(toSentences([without(middle)])).toMatchObject([
+			{ start: first.start, text: first.text },
+			{ start: last.start, stop: last.stop, text: last.text },
+		])
+	})
+
+	it('takes a sentence out of every line it crosses', () => {
+		const segments = [timed('Well. I went to', 0, 200), timed('the very big', 200, 350), timed('store. Bye.', 350, 480)]
+		const sentence = toSentences(segments)[1]
+		const next = deleteSentence(segments, sentence)
+		expect(next.map((segment) => segment.text)).toEqual(['Well.', 'Bye.'])
+		expect(next[0].stop).toBe(sentence.start)
+		expect(next[1].start).toBe(sentence.stop)
+	})
+
+	it('works without usable word timings', () => {
+		const wrong = { ...plain('One. Two.', 0, 100), words: [{ start: 0, stop: 100, text: ' other' }] }
+		for (const segment of [wrong, plain('One. Two.', 0, 100)]) {
+			const next = deleteSentence([segment], toSentences([segment])[0])
+			expect(next.map(({ text }) => text)).toEqual(['Two.'])
+			expect(next[0]).not.toHaveProperty('words')
+		}
+	})
+})
+
+describe('idAfterDelete', () => {
+	it('finds the next sentence when its neighbours merge', () => {
+		const segments = [plain('Hello. I was just', 0, 100, 0), plain('Right.', 100, 120, 1), plain('about to leave. Then it rained.', 120, 300, 0)]
+		const sentences = toSentences(segments)
+		const [, , interjection, rest, last] = sentences
+		const next = deleteSentence(segments, interjection)
+		const after = toSentences(next)
+		expect(after.map((sentence) => sentence.text)).toEqual(['Hello.', 'I was just about to leave.', 'Then it rained.'])
+		expect(idAfterDelete(sentences, interjection, rest, next, 'sentences')).toBe(1)
+		expect(idAfterDelete(sentences, interjection, last, next, 'paragraphs')).toBe(2)
+	})
+
+	it('moves up by one when nothing merges, blank lines included', () => {
+		const segments = [plain('One.', 0, 100), plain('Two.', 100, 200), plain(' ', 200, 210), plain('Three.', 210, 300)]
+		for (const mode of ['original', 'sentences'] as LinesMode[]) {
+			const sentences = groupSegments(segments, mode).flatMap((row) => row.sentences)
+			const next = deleteSentence(segments, sentences[0])
+			for (const target of sentences.slice(1)) expect(idAfterDelete(sentences, sentences[0], target, next, mode)).toBe(target.id - 1)
+		}
+	})
+})
+
 function random(seed: number) {
 	let state = seed
 	return () => {
@@ -434,6 +496,18 @@ describe('invariants', () => {
 					if (!segments.includes(segment)) expect(segment.words).toBeUndefined()
 					expect(segment.stop).toBeGreaterThanOrEqual(segment.start)
 				}
+			}
+		}
+	})
+
+	it('takes out exactly the deleted sentence', () => {
+		for (const segments of transcripts.slice(0, 60)) {
+			const sentences = toSentences(segments)
+			for (const sentence of sentences) {
+				const next = deleteSentence(segments, sentence)
+				const others = sentences.filter((each) => each !== sentence).map((each) => squeeze(each.text))
+				expect(squeeze(next.map((segment) => segment.text).join(''))).toBe(others.join(''))
+				for (const segment of next) expect(segment.stop).toBeGreaterThanOrEqual(segment.start)
 			}
 		}
 	})

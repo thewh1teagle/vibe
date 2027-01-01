@@ -9,6 +9,8 @@ use std::process::ExitStatus;
 pub enum DeathPhase {
     /// Starting up or loading a model.
     Loading,
+    /// Loading a model with the GPU off, so a graphics driver is not the explanation.
+    LoadingOnCpu,
     Transcribing,
 }
 
@@ -34,6 +36,22 @@ pub(super) fn describe_exit(status: ExitStatus) -> String {
     }
 }
 
+/// The exit in a few characters, for a list of attempts: `0xC0000005`, `signal 11`, `code 1`.
+pub(super) fn short_exit(status: ExitStatus) -> String {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            return format!("signal {signal}");
+        }
+    }
+    match status.code() {
+        Some(code) if (code as u32) >= 0xC000_0000 => format!("0x{:08X}", code as u32),
+        Some(code) => format!("code {code}"),
+        None => "exited".to_string(),
+    }
+}
+
 /// Windows reports a crash as an NTSTATUS in the exit code; printed as a signed decimal it is
 /// unsearchable, so those also get their hex form.
 fn describe_exit_code(code: i32) -> String {
@@ -47,6 +65,8 @@ fn describe_exit_code(code: i32) -> String {
 const ILLEGAL_INSTRUCTION_HINT: &str = "The server stopped on a CPU instruction this machine cannot run. It picks an AVX2, AVX or SSE4.2 build of its CPU backend at startup from what the CPU reports, so this usually means the CPU advertises an instruction set it cannot execute (a Hackintosh with spoofed CPUID does this), or is older than SSE4.2 (before about 2009). Choose a lower CPU instruction set in Settings → Advanced.";
 
 const ACCESS_VIOLATION_HINT: &str = "The transcription engine crashed while starting (access violation). This is usually an outdated Microsoft Visual C++ runtime or a graphics driver problem: update the Microsoft Visual C++ runtime (https://aka.ms/vs/17/release/vc_redist.x64.exe) and restart the computer, or turn on \"Transcribe on CPU\" in Settings.";
+
+const CPU_ACCESS_VIOLATION_HINT: &str = "The transcription engine crashed while loading the model on the CPU (access violation), so the graphics card is not the cause. Update the Microsoft Visual C++ runtime (https://aka.ms/vs/17/release/vc_redist.x64.exe) and restart the computer. If it still crashes, please report it with the details below.";
 
 const RUNTIME_MISSING_HINT: &str = "The transcription engine could not start: the Microsoft Visual C++ runtime is missing or outdated. Install it from https://aka.ms/vs/17/release/vc_redist.x64.exe, restart the computer and try again.";
 
@@ -70,6 +90,21 @@ pub fn is_illegal_instruction(status: ExitStatus) -> bool {
     status.code().is_some_and(|code| code as u32 == STATUS_ILLEGAL_INSTRUCTION)
 }
 
+/// SIGKILL: on Linux nearly always the OOM killer, which leaves no output. No other setup of the
+/// engine needs less memory, so there is no point in trying one.
+pub fn is_killed(status: ExitStatus) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        status.signal() == Some(9)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = status;
+        false
+    }
+}
+
 /// What to tell the user about a Windows crash code. Unix exit codes stop at 255, so none of
 /// these can match there and the function needs no platform gate (which also lets it be tested
 /// everywhere).
@@ -78,6 +113,7 @@ pub(super) fn exit_code_hint(code: i32, phase: DeathPhase) -> Option<&'static st
         STATUS_ILLEGAL_INSTRUCTION => Some(ILLEGAL_INSTRUCTION_HINT),
         STATUS_DLL_NOT_FOUND | STATUS_ENTRYPOINT_NOT_FOUND | STATUS_DLL_INIT_FAILED => Some(RUNTIME_MISSING_HINT),
         STATUS_ACCESS_VIOLATION if phase == DeathPhase::Loading => Some(ACCESS_VIOLATION_HINT),
+        STATUS_ACCESS_VIOLATION if phase == DeathPhase::LoadingOnCpu => Some(CPU_ACCESS_VIOLATION_HINT),
         _ => None,
     }
 }
@@ -166,6 +202,9 @@ mod tests {
         assert!(hint.contains("Visual C++ runtime"));
         assert!(hint.contains("Transcribe on CPU"));
         assert_eq!(exit_code_hint(ACCESS_VIOLATION, DeathPhase::Transcribing), None);
+        // Advising the CPU to someone whose CPU load just crashed is a dead end.
+        let on_cpu = exit_code_hint(ACCESS_VIOLATION, DeathPhase::LoadingOnCpu).unwrap();
+        assert!(!on_cpu.contains("Transcribe on CPU"));
     }
 
     #[test]

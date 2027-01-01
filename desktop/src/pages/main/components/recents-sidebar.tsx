@@ -21,7 +21,7 @@ import {
 
 import { openSettingsSection } from '~/lib/app'
 import { TOGGLE_SIDEBAR_EVENT } from '~/components/layout'
-import { getTextDirection } from '~/paraglide/runtime.js'
+import { getLocale, getTextDirection } from '~/paraglide/runtime.js'
 import { UpdaterContext } from '~/providers/updater'
 import { Spinner } from '~/components/ui/spinner'
 import { useSession } from '../session'
@@ -139,7 +139,7 @@ function relativeDate(date: Date) {
 	const days = Math.floor(hours / 24)
 	if (days < 7) return m.daysAgo({ days: String(days) })
 	const sameYear = date.getFullYear() === new Date().getFullYear()
-	return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) })
+	return date.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) })
 }
 
 interface RowMenuState {
@@ -219,7 +219,9 @@ function RecentRow({
 		const next = draftName.trim()
 		setRenaming(false)
 		if (!next || next === entry.name) return
-		if (await renameTranscript(entry.path, next)) onRenamed()
+		// A project that is open or queued is renamed through its job, which then follows the moved files.
+		const job = queue.jobs.find((candidate) => candidate.savedPath === entry.path)
+		if (job ? await queue.renameJob(job.id, next) : await renameTranscript(entry.path, next)) onRenamed()
 	}
 
 	if (renaming) {
@@ -303,7 +305,7 @@ function SessionRow({ job, active, onOpen }: { job: Job; active: boolean; onOpen
 				: job.status === 'error'
 					? m.error()
 					: job.status === 'cancelled'
-						? m.cancel()
+						? m.cancelled()
 						: ''
 
 	return (
@@ -384,7 +386,7 @@ function RecentsList({
 export default function RecentsSidebar() {
 	const { queue, startNew, preference } = useSession()
 	const { updateApp, availableUpdate, state: updateState } = useContext(UpdaterContext)
-	const downloadingUpdate = updateState.phase === 'downloading' 
+	const downloadingUpdate = updateState.phase === 'downloading'
 	const { width, dragging, handleProps } = useResizableWidth()
 	const [entries, setEntries] = useState<TranscriptEntry[]>([])
 	const [query, setQuery] = useState('')

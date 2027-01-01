@@ -23,6 +23,7 @@ function StatusIcon({ job }: { job: Job }) {
 }
 
 function statusLabel(job: Job) {
+	if (job.saveFailed && job.status !== 'running') return m.transcriptNotSaved()
 	switch (job.status) {
 		case 'running':
 			return isPreparing(job) ? stageLabel(job) : `${Math.round(job.progress)}%`
@@ -44,9 +45,9 @@ function statusLabel(job: Job) {
 		case 'error':
 			return job.error ?? m.error()
 		case 'cancelled':
-			return m.cancel()
+			return m.cancelled()
 		default:
-			return m.loading()
+			return m.queued()
 	}
 }
 
@@ -104,7 +105,11 @@ export default function FileQueue() {
 								)}
 							</div>
 
-							<p className={cn('mt-1 ps-6 truncate text-[11px]', job.status === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
+							<p
+								className={cn(
+									'mt-1 ps-6 truncate text-[11px]',
+									job.status === 'error' || job.saveFailed ? 'text-destructive' : 'text-muted-foreground',
+								)}>
 								{statusLabel(job)}
 							</p>
 

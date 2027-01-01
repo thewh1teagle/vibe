@@ -5,12 +5,15 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { m } from '~/paraglide/messages.js'
 import { getLocale, getTextDirection } from '~/paraglide/runtime.js'
 import { Button } from '~/components/ui/button'
-import { groupSegments, replaceSentence, segmentsOf, type Paragraph, type Sentence } from '~/lib/transcript-grouping'
+import { deleteSentence, groupSegments, idAfterDelete, replaceSentence, segmentsOf, type Paragraph, type Sentence } from '~/lib/transcript-grouping'
 import { cn } from '~/lib/style'
+import type { Segment } from '~/lib/transcript'
 import { usePreferenceProvider } from '~/providers/preference'
+import { useEditHistory } from '../hooks/use-edit-history'
 import { useSession } from '../session'
 import type { Job } from '../hooks/use-transcribe-queue'
 import type { TranscriptTab, TranscriptViewOptions } from '../hooks/use-transcript-view'
+import { StoppedNotice } from './job-notices'
 import { PLAYER_TOGGLE_EVENT, PLAYER_TIME_EVENT, type PlayerTimeDetail } from './player-bar'
 import PreparingState, { isPreparing } from './preparing-state'
 import { ProjectNameEditor } from './project-name-editor'
@@ -44,9 +47,10 @@ export default function TranscriptView({
 	const scrollRef = useRef<HTMLDivElement>(null)
 	const listRef = useRef<HTMLDivElement>(null)
 	const running = job.status === 'running'
-	const editable = !running && (job.status === 'done' || job.hydrated === true)
+	const editable = !running && (job.status === 'done' || job.status === 'cancelled' || job.hydrated === true)
 
 	const [editing, setEditing] = useState<EditTarget | null>(null)
+	const editSession = useRef(0)
 	const [activeId, setActiveId] = useState(-1)
 	const [playing, setPlaying] = useState(false)
 	const [following, setFollowing] = useState(true)
@@ -75,6 +79,16 @@ export default function TranscriptView({
 		return positions
 	}, [visible])
 
+	/** Lines keep their key when one above is deleted, so neither measured heights nor a click land on a neighbour. */
+	const rowKeys = useMemo(() => {
+		const seen = new Map<number, number>()
+		return visible.map((row) => {
+			const repeat = seen.get(row.start) ?? 0
+			seen.set(row.start, repeat + 1)
+			return `${options.lines}-${row.start}-${repeat}`
+		})
+	}, [visible, options.lines])
+
 	const editingVisibleIndex = editing ? (rowOf.get(editing.id) ?? -1) : -1
 	const extractRange = useCallback(
 		(range: VirtualRange) => {
@@ -88,10 +102,7 @@ export default function TranscriptView({
 		count: visible.length,
 		getScrollElement: () => scrollRef.current,
 		estimateSize: () => 48,
-		getItemKey: (position) => {
-			const row = visible[position]
-			return row ? `${options.lines}-${row.sentences[0].id}` : position
-		},
+		getItemKey: (position) => rowKeys[position] ?? position,
 		measureElement: (element) => element.getBoundingClientRect().height,
 		overscan: 8,
 		gap: 4,
@@ -244,7 +255,7 @@ export default function TranscriptView({
 
 	const startEdit = useCallback(
 		(id: number, caret: CaretIntent) => {
-			setEditing({ id, caret })
+			setEditing({ id, caret, session: ++editSession.current })
 			const position = rowOf.get(id)
 			if (position != null) rowVirtualizer.scrollToIndex(position, { align: 'auto' })
 		},
@@ -252,38 +263,57 @@ export default function TranscriptView({
 	)
 	const cancelEdit = useCallback(() => setEditing(null), [])
 
+	// After an undo or redo the line it changed comes into view, once it is laid out again.
+	const revealSegment = useRef<number | null>(null)
+	const history = useEditHistory({
+		job,
+		queue,
+		enabled: editable && tab === 'transcript',
+		onRestore: (segment) => {
+			setEditing(null)
+			revealSegment.current = segment
+		},
+	})
+	useEffect(() => {
+		const segment = revealSegment.current
+		revealSegment.current = null
+		if (segment == null) return
+		const position = visible.findIndex((row) => segmentsOf(row).some((index) => index >= segment))
+		if (position >= 0) rowVirtualizer.scrollToIndex(position, { align: 'auto' })
+	}, [rowVirtualizer, visible])
+
 	/** Move the editor to the neighbouring visible sentence, so a transcript can be fixed without the mouse. */
 	const moveEdit = useCallback(
-		(id: number, direction: 1 | -1, caret: CaretIntent) => {
+		(id: number, direction: 1 | -1, caret: CaretIntent, afterDelete?: Segment[]) => {
 			const at = visibleSentences.findIndex((sentence) => sentence.id === id)
 			const next = visibleSentences[at + direction]
-			setEditing(next ? { id: next.id, caret } : null)
-			const position = next ? rowOf.get(next.id) : undefined
+			const moved = afterDelete && next && direction === 1
+			const nextId = moved ? idAfterDelete(sentences, visibleSentences[at], next, afterDelete, options.lines) : next?.id
+			setEditing(nextId == null ? null : { id: nextId, caret, session: ++editSession.current })
+			const position = nextId == null ? undefined : rowOf.get(nextId)
 			if (position != null) rowVirtualizer.scrollToIndex(position, { align: 'auto' })
 		},
-		[rowOf, rowVirtualizer, visibleSentences],
+		[options.lines, rowOf, rowVirtualizer, sentences, visibleSentences],
 	)
 
 	const commitEdit = useCallback(
 		(sentence: Sentence, text: string, then?: 'next' | 'previous') => {
-			queue.setSegments(job.id, replaceSentence(job.segments, sentence, text))
-			if (then) moveEdit(sentence.id, then === 'next' ? 1 : -1, then === 'next' ? 'start' : 'end')
+			const deleted = !text
+			const next = deleted ? deleteSentence(job.segments, sentence) : replaceSentence(job.segments, sentence, text)
+			history.setSegments(next, { deleted })
+			if (then) moveEdit(sentence.id, then === 'next' ? 1 : -1, then === 'next' ? 'start' : 'end', deleted ? next : undefined)
 			else setEditing(null)
 		},
-		[job.id, job.segments, moveEdit, queue],
+		[history, job.segments, moveEdit],
 	)
 
-	const renameSpeaker = useCallback((speaker: number, name: string) => queue.setSpeakerName(job.id, speaker, name), [job.id, queue])
 	/** A row's speaker is the speaker of every stored line it draws from. */
 	const assignSpeaker = useCallback(
 		(row: Paragraph, speaker: number) => {
 			const touched = new Set(segmentsOf(row))
-			queue.setSegments(
-				job.id,
-				job.segments.map((segment, index) => (touched.has(index) && segment.speaker !== speaker ? { ...segment, speaker } : segment)),
-			)
+			history.setSegments(job.segments.map((segment, index) => (touched.has(index) && segment.speaker !== speaker ? { ...segment, speaker } : segment)))
 		},
-		[job.id, job.segments, queue],
+		[history, job.segments],
 	)
 	const speakers = useMemo(
 		() => [...new Set(job.segments.flatMap((segment) => (segment.speaker != null ? [segment.speaker] : [])))].sort((a, b) => a - b),
@@ -307,7 +337,7 @@ export default function TranscriptView({
 						onRename={(name) => queue.renameJob(job.id, name)}
 					/>
 
-					{job.status === 'error' && <p className="mb-8 text-sm text-destructive">{job.error}</p>}
+					<StoppedNotice job={job} dir={interfaceDirection} canRetry={!canTranscribeSaved} />
 
 					{canTranscribeSaved && !query ? (
 						<div className="flex min-h-[46vh] items-center justify-center py-10">
@@ -340,7 +370,7 @@ export default function TranscriptView({
 						<PreparingState job={job} />
 					) : visible.length === 0 ? (
 						<p className="text-sm text-muted-foreground">
-							{query ? m.noMatchingLines() : running ? m.transcriptWillDisplayedShortly() : job.status === 'queued' ? m.loading() : ''}
+							{query ? m.noMatchingLines() : running ? m.transcriptWillDisplayedShortly() : job.status === 'queued' ? m.queued() : ''}
 						</p>
 					) : null}
 
@@ -369,7 +399,7 @@ export default function TranscriptView({
 										onCancel={cancelEdit}
 										onCommit={commitEdit}
 										onMove={moveEdit}
-										onRenameSpeaker={renameSpeaker}
+										onRenameSpeaker={history.renameSpeaker}
 										onAssignSpeaker={assignSpeaker}
 									/>
 								</div>

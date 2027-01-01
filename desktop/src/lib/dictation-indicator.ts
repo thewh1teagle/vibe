@@ -7,6 +7,8 @@ export interface DictationIndicatorState {
 	status: DictationIndicatorStatus
 	output?: 'clipboard' | 'type'
 	message?: string
+	/** While recording: the microphone that stands in for the one that was asked for. */
+	replacementMicrophone?: string
 }
 
 export const getDictationIndicatorEnabled = () => invoke<boolean>('get_dictation_indicator_enabled')

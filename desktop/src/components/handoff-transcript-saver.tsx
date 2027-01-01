@@ -45,6 +45,16 @@ function usableSegments(payload: HandoffActivity): Segment[] {
 	return Array.isArray(payload.segments) ? payload.segments.filter(isSegment) : []
 }
 
+/**
+ * Every phone recording arrives with the same name, so in a shared folder the second one would be
+ * skipped or replace the first. The staged file name (`phone-2026-01-31-10-20-30`) tells them apart.
+ */
+function exportName(name: string, sourcePath: string): string {
+	const file = sourcePath.split(/[\\/]/).pop() ?? ''
+	const stamp = file.replace(/\.[^.]+$/, '').replace(/^phone-/, '')
+	return stamp ? `${name} ${stamp}` : name
+}
+
 export default function HandoffTranscriptSaver() {
 	const preference = usePreferenceProvider()
 	// The listener is registered once; reading the preference through a ref keeps it current.
@@ -81,7 +91,7 @@ export default function HandoffTranscriptSaver() {
 					!projectMedia && current.autoExport.destination === 'beside'
 						? { ...current, autoExport: { ...current.autoExport, destination: 'projects' as const } }
 						: current
-				const result = await autoExportTranscript({ name, path: projectMedia ?? sourcePath, segments }, settings)
+				const result = await autoExportTranscript({ name: exportName(name, sourcePath), path: projectMedia ?? sourcePath, segments }, settings)
 				// No queue row shows this one's outcome, so a failure has to speak for itself.
 				if (result?.status === 'failed') {
 					toast.error(m.autoExportRowFailed({ detail: result.detail ?? '' }), { description: name, position: 'bottom-right' })
@@ -94,28 +104,37 @@ export default function HandoffTranscriptSaver() {
 				return
 			}
 
-			// Fire-and-forget, like the queue's own persist: saving must never block the UI.
-			void saveTranscript({
-				name,
-				sourcePath,
-				projectsPath: preferenceRef.current.projectsPath,
-				moveSourceMedia: true,
-				segments,
-				language: payload.language ?? undefined,
-				modelPath: payload.modelPath ?? payload.model_path ?? null,
-			}).then((savedTranscript) => {
+			// Fire-and-forget, like the queue's own save: it must never block the UI.
+			const save = async (firstTry: boolean) => {
+				const savedTranscript = await saveTranscript({
+					name,
+					sourcePath,
+					projectsPath: preferenceRef.current.projectsPath,
+					moveSourceMedia: true,
+					segments,
+					language: payload.language ?? undefined,
+					modelPath: payload.modelPath ?? payload.model_path ?? null,
+				})
 				// Saving moves the audio into the project, so "next to the recording" is known only now.
-				void autoExport(savedTranscript?.mediaPath)
+				// Exported once, saved or not: a later try must not write a second copy.
+				if (firstTry) void autoExport(savedTranscript?.mediaPath)
 				if (!savedTranscript) {
-					// Let it be retried if the same recording is announced again.
-					savedRef.current.delete(key)
+					// The text is in no list or window, so this message is the only way to save it again.
+					toast.error(m.transcriptNotSaved(), {
+						id: `phone-not-saved:${key}`,
+						description: name,
+						position: 'bottom-right',
+						duration: Infinity,
+						action: { label: m.downloadRetry(), onClick: () => void save(false) },
+					})
 					return
 				}
 				notifyTranscriptsChanged()
 				// Quiet, non-modal: the transcription happened while the user was looking elsewhere,
 				// so a single line telling them where it went is worth more than silence.
 				toast.success(m.phoneTranscriptionSaved(), { description: name, position: 'bottom-right' })
-			})
+			}
+			void save(true)
 		})
 
 		void pending.then((fn) => {

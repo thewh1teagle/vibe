@@ -3,6 +3,7 @@
 import { act, render, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
+import { m } from '~/paraglide/messages.js'
 import { saveTranscript } from '~/lib/transcripts-store'
 import HandoffTranscriptSaver from './handoff-transcript-saver'
 
@@ -76,6 +77,29 @@ describe('a phone transcription and auto-export (#1814)', () => {
 		expect(text).toContain('hello')
 	})
 
+	it.each([false, true])('keeps two recordings with the same name apart (replace: %s)', async (replace) => {
+		state.preference.autoExport.replace = replace
+		const phone = { ...done, name: 'Phone recording' }
+		await receive({ ...phone, savedPath: '/tmp/phone-2026-01-31-10-20-30.m4a' })
+		act(() =>
+			state.deliver?.({
+				payload: {
+					...phone,
+					savedPath: 'C:\\Temp\\phone-2026-01-31-11-00-00.m4a',
+					segments: [{ start: 0, stop: 100, text: 'second' }],
+				},
+			}),
+		)
+		await waitFor(() => expect(state.written.size).toBe(2))
+		const files = [...state.written]
+		expect(files.map(([path]) => path)).toEqual([
+			'/out/Record-Phone recording 2026-01-31-10-20-30.srt',
+			'/out/Record-Phone recording 2026-01-31-11-00-00.srt',
+		])
+		expect(files[0][1]).toContain('hello')
+		expect(files[1][1]).toContain('second')
+	})
+
 	it('goes next to the audio in its project, not to where the phone upload was staged', async () => {
 		state.preference.autoExport.destination = 'beside'
 		await receive()
@@ -103,6 +127,20 @@ describe('a phone transcription and auto-export (#1814)', () => {
 		act(() => state.deliver?.({ payload: done }))
 		await waitFor(() => expect(state.written.size).toBe(1))
 		expect(saveTranscript).toHaveBeenCalledTimes(1)
+	})
+
+	it('says when it could not be saved, saves it on a new try, and exports it only once', async () => {
+		vi.mocked(saveTranscript).mockResolvedValueOnce(null)
+		await receive()
+		await waitFor(() => expect(toast.error).toHaveBeenCalledWith(m.transcriptNotSaved(), expect.anything()))
+		await waitFor(() => expect(state.written.size).toBe(1))
+		state.written.clear()
+
+		const { action } = vi.mocked(toast.error).mock.calls[0][1] as unknown as { action: { onClick: () => void } }
+		await act(async () => action.onClick())
+		await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1))
+		expect(saveTranscript).toHaveBeenCalledTimes(2)
+		expect(state.written.size).toBe(0)
 	})
 
 	it('says so when the file cannot be written', async () => {
