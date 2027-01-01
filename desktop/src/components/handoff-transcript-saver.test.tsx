@@ -3,6 +3,7 @@
 import { act, render, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
+import { m } from '~/paraglide/messages.js'
 import { saveTranscript } from '~/lib/transcripts-store'
 import HandoffTranscriptSaver from './handoff-transcript-saver'
 
@@ -126,6 +127,20 @@ describe('a phone transcription and auto-export (#1814)', () => {
 		act(() => state.deliver?.({ payload: done }))
 		await waitFor(() => expect(state.written.size).toBe(1))
 		expect(saveTranscript).toHaveBeenCalledTimes(1)
+	})
+
+	it('says when it could not be saved, saves it on a new try, and exports it only once', async () => {
+		vi.mocked(saveTranscript).mockResolvedValueOnce(null)
+		await receive()
+		await waitFor(() => expect(toast.error).toHaveBeenCalledWith(m.transcriptNotSaved(), expect.anything()))
+		await waitFor(() => expect(state.written.size).toBe(1))
+		state.written.clear()
+
+		const { action } = vi.mocked(toast.error).mock.calls[0][1] as unknown as { action: { onClick: () => void } }
+		await act(async () => action.onClick())
+		await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1))
+		expect(saveTranscript).toHaveBeenCalledTimes(2)
+		expect(state.written.size).toBe(0)
 	})
 
 	it('says so when the file cannot be written', async () => {

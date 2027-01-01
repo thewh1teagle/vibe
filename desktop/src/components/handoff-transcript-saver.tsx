@@ -104,28 +104,37 @@ export default function HandoffTranscriptSaver() {
 				return
 			}
 
-			// Fire-and-forget, like the queue's own persist: saving must never block the UI.
-			void saveTranscript({
-				name,
-				sourcePath,
-				projectsPath: preferenceRef.current.projectsPath,
-				moveSourceMedia: true,
-				segments,
-				language: payload.language ?? undefined,
-				modelPath: payload.modelPath ?? payload.model_path ?? null,
-			}).then((savedTranscript) => {
+			// Fire-and-forget, like the queue's own save: it must never block the UI.
+			const save = async (firstTry: boolean) => {
+				const savedTranscript = await saveTranscript({
+					name,
+					sourcePath,
+					projectsPath: preferenceRef.current.projectsPath,
+					moveSourceMedia: true,
+					segments,
+					language: payload.language ?? undefined,
+					modelPath: payload.modelPath ?? payload.model_path ?? null,
+				})
 				// Saving moves the audio into the project, so "next to the recording" is known only now.
-				void autoExport(savedTranscript?.mediaPath)
+				// Exported once, saved or not: a later try must not write a second copy.
+				if (firstTry) void autoExport(savedTranscript?.mediaPath)
 				if (!savedTranscript) {
-					// Let it be retried if the same recording is announced again.
-					savedRef.current.delete(key)
+					// The text is in no list or window, so this message is the only way to save it again.
+					toast.error(m.transcriptNotSaved(), {
+						id: `phone-not-saved:${key}`,
+						description: name,
+						position: 'bottom-right',
+						duration: Infinity,
+						action: { label: m.downloadRetry(), onClick: () => void save(false) },
+					})
 					return
 				}
 				notifyTranscriptsChanged()
 				// Quiet, non-modal: the transcription happened while the user was looking elsewhere,
 				// so a single line telling them where it went is worth more than silence.
 				toast.success(m.phoneTranscriptionSaved(), { description: name, position: 'bottom-right' })
-			})
+			}
+			void save(true)
 		})
 
 		void pending.then((fn) => {

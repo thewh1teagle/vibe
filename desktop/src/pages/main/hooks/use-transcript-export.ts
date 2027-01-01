@@ -107,26 +107,33 @@ export function useTranscriptExport({
 		})
 		if (!target) return false
 
-		if (format === 'pdf') {
-			const bytes = await transcriptToPdf(segments, summary ?? '', serializerOptions, {
-				transcript: m.exportTranscript(),
-				summary: m.exportSummary(),
-			})
-			await fs.writeFile(target, bytes)
-		} else if (format === 'docx') {
-			const document = await toDocx(file.name, segments, serializerOptions.direction, speakerLabel, {
-				content,
-				showTimestamps,
-				showSpeakers,
-				speakerNames,
-				summary,
-				transcriptLabel: m.exportTranscript(),
-				summaryLabel: m.exportSummary(),
-			})
-			await fs.writeFile(target, new Uint8Array(await document.arrayBuffer()))
-		} else {
-			// This is the exact string shown in the live preview.
-			await fs.writeTextFile(target, preview)
+		try {
+			if (format === 'pdf') {
+				const bytes = await transcriptToPdf(segments, summary ?? '', serializerOptions, {
+					transcript: m.exportTranscript(),
+					summary: m.exportSummary(),
+				})
+				await fs.writeFile(target, bytes)
+			} else if (format === 'docx') {
+				const document = await toDocx(file.name, segments, serializerOptions.direction, speakerLabel, {
+					content,
+					showTimestamps,
+					showSpeakers,
+					speakerNames,
+					summary,
+					transcriptLabel: m.exportTranscript(),
+					summaryLabel: m.exportSummary(),
+				})
+				await fs.writeFile(target, new Uint8Array(await document.arrayBuffer()))
+			} else {
+				// This is the exact string shown in the live preview.
+				await fs.writeTextFile(target, preview)
+			}
+		} catch (error) {
+			// A folder that refuses the write must not look like a save that worked.
+			console.error('failed to save the export:', error)
+			toast.error(`${m.error()}: ${error instanceof Error ? error.message : String(error)}`, { position: 'bottom-center' })
+			return false
 		}
 
 		toast.success(m.saveSuccess(), {

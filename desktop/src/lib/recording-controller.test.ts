@@ -14,7 +14,7 @@ describe('recording state machine', () => {
 		h.controller.setSavedHandler((recording) => saved.push(recording))
 
 		expect(await h.controller.start('button', { name: ' Standup ' })).toBe(true)
-		expect(h.startImpl).toHaveBeenCalledWith([mic, speakers], 'Standup')
+		expect(h.startImpl).toHaveBeenCalledWith([{ ...mic, followsDefault: true }, speakers], 'Standup')
 		expect(h.controller.getSnapshot()).toMatchObject({ phase: 'recording', origin: 'button' })
 		expect(h.controller.getSnapshot().sources.map((source) => [source.role, source.name])).toEqual([
 			['mic', mic.name],
@@ -61,6 +61,16 @@ describe('recording state machine', () => {
 		expect(h.holds()).toBe(1)
 	})
 
+	it('warns about a microphone the recorder replaced, and names the one that records', async () => {
+		const outcome = { deviceFallbacks: [{ requested: 'MacBook Pro Microphone', used: 'Yeti', isInput: true, reason: 'refused' }] }
+		h.startImpl.mockResolvedValueOnce(outcome)
+		expect(await h.controller.start('shortcut')).toBe(true)
+		expect(h.startFallbacks).toHaveBeenCalledWith(outcome)
+		const [, body] = h.notify.mock.calls[0]
+		expect(body).toContain('Yeti')
+		expect(body).not.toContain('MacBook Pro Microphone')
+	})
+
 	it('releases keep-awake when the recorder refuses to start', async () => {
 		h.startImpl.mockRejectedValueOnce(new Error('device busy'))
 		expect(await h.controller.start('button')).toBe(false)
@@ -79,7 +89,7 @@ describe('recording state machine', () => {
 		expect(none.calls).toEqual([])
 		expect(none.startImpl).not.toHaveBeenCalled()
 		expect(none.toast.error).toHaveBeenCalledWith('Could not start recording', {
-			description: 'No recording source is selected. Choose a microphone or speakers on the Record tab.',
+			description: 'No recording source is selected. Choose a microphone or system audio on the Record tab.',
 		})
 	})
 

@@ -62,6 +62,7 @@ interface SegmentEditorProps {
 	initialText: string
 	caret: CaretIntent
 	textSizeClassName: string
+	/** The line's new text; empty when it was cleared, which deletes the line. */
 	onCommit: (text: string, then?: 'next' | 'previous') => void
 	onCancel: () => void
 	onMove: (direction: 1 | -1, caret: CaretIntent) => void
@@ -76,6 +77,7 @@ export function SegmentEditor({ initialText, caret, textSizeClassName, onCommit,
 	// Set once the edit ended, so the blur that follows a commit or a cancel does not commit again.
 	const settledRef = useRef(false)
 	const [draft, setDraft] = useState(initialText)
+	const [touched, setTouched] = useState(false)
 
 	useEffect(() => {
 		const textarea = textareaRef.current
@@ -102,8 +104,7 @@ export function SegmentEditor({ initialText, caret, textSizeClassName, onCommit,
 		if (settledRef.current) return
 		settledRef.current = true
 		const next = draft.trim()
-		// An empty segment would be lost text, not an edit: fall back to what was there.
-		if (next && next !== initialText) onCommit(next, then)
+		if (next !== initialText) onCommit(next, then)
 		else if (then) onMove(then === 'next' ? 1 : -1, then === 'next' ? 'start' : 'end')
 		else onCancel()
 	}
@@ -155,7 +156,11 @@ export function SegmentEditor({ initialText, caret, textSizeClassName, onCommit,
 			autoCapitalize="none"
 			spellCheck={false}
 			aria-label={m.editLine()}
-			onChange={(event) => setDraft(event.target.value)}
+			data-untouched={touched ? undefined : ''}
+			onChange={(event) => {
+				setTouched(true)
+				setDraft(event.target.value)
+			}}
 			onBlur={() => commit()}
 			onKeyDown={onKeyDown}
 			className={cn(

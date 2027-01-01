@@ -59,15 +59,12 @@ Section
     ReadRegDWORD $2 HKLM "SOFTWARE\Wow6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\x64" "Major"
     ReadRegDWORD $3 HKLM "SOFTWARE\Wow6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\x64" "Minor"
 
-    ; $4 marks whether a runtime is already present: an upgrade that fails leaves the
-    ; machine no worse than it was, so it must not abort an otherwise fine install.
-    ; A missing runtime is different -- the app cannot start at all without it.
-    StrCpy $4 "0"
+    ; Vibe ships the DLLs it needs next to itself, so this only brings the machine's own copy up to
+    ; date: without a network, or when it fails, the install goes on.
     ${If} $0 == ""
         StrCpy $R0 "1"
         DetailPrint "vc_redist not found, installing."
     ${Else}
-        StrCpy $4 "1"
         ${If} $2 < 14
         ${OrIf} $2 == 14
             ${AndIf} $3 < 40
@@ -95,28 +92,11 @@ Section
                 ; effect after Windows restarts. That is a success, not a failure: it
                 ; used to abort a first install, and to be logged as a failed upgrade.
                 DetailPrint "vc_redist installed; restart Windows to finish (exit code 3010)"
-            ${ElseIf} $4 == "1"
-                DetailPrint "vc_redist upgrade failed ($0), keeping the existing runtime"
             ${Else}
-                DetailPrint "vc_redist installation failed"
-                Call InstallFailed
-                Abort "vc_redist installation failed, aborting process"
+                DetailPrint "vc_redist installation failed ($0), continuing with the bundled runtime"
             ${EndIf}
-        ${ElseIf} $4 == "1"
-            DetailPrint "vc_redist download failed, keeping the existing runtime"
         ${Else}
-            DetailPrint "vc_redist failed to download"
-            Call InstallFailed
-            Abort "vc_redist download failed, aborting installation"
+            DetailPrint "vc_redist download failed ($0), continuing with the bundled runtime"
         ${EndIf}
     ${EndIf}
 SectionEnd
-
-
-Function InstallFailed
-    DetailPrint "vc_redist failed to download"
-    ; Show a message box to inform the user
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Failed to download VC++ Redistributable. Please download and install it manually. Click OK to open the URL to download."
-    ; Open the URL in the default browser
-    ExecShell "open" "https://aka.ms/vs/17/release/vc_redist.x64.exe"
-FunctionEnd
