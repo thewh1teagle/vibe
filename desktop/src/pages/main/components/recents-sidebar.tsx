@@ -28,6 +28,7 @@ import { Spinner } from '~/components/ui/spinner'
 import { useSession } from '../session'
 import { isPreparing, stageLabel } from './preparing-state'
 import RetranscribeDialog from './retranscribe-dialog'
+import { timeLeftLabel } from '../hooks/use-time-left'
 import type { Job } from '../hooks/use-transcribe-queue'
 
 /** Resize bounds: never narrower than the rows need, never much wider than the default. */
@@ -286,13 +287,22 @@ function RecentRow({
 	)
 }
 
+/** Whether a job has a row of its own above the recents. A saved project keeps its place among them. */
+export function hasSessionRow(job: Job) {
+	return !job.savedPath && !job.hydrated
+}
+
 /** One job from the running session — it shows up the moment it is queued, not when it is saved. */
 function SessionRow({ job, active, onOpen }: { job: Job; active: boolean; onOpen: () => void }) {
+	const { timeLeft } = useSession()
 	const status =
 		job.status === 'running'
 			? isPreparing(job)
 				? stageLabel(job)
-				: `${m.transcribing()} ${Math.round(job.progress)}%`
+				: timeLeft === null
+					? `${m.transcribing()} ${Math.round(job.progress)}%`
+					: // Both do not fit in every language, and the spinner says the first.
+						`${Math.round(job.progress)}% · ${timeLeftLabel(timeLeft)}`
 			: job.status === 'queued'
 				? m.queued()
 				: job.status === 'error'
@@ -306,9 +316,9 @@ function SessionRow({ job, active, onOpen }: { job: Job; active: boolean; onOpen
 			<button type="button" onClick={onOpen} title={job.name} className="min-w-0 flex-1 cursor-pointer px-3 py-2 text-start">
 				<p className="truncate text-[13px] font-medium text-foreground">{job.name}</p>
 				{status && (
-					<p className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
-						{job.status === 'running' && <Spinner className="h-3 w-3" />}
-						{status}
+					<p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+						{job.status === 'running' && <Spinner className="h-3 w-3 shrink-0" />}
+						<span className="truncate">{status}</span>
 					</p>
 				)}
 			</button>
@@ -394,7 +404,7 @@ export default function RecentsSidebar() {
 
 	// Jobs of the open session that the store does not know about yet (still queued, running, or
 	// finished with saving switched off) — without them a new transcription looks like it went nowhere.
-	const liveJobs = useMemo(() => queue.jobs.filter((job) => !job.savedPath && !job.hydrated), [queue.jobs])
+	const liveJobs = useMemo(() => queue.jobs.filter(hasSessionRow), [queue.jobs])
 
 	const filtered = useMemo(() => {
 		const needle = query.trim().toLowerCase()
