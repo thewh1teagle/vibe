@@ -653,7 +653,7 @@
 	"exportAllFinished": "Exporta totes les acabades ({count})",
 	"batchLabel": "Lot",
 	"batchProgress": "{done} de {total}",
-	"batchTimeLeft": "queden uns {minutes} min",
+	"batchTimeLeft": "queden uns {time}",
 	"timeLeftUnderMinute": "queda menys d'un minut",
 	"batchFinishedTitle": "Lot acabat",
 	"batchFinishedHeadline": "Lot acabat · {total} fitxers en {minutes} min",

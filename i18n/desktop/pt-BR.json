@@ -653,7 +653,7 @@
 	"exportAllFinished": "Exportar todas as concluídas ({count})",
 	"batchLabel": "Lote",
 	"batchProgress": "{done} de {total}",
-	"batchTimeLeft": "faltam cerca de {minutes} min",
+	"batchTimeLeft": "faltam cerca de {time}",
 	"timeLeftUnderMinute": "falta menos de um minuto",
 	"batchFinishedTitle": "Lote concluído",
 	"batchFinishedHeadline": "Lote concluído · {total} arquivos em {minutes} min",

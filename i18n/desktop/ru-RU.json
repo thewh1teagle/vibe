@@ -653,7 +653,7 @@
 	"exportAllFinished": "Экспортировать все готовые ({count})",
 	"batchLabel": "Пакет",
 	"batchProgress": "{done} из {total}",
-	"batchTimeLeft": "осталось около {minutes} мин",
+	"batchTimeLeft": "осталось около {time}",
 	"timeLeftUnderMinute": "осталось меньше минуты",
 	"batchFinishedTitle": "Пакет завершён",
 	"batchFinishedHeadline": "Пакет завершён · {total} файлов за {minutes} мин",

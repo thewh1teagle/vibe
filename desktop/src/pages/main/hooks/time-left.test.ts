@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createTimeLeft } from './time-left'
+import { batchMinutes, createTimeLeft } from './time-left'
 
 const SECOND = 1000
 const MINUTE = 60 * SECOND
@@ -139,5 +139,51 @@ describe('time left', () => {
 		const run = start()
 		run.run(100, 6)
 		expect(run.now()).toBeNull()
+	})
+
+	it('takes what a suspended window missed as one step', () => {
+		const run = start()
+		run.run(20, 12)
+		expect(run.now()).toBe(16)
+		// Ten minutes of steps, delivered together when the window wakes up.
+		run.sleep(10 * MINUTE)
+		for (let i = 0; i < 50; i += 1) {
+			run.sleep(20)
+			run.step()
+		}
+		expect(run.now()).toBe(6)
+		run.run(1, 12)
+		expect(run.now()).toBe(6)
+	})
+
+	it('takes a burst before anything was measured as the start', () => {
+		const run = start()
+		run.sleep(5 * MINUTE)
+		for (let i = 0; i < 30; i += 1) {
+			run.sleep(20)
+			run.step()
+		}
+		run.run(10, 12)
+		expect(run.now()).toBe(12)
+	})
+})
+
+describe('time left for a batch', () => {
+	const batch = (secondsPerFile: number | null) => ({ total: 5, done: 2, startedAt: 0, secondsPerFile })
+
+	it('adds the waiting files to what is left of the running one', () => {
+		expect(batchMinutes(batch(60), 2, { left: 22, ran: 0 })).toBe(24)
+		expect(batchMinutes(batch(60), 0, { left: 22, ran: 0 })).toBe(22)
+		expect(batchMinutes(batch(null), 0, { left: 22, ran: 0 })).toBe(22)
+	})
+
+	it('says nothing with no finished file to compare the waiting ones to', () => {
+		expect(batchMinutes(batch(null), 2, { left: 22, ran: 0 })).toBeNull()
+		expect(batchMinutes(batch(null), 0, { left: null, ran: 0 })).toBeNull()
+	})
+
+	it('takes the running file for an average one only while it can still be', () => {
+		expect(batchMinutes(batch(120), 2, { left: null, ran: MINUTE })).toBe(5)
+		expect(batchMinutes(batch(120), 2, { left: null, ran: 3 * MINUTE })).toBeNull()
 	})
 })

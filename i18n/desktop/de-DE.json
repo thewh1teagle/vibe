@@ -653,7 +653,7 @@
 	"exportAllFinished": "Alle fertigen exportieren ({count})",
 	"batchLabel": "Stapel",
 	"batchProgress": "{done} von {total}",
-	"batchTimeLeft": "noch etwa {minutes} Min.",
+	"batchTimeLeft": "noch etwa {time}",
 	"timeLeftUnderMinute": "noch weniger als eine Minute",
 	"batchFinishedTitle": "Stapel abgeschlossen",
 	"batchFinishedHeadline": "Stapel abgeschlossen · {total} Dateien in {minutes} Min.",

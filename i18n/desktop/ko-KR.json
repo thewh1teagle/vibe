@@ -653,7 +653,7 @@
 	"exportAllFinished": "완료된 항목 모두 내보내기 ({count})",
 	"batchLabel": "일괄 처리",
 	"batchProgress": "{total} 중 {done}",
-	"batchTimeLeft": "약 {minutes}분 남음",
+	"batchTimeLeft": "약 {time} 남음",
 	"timeLeftUnderMinute": "1분 미만 남음",
 	"batchFinishedTitle": "일괄 처리 완료",
 	"batchFinishedHeadline": "일괄 처리 완료 · {minutes}분에 {total}개 파일",

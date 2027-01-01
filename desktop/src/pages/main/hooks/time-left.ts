@@ -1,3 +1,5 @@
+import type { BatchProgress } from './queue-types'
+
 /**
  * About how long the running file still takes, from the pace of its progress. Pure: every time is
  * passed in, in milliseconds.
@@ -22,82 +24,97 @@ const MINUTE = 60_000
 const STRETCH_MS = 10_000
 /** How many stretches the pace covers. */
 const KEPT = 12
-/** How many of the last ones say what is normal now; a lasting change of pace wins once it fills half of them. */
-const RECENT = 5
-/** Nothing is shown before this much measured work. */
-const WARM_UP_MS = MINUTE
-/** Nor before this many paces in a row lie within `STEADY_RATIO` of each other. */
-const STEADY_COUNT = 3
+/** Steps closer together than this are one step: a suspended window gets everything it missed at once. */
+const BURST_MS = 1000
+/** Nothing is shown until the last three paces lie this close to each other. */
 const STEADY_RATIO = 1.2
 /** This many times the normal wait, and at least a minute, is a stall. */
 const STALL_FACTOR = 4
 
-function median(values: number[]) {
-	const sorted = [...values].sort((a, b) => a - b)
-	return sorted[Math.floor((sorted.length - 1) / 2)]
-}
-
-const paceOf = (stretch: Stretch) => stretch.ms / stretch.percent
+const paceOf = ({ ms, percent }: Stretch) => ms / percent
 
 /** The stretches that describe the work itself: no sleep and no hang among them. */
 function working(stretches: Stretch[]) {
-	const normal = median(stretches.slice(-RECENT).map(paceOf))
+	const paces = stretches.map(paceOf).sort((a, b) => a - b)
+	const normal = paces[Math.floor((paces.length - 1) / 2)]
 	return stretches.filter((stretch) => stretch.ms <= MINUTE || paceOf(stretch) <= STALL_FACTOR * normal)
+}
+
+function total(stretches: Stretch[]): Stretch {
+	return stretches.reduce((sum, { ms, percent }) => ({ ms: sum.ms + ms, percent: sum.percent + percent }), { ms: 0, percent: 0 })
+}
+
+/** A minute of work is measured, and the last two stretches hardly changed the pace. */
+function isSteady(stretches: Stretch[]) {
+	if (stretches.length < 3 || total(working(stretches)).ms < MINUTE) return false
+	const paces = [0, 1, 2].map((newest) => paceOf(total(working(stretches.slice(0, stretches.length - newest)))))
+	return Math.max(...paces) <= STEADY_RATIO * Math.min(...paces)
 }
 
 export function createTimeLeft(): TimeLeft {
 	let stretches: Stretch[] = []
-	let paces: number[] = []
-	/** Where the stretch being measured began. */
-	let from: { progress: number; at: number } | null = null
 	let last = { progress: 0, at: 0 }
-	let measured = 0
+	/** Where the stretch being measured began. */
+	let from: typeof last | null = null
 	let steady = false
 	let shown: number | null = null
 
 	function report(progress: number, now: number) {
 		if (progress <= 0 || progress < last.progress) {
 			stretches = []
-			paces = []
-			from = null
 			last = { progress: 0, at: now }
-			measured = 0
+			from = null
 			steady = false
 			shown = null
-			if (progress <= 0) return
 		}
-		if (progress === last.progress) return
+		if (progress <= last.progress) return
+		const previous = last
 		last = { progress, at: now }
 		// The first step also holds what comes before the work, like finding speech, so it only starts the clock.
 		if (!from) {
 			from = last
 			return
 		}
-		const stretch = { ms: now - from.at, percent: progress - from.progress }
-		if (stretch.ms < STRETCH_MS) return
-		from = last
-		stretches = [...stretches, stretch].slice(-KEPT)
-		const kept = working(stretches)
-		const ms = kept.reduce((sum, { ms }) => sum + ms, 0)
-		measured = Math.max(measured, ms)
-		paces = [...paces, ms / kept.reduce((sum, { percent }) => sum + percent, 0)].slice(-STEADY_COUNT)
-		steady ||= measured >= WARM_UP_MS && paces.length === STEADY_COUNT && Math.max(...paces) <= STEADY_RATIO * Math.min(...paces)
+		if (from === previous && now - previous.at < BURST_MS) {
+			// The rest of the step that ended the stretch before, so it belongs there.
+			from = last
+			const before = stretches.pop()
+			if (before) stretches.push({ ms: before.ms + now - previous.at, percent: before.percent + progress - previous.progress })
+		} else if (now - from.at >= STRETCH_MS) {
+			stretches = [...stretches, { ms: now - from.at, percent: progress - from.progress }].slice(-KEPT)
+			from = last
+		}
+		steady ||= isSteady(stretches)
 	}
 
 	function minutes(now: number) {
 		if (!steady || last.progress >= 100) return null
-		const normalWait = Math.max(...working(stretches).map(({ ms }) => ms))
+		const kept = working(stretches)
+		const normalWait = Math.max(...kept.map(({ ms }) => ms))
 		const waited = now - last.at
 		if (waited > Math.max(MINUTE, STALL_FACTOR * normalWait)) return null
 		// Between steps the clock runs down, but never past the next step.
-		const left = (paces[paces.length - 1] * (100 - last.progress) - Math.min(waited, normalWait)) / MINUTE
+		const left = (paceOf(total(kept)) * (100 - last.progress) - Math.min(waited, normalWait)) / MINUTE
 		const rounded = left < 1 ? 0 : Math.round(left)
-		if (shown === null) shown = rounded
-		// A little past the rounding edge before it moves down, and clearly more before it goes back up.
-		else if (rounded < shown && left < (shown === 1 ? 0.9 : shown - 0.6)) shown = rounded
-		else if (left >= shown + Math.max(1.5, shown * 0.15)) shown = rounded
+		// Down as it comes, up only when it is clearly more, so that it does not flicker.
+		if (shown === null || rounded < shown || left > shown * 1.15 + 1.5) shown = rounded
 		return shown
 	}
 
 	return { report, minutes }
+}
+
+/**
+ * Minutes left for the whole batch: the running file, and the waiting ones at the average of those
+ * that finished. Null while there is nothing to go by. `ran` is how long the running file has taken, in milliseconds.
+ */
+export function batchMinutes(batch: BatchProgress, waiting: number, running: { left: number | null; ran: number }): number | null {
+	const average = batch.secondsPerFile === null ? null : batch.secondsPerFile / 60
+	if (waiting > 0 && average === null) return null
+	const rest = waiting * (average ?? 0)
+	// The row of the running file shows its own estimate, so this one is built on the same number.
+	if (running.left !== null) return running.left + Math.round(rest)
+	// Until it has one it counts as an average file, unless it already took longer than that.
+	const left = average === null ? -1 : average - running.ran / MINUTE
+	return left < 0 ? null : Math.round(left + rest)
 }

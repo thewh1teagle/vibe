@@ -653,7 +653,7 @@
 	"exportAllFinished": "Eksportuj wszystkie ukończone ({count})",
 	"batchLabel": "Partia",
 	"batchProgress": "{done} z {total}",
-	"batchTimeLeft": "zostało około {minutes} min",
+	"batchTimeLeft": "zostało około {time}",
 	"timeLeftUnderMinute": "została mniej niż minuta",
 	"batchFinishedTitle": "Partia ukończona",
 	"batchFinishedHeadline": "Partia ukończona · {total} plików w {minutes} min",

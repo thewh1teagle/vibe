@@ -38,6 +38,8 @@ export interface Session {
 	queue: TranscribeQueue
 	/** Minutes left for the file being transcribed, 0 for less than one, null while it cannot be told. */
 	timeLeft: number | null
+	/** The same for the whole batch, the running file included. */
+	batchTimeLeft: number | null
 	/** AI summaries of finished transcripts (settings → Summarize). */
 	summaries: Summaries
 	preference: Preference
@@ -67,7 +69,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	const preference = usePreferenceProvider()
 	const recordingController = useRecordingController()
 	const queue = useTranscribeQueue()
-	const timeLeft = useTimeLeft(queue.jobs)
+	const { timeLeft, batchTimeLeft } = useTimeLeft(queue.jobs, queue.batch)
 	const summaries = useSummaries(queue)
 	const [panel, setPanel] = useState<IdlePanel>('none')
 	const [collectingFolder, setCollectingFolder] = useState(false)
@@ -272,6 +274,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			mode,
 			queue,
 			timeLeft,
+			batchTimeLeft,
 			summaries,
 			preference,
 			dragging,
@@ -289,6 +292,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			mode,
 			queue,
 			timeLeft,
+			batchTimeLeft,
 			summaries,
 			preference,
 			dragging,

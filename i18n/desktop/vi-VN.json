@@ -653,7 +653,7 @@
 	"exportAllFinished": "Xuất tất cả đã hoàn tất ({count})",
 	"batchLabel": "Hàng loạt",
 	"batchProgress": "{done} trên {total}",
-	"batchTimeLeft": "còn khoảng {minutes} phút",
+	"batchTimeLeft": "còn khoảng {time}",
 	"timeLeftUnderMinute": "còn chưa đầy một phút",
 	"batchFinishedTitle": "Đã hoàn tất xử lý hàng loạt",
 	"batchFinishedHeadline": "Đã hoàn tất hàng loạt · {total} tệp trong {minutes} phút",

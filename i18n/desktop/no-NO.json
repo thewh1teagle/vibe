@@ -653,7 +653,7 @@
 	"exportAllFinished": "Eksporter alle ferdige ({count})",
 	"batchLabel": "Bunke",
 	"batchProgress": "{done} av {total}",
-	"batchTimeLeft": "omtrent {minutes} min igjen",
+	"batchTimeLeft": "omtrent {time} igjen",
 	"timeLeftUnderMinute": "mindre enn ett minutt igjen",
 	"batchFinishedTitle": "Bunken er ferdig",
 	"batchFinishedHeadline": "Bunken er ferdig · {total} filer på {minutes} min",
