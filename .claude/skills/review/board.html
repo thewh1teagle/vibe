@@ -1,0 +1,358 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review</title>
+<style>
+/* One screen, three things: the title, the picture, one sentence. Everything else opens on a click. */
+:root { color-scheme: light dark; --bg: light-dark(#fff, #0c0c0d); --soft: light-dark(#f7f7f8, #141416); --hover: light-dark(#f0f0f2, #1c1c1f); --line: light-dark(#00000014, #ffffff14);
+	--text: light-dark(#111113, #f2f2f3); --dim: light-dark(#6e6e76, #8f8f98); --ink: light-dark(#111113, #fff); --paper: light-dark(#fff, #0c0c0d);
+	--good: light-dark(#1a7f4b, #4cc38a); --warn: light-dark(#a15c00, #f0b456); --bad: light-dark(#c62f2f, #ff7b72); --mark: #ff5c38; }
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; display: grid; grid-template-columns: 284px minmax(0, 1fr); background: var(--bg); color: var(--text); font: 14px/1.5 Inter, -apple-system, 'Segoe UI', system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow: hidden; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: start; }
+:focus-visible { outline: 2px solid color-mix(in srgb, var(--ink) 55%, transparent); outline-offset: 2px; }
+a { color: inherit; text-decoration: none; } a:hover { color: var(--text); }
+.ok { --level: var(--good); } .look { --level: var(--warn); } .stop { --level: var(--bad); }
+.good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+.dot { flex: none; width: 7px; height: 7px; border-radius: 9px; background: var(--level, var(--line)); }
+
+nav { background: var(--soft); border-inline-end: 1px solid var(--line); padding: 20px 10px; overflow: auto; scrollbar-width: none; }
+nav h1 { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; margin: 0 10px 18px; }
+#live { width: 7px; height: 7px; border-radius: 9px; background: var(--warn); } #live.on { background: var(--good); }
+nav h1 span { margin-inline-start: auto; color: var(--dim); font-weight: 400; font-variant-numeric: tabular-nums; }
+nav button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border-radius: 8px; color: var(--dim); }
+nav button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+nav .ready button { color: var(--text); }
+nav button:hover { background: var(--hover); } nav button.on { background: light-dark(#e9e9ec, #232327); color: var(--text); }
+nav summary { list-style: none; cursor: pointer; color: var(--dim); font-size: 13px; padding: 7px 10px; margin-top: 8px; border-radius: 8px; } nav summary:hover { color: var(--text); } nav summary::-webkit-details-marker { display: none; }
+
+main { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
+#scroll { flex: 1; overflow: auto; padding: 44px 48px 24px; }
+.card { max-width: 1240px; margin: auto; } .card.new { animation: in .18s ease-out; }
+@keyframes in { from { opacity: 0; transform: translateY(4px); } }
+header { display: flex; align-items: baseline; gap: 14px; }
+header h2 { font-size: 30px; font-weight: 600; line-height: 1.2; letter-spacing: -.022em; margin: 0; }
+header small { margin-inline-start: auto; display: flex; gap: 12px; font-size: 13px; color: var(--dim); white-space: nowrap; }
+.impact { color: var(--dim); font-size: 16px; margin: 6px 0 28px; }
+.changed { margin: -14px 0 24px; } .changed::before { content: '↻ '; color: var(--good); }
+
+.sides { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.sides.one { grid-template-columns: 1fr; }
+.side { min-width: 0; } .side > b { display: block; font-size: 13px; font-weight: 500; color: var(--dim); margin-bottom: 10px; } .side.after > b { color: var(--text); }
+.frame { position: relative; height: clamp(260px, calc(100vh - 400px), 560px); border-radius: 12px; overflow: hidden; background: var(--soft); box-shadow: 0 0 0 1px var(--line), 0 12px 32px -12px #0006; }
+.sides.full .frame { height: calc(100vh - 290px); }
+.frame iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; transition: opacity .25s; }
+.frame.loading iframe { opacity: 0; }
+.frame.loading::after { content: ''; position: absolute; inset: 0; margin: auto; width: 18px; height: 18px; border: 2px solid var(--line); border-top-color: var(--dim); border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+.frame svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; direction: ltr; }
+.frame svg text { font-size: 13px; font-weight: 600; fill: #fff; text-anchor: middle; dominant-baseline: central; }
+.zoom { position: absolute; bottom: 10px; left: 10px; width: 28px; height: 28px; text-align: center; border-radius: 8px; background: #000a; color: #fff; opacity: 0; transition: opacity .15s; } .frame:hover .zoom, .zoom:focus-visible { opacity: 1; }
+.plain { border-radius: 12px; background: var(--soft); padding: 26px 28px; height: calc(100% - 31px); }
+.flow { display: grid; align-content: start; }
+.flow span { position: relative; padding: 0 24px 22px 0; padding-inline: 24px 0; font-size: 17px; line-height: 1.35; color: var(--dim); } .flow span:last-child { padding-bottom: 0; font-weight: 600; color: var(--text); }
+.flow span::before { content: ''; position: absolute; inset-inline-start: 0; top: 8px; width: 7px; height: 7px; border-radius: 9px; background: currentColor; }
+.flow span:not(:last-child)::after { content: ''; position: absolute; inset-inline-start: 3px; top: 20px; bottom: -3px; width: 1px; background: var(--line); }
+.flow span.bad { color: var(--bad); } .flow span.good { color: var(--good); }
+pre { margin: 0; font: 14px/1.7 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; white-space: pre-wrap; direction: ltr; text-align: left; unicode-bidi: plaintext; }
+pre mark { color: inherit; border-radius: 4px; padding: 2px 4px; background: color-mix(in srgb, var(--bad) 20%, transparent); } .after pre mark { background: color-mix(in srgb, var(--good) 22%, transparent); }
+
+.verdict { display: flex; align-items: center; gap: 12px; margin-top: 28px; font-size: 17px; font-weight: 500; } .verdict .dot { width: 9px; height: 9px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px -12px 0; }
+.tabs button { padding: 5px 12px; border-radius: 8px; color: var(--dim); } .tabs button:hover { background: var(--hover); } .tabs button[aria-expanded=true] { background: var(--hover); color: var(--text); } .tabs .warn { color: var(--warn); }
+.panel { margin-top: 10px; animation: in .15s ease-out; }
+.row { display: grid; grid-template-columns: 7px 1fr; gap: 0 14px; align-items: baseline; width: 100%; padding: 13px 0; border-top: 1px solid var(--line); } .row:first-child { border-top: 0; }
+.row .dot { transform: translateY(-2px); } .row b { font-weight: 500; font-size: 15px; } .row p { grid-column: 2; margin: 1px 0 0; color: var(--dim); } button.row:hover b { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; }
+.panel pre { font-size: 12.5px; line-height: 1.6; white-space: pre; unicode-bidi: normal; background: var(--soft); border-radius: 10px; padding: 12px 0; margin-bottom: 12px; max-height: 46vh; overflow: auto; }
+.panel pre div { padding: 0 16px; min-width: max-content; } .panel pre .at { color: var(--dim); padding-bottom: 6px; } .panel pre .add { background: color-mix(in srgb, var(--good) 11%, transparent); } .panel pre .del { background: color-mix(in srgb, var(--bad) 11%, transparent); }
+.list { display: flex; flex-wrap: wrap; gap: 6px 22px; color: var(--dim); padding: 8px 0; } bdi { direction: ltr; }
+.ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 24px; } .ask b { font-size: 17px; font-weight: 600; margin-inline-end: 8px; }
+.ask button { padding: 7px 14px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--line); } .ask button:hover { background: var(--hover); } .ask button.on { background: var(--ink); color: var(--paper); }
+.thread { margin-top: 24px; } .thread p { margin: 6px 0; } .thread b { color: var(--dim); font-weight: 500; margin-inline-end: 8px; }
+
+footer { width: 100%; max-width: 1336px; margin: auto; padding: 12px 48px 24px; display: flex; gap: 10px; align-items: center; } footer:empty { display: none; }
+footer textarea { flex: 1; min-width: 80px; height: 44px; resize: none; font: inherit; color: inherit; background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 11px 16px; outline: 0; } footer textarea:focus { border-color: var(--dim); } footer textarea::placeholder { color: var(--dim); }
+footer button { height: 44px; padding: 0 18px; border-radius: 12px; color: var(--dim); } footer button:hover { background: var(--hover); color: var(--text); }
+footer .merge { background: var(--ink); color: var(--paper); font-weight: 600; padding: 0 30px; } footer .merge:hover { background: var(--ink); color: var(--paper); opacity: .88; } footer .merge:disabled { opacity: .3; cursor: default; }
+.empty { display: grid; place-items: center; height: 60vh; font-size: 18px; color: var(--dim); text-align: center; }
+@media (max-width: 1000px) { body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); } nav { display: flex; padding: 8px; border: 0; } nav h1 { margin: 6px 10px; } nav > div { display: flex; } nav button span { max-width: 180px; } nav details { display: none; } main { height: auto; min-height: 0; } #scroll { padding: 20px; } footer { padding: 10px 20px 16px; } header h2 { font-size: 24px; } }
+@media (max-width: 760px) { .sides { grid-template-columns: 1fr; } .frame { height: 34vh; } .plain { height: auto; } footer { flex-wrap: wrap; } footer textarea { flex-basis: 100%; order: -1; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<nav id="nav"></nav>
+<main><div id="scroll"></div><footer id="foot"></footer></main>
+<script>
+const WORDS = {
+	en: { before: 'Before', after: 'After', ready: 'Waiting for you', busy: 'Claude is on it', merged: 'Merged', later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to Claude',
+		listening: 'Claude gets your clicks', away: 'Claude is busy, clicks are kept', loading: 'Starting the app…', full: 'Whole window', zoom: 'Zoom in', done: 'Nothing is waiting for you', preparing: 'Claude is still working on this one',
+		library: 'New dependency', decision: 'Decision', data: 'User data', deploy: 'Goes live on merge', risk: 'Risk', conflict: 'Conflict', instead: 'Instead of', decisions: 'Decisions', questions: 'Questions', checked: 'Tested', of: '/', nocode: 'These lines did not change', old: 'The code changed since it was judged', levels: { ok: 'Nothing surprising', look: 'Worth a look', stop: 'Do not merge' },
+		areas: { ui: 'UI', rust: 'Rust', engine: 'Engine', website: 'Website', ci: 'CI', tests: 'Tests', other: 'Other' }, alarms: { library: 'New library', permission: 'Permission', unsafe: 'unsafe', setting: 'New setting', network: 'Address' }, ci: { ok: 'CI passed', fail: 'CI failed', wait: 'CI running', none: '' }, you: 'You', claude: 'Claude', stale: 'This card changed. Look again.' },
+	he: { before: 'לפני', after: 'אחרי', ready: 'מחכה לך', busy: 'Claude עובד על זה', merged: 'מוזג', later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה ל-Claude',
+		listening: 'Claude מקבל את הלחיצות', away: 'Claude עסוק, הלחיצות נשמרות', loading: 'מפעיל את האפליקציה…', full: 'כל החלון', zoom: 'התקרבות', done: 'שום דבר לא מחכה לך', preparing: 'Claude עדיין עובד על זה',
+		library: 'ספרייה חדשה', decision: 'החלטה', data: 'נתוני משתמשים', deploy: 'עולה לאוויר במיזוג', risk: 'סיכון', conflict: 'קונפליקט', instead: 'במקום', decisions: 'החלטות', questions: 'שאלות', checked: 'נבדק', of: '/', nocode: 'השורות האלה לא השתנו', old: 'הקוד השתנה מאז הביקורת', levels: { ok: 'אין הפתעות', look: 'שווה מבט', stop: 'לא למזג' },
+		areas: { ui: 'UI', rust: 'Rust', engine: 'מנוע', website: 'אתר', ci: 'CI', tests: 'בדיקות', other: 'אחר' }, alarms: { library: 'ספרייה חדשה', permission: 'הרשאה', unsafe: 'unsafe', setting: 'הגדרה חדשה', network: 'כתובת' }, ci: { ok: 'CI עבר', fail: 'CI נכשל', wait: 'CI רץ', none: '' }, you: 'אתה', claude: 'Claude', stale: 'הכרטיס השתנה. כדאי להסתכל שוב.' },
+}
+const $ = (id) => document.getElementById(id)
+const el = (tag, props = {}, ...kids) => { const node = Object.assign(document.createElement(tag), props); node.append(...kids.filter((kid) => kid != null && kid !== false)); return node }
+/** Paths and addresses keep their order inside a right-to-left sentence. */
+const ltr = (text) => document.dir === 'rtl' ? String(text).replace(/(^|[\s(-])([~/.\w-]*[~/][~/.\w-]*|\.\w+)/g, '$1\u2066$2\u2069') : text
+let state = { cards: [], v: -1 }, T = WORDS.en, current = null, full = false, tab = null, drawn = '', frames = new Map(), listening = null
+const card = (id = current) => state.cards.find((item) => item.id === id)
+const isIdea = (item) => Boolean(item.plan) && !item.sha
+const waiting = () => state.cards.filter((item) => item.status === 'ready')
+
+async function act(body) {
+	const reply = await fetch('/api/act', { method: 'POST', headers: { 'X-Board': '1' }, body: JSON.stringify(body) })
+	if (reply.status === 409) alert(T.stale)
+	await poll()
+	return reply.ok
+}
+async function poll() {
+	try {
+		const next = await (await fetch('/api/state')).json()
+		if (next.v !== state.v || next.listening !== listening) { state = next; listening = next.listening; render() }
+	} catch { if (listening !== false) { listening = false; render() } }
+}
+function go(id) { current = id; full = false; tab = isIdea(card(id)) ? 'plan' : null; render(); $('scroll').scrollTop = 0 }
+function step(by) {
+	const list = waiting().length ? waiting() : state.cards
+	const index = list.findIndex((item) => item.id === current)
+	if (list.length) go(list[(index + by + list.length) % list.length].id)
+}
+
+// ---- the app frames -----------------------------------------------------------------------
+const size = (item) => item.visual.size ?? [1000, 700]
+function frame(item, side) {
+	const key = `${side}|${item.id}|${item.sha}|${JSON.stringify(item.visual)}`
+	let entry = frames.get(key)
+	if (!entry) {
+		const box = el('div', { className: 'frame loading' })
+		const view = el('iframe', { src: `http://${side}--${state.hosts[item.id]}.localhost:${location.port}/`, title: `${side}: ${item.title}` })
+		view.style.width = size(item)[0] + 'px'; view.style.height = size(item)[1] + 'px'
+		const arrows = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+		const zoom = el('button', { className: 'zoom', onclick: () => { full = !full; render() } })
+		box.append(view, arrows, zoom)
+		entry = { box, view, arrows, zoom, item, side, rects: [], done: false }
+		frames.set(key, entry)
+	}
+	entry.item = item
+	entry.zoom.textContent = full ? '⤡' : '⤢'; entry.zoom.title = entry.zoom.ariaLabel = full ? T.zoom : T.full
+	return entry
+}
+const sidesOf = (item) => item.visual.only ? [item.visual.only] : ['before', 'after']
+/** The part of the window both sides show: around everything an arrow points at. */
+function focus(item) {
+	const [width, height] = size(item)
+	const all = [...frames.values()].filter((entry) => entry.item.id === item.id && entry.item.sha === item.sha).flatMap((entry) => entry.rects.filter((rect) => !rect.missing))
+	if (full || !all.length || item.visual.focus === 'full') return { x: 0, y: 0, w: width, h: height }
+	const x1 = Math.min(...all.map((r) => r.x)), x2 = Math.max(...all.map((r) => r.x + r.w)), y1 = Math.min(...all.map((r) => r.y)), y2 = Math.max(...all.map((r) => r.y + r.h))
+	const w = Math.min(width, Math.max(560, x2 - x1 + 120)), h = Math.min(height, Math.max(360, y2 - y1 + 200))
+	const clamp = (value, max) => Math.max(0, Math.min(max, value))
+	return { x: clamp((x1 + x2) / 2 - w / 2, width - w), y: clamp((y1 + y2) / 2 - h / 2, height - h), w, h }
+}
+function place(entry) {
+	const W = entry.box.clientWidth, H = entry.box.clientHeight
+	if (!W) return
+	const area = focus(entry.item), [width, height] = size(entry.item)
+	const scale = Math.min(W / area.w, H / area.h)
+	const offset = (start, length, room, total) => { const middle = room / 2 - (start + length / 2) * scale; return total * scale <= room ? (room - total * scale) / 2 : Math.min(0, Math.max(room - total * scale, middle)) }
+	const left = offset(area.x, area.w, W, width), top = offset(area.y, area.h, H, height)
+	entry.view.style.transform = `translate(${left}px,${top}px) scale(${scale})`
+	const taken = []
+	let svg = '<defs><marker id="tip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff5c38"/></marker></defs>'
+	for (const rect of entry.rects) {
+		if (rect.missing) continue
+		const mark = entry.item.visual.marks[rect.index], x = left + rect.x * scale, y = top + rect.y * scale, w = rect.w * scale, h = rect.h * scale
+		const wide = Math.min(W - 16, mark.say.length * 7.3 + 26), below = y + h + 96 < H
+		const cx = Math.max(wide / 2 + 8, Math.min(W - wide / 2 - 8, x + w / 2 + (x + w / 2 < W / 2 ? 70 : -70)))
+		let cy = below ? y + h + 72 : Math.max(24, y - 72)
+		while (taken.some((t) => Math.abs(t.cy - cy) < 40 && Math.abs(t.cx - cx) < (t.wide + wide) / 2 + 8)) cy += below ? 42 : -42
+		taken.push({ cx, cy, wide })
+		const fromY = cy > y ? cy - 15 : cy + 15, toY = cy > y ? y + h + 7 : y - 7, toX = Math.max(8, Math.min(W - 8, x + w / 2))
+		svg += `<rect x="${x - 4}" y="${y - 4}" width="${w + 8}" height="${h + 8}" rx="9" fill="none" stroke="#ff5c38" stroke-width="2"/>`
+			+ `<path d="M${cx} ${fromY}Q${cx} ${(fromY + toY) / 2} ${toX} ${toY}" fill="none" stroke="#ff5c38" stroke-width="2" marker-end="url(#tip)"/>`
+			+ `<rect x="${cx - wide / 2}" y="${cy - 15}" width="${wide}" height="30" rx="15" fill="#e0431f"/><text x="${cx}" y="${cy}"></text>`
+	}
+	if (entry.svg === svg) return
+	entry.svg = svg
+	entry.arrows.innerHTML = svg
+	const labels = entry.rects.filter((rect) => !rect.missing).map((rect) => entry.item.visual.marks[rect.index].say)
+	entry.arrows.querySelectorAll('text').forEach((node, index) => { node.textContent = labels[index] })
+}
+addEventListener('message', (event) => {
+	const entry = [...frames.values()].find((item) => item.view.contentWindow === event.source)
+	if (!entry || !Array.isArray(event.data?.rects)) return
+	entry.rects = event.data.rects.filter((rect) => entry.item.visual.marks?.[rect.index])
+	if (event.data.done && !entry.done) {
+		entry.done = true
+		entry.box.classList.remove('loading')
+		// Tell Claude when a scene or an arrow did not work, so the maintainer never has to.
+		if (entry.side === 'after' || event.data.problems.length) void fetch('/api/act', { method: 'POST', headers: { 'X-Board': '1' }, body: JSON.stringify({ do: 'scene', id: entry.item.id, problems: event.data.problems }) })
+	}
+	for (const other of frames.values()) if (other.item.id === entry.item.id) place(other)
+})
+addEventListener('resize', () => frames.forEach(place))
+
+// ---- drawing ------------------------------------------------------------------------------
+function visual(item) {
+	const { type } = item.visual, sides = el('div', { className: 'sides' + (sidesOf(item).length === 1 ? ' one' : '') })
+	for (const side of sidesOf(item)) {
+		let body
+		if (type === 'app') body = frame(item, side).box
+		if (type === 'text') {
+			body = el('div', { className: 'plain' }, el('pre'))
+			String(item.visual[side]).split(/(\[\[.*?\]\])/s).forEach((part) => body.firstChild.append(part.startsWith('[[') ? el('mark', { textContent: part.slice(2, -2) }) : part))
+		}
+		if (type === 'flow') {
+			body = el('div', { className: 'plain flow' })
+			item.visual[side].forEach((chip) => {
+				body.append(el('span', { className: chip[0] === '!' ? 'bad' : chip[0] === '+' ? 'good' : '', textContent: ltr(chip.replace(/^[!+]/, '')) }))
+			})
+		}
+		sides.append(el('div', { className: `side ${side}` }, el('b', { textContent: isIdea(item) ? T[side === 'before' ? 'now' : 'then'] : T[side] }), body))
+	}
+	return sides
+}
+/** What opens under the sentence, one at a time. Each entry: name, label, content, and whether it needs attention. */
+function tabs(item) {
+	const found = state.facts?.[item.id] ?? { areas: {}, alarms: {} }, list = []
+	if (isIdea(item)) list.push(['plan', T.plan, () => el('div', {}, ...item.plan.map((part) => el('div', { className: 'row' }, el('i', { className: 'dot' }), el('b', { textContent: ltr(part.what) }), el('p', { textContent: ltr(part.cost ?? '') }))))])
+	if (item.decisions?.length) list.push(['how', `${T.decisions} ${item.decisions.length}`, () => how(item)])
+	const notes = (item.notes ?? []).map((note) => [T[note.kind], note.text])
+	for (const [name, names] of Object.entries(found.alarms)) if (!(name === 'library' && item.notes?.some((note) => note.kind === 'library'))) notes.push([T.alarms[name], name === 'unsafe' ? `×${names.unsafe}` : Object.keys(names).join(', ')])
+	if (notes.length) list.push(['notes', [...new Set(notes.map(([kind]) => kind))].join(', '), () => el('div', {}, ...notes.map(([kind, text]) => el('div', { className: 'row look' }, el('i', { className: 'dot' }), el('b', { textContent: text }), el('p', { textContent: kind })))), true])
+	if (item.qa?.length) list.push(['qa', `${T.questions} ${item.qa.length}`, () => el('div', {}, ...item.qa.map((pair) => el('div', { className: 'row' }, el('i', { className: 'dot' }), el('b', { textContent: pair.q }), el('p', { textContent: pair.a }))))])
+	const tested = item.tested ?? [], sizes = Object.entries(T.areas).filter(([name]) => found.areas[name])
+	if (tested.length || sizes.length) list.push(['tested', `${T.checked} ${tested.filter((test) => test.ok).length}${T.of}${tested.length}`, () => el('div', {},
+		el('div', { className: 'list' }, ...tested.map((test) => el('span', { className: test.ok ? 'good' : 'warn', textContent: `${test.ok ? '✓' : '✗'} ${test.on}` }))),
+		el('div', { className: 'list' }, ...sizes.map(([name, label]) => el('span', {}, `${label} `, el('bdi', { textContent: `+${found.areas[name][0]} −${found.areas[name][1]}` })))))])
+	return list
+}
+function more(item) {
+	const box = el('div'), bar = el('div', { className: 'tabs' }), list = tabs(item)
+	const draw = () => {
+		box.querySelector('.panel')?.remove()
+		bar.replaceChildren(...list.map(([name, label, , attention]) => el('button', { className: attention ? 'warn' : '', ariaExpanded: String(tab === name), textContent: label, onclick: () => { tab = tab === name ? null : name; draw(); box.querySelector('.panel')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) } })))
+		const open = list.find(([name]) => name === tab)
+		if (open) box.append(el('div', { className: 'panel' }, open[2]()))
+	}
+	box.append(bar); draw()
+	return box
+}
+/** How it was really done. Every row opens the code it talks about, read from git. */
+function how(item) {
+	const box = el('div')
+	for (const choice of item.decisions) {
+		const row = el('button', { className: `row ${choice.level}`, ariaExpanded: 'false' }, el('i', { className: 'dot' }), el('b', { textContent: ltr(choice.what) }),
+			el('p', { textContent: ltr([choice.instead && `${T.instead} ${choice.instead}`, choice.cost].filter(Boolean).join('. ')) }))
+		row.onclick = async () => {
+			const mine = row.ariaExpanded === 'true'
+			box.querySelector('pre')?.remove(); box.querySelectorAll('button').forEach((other) => { other.ariaExpanded = 'false' })
+			if (mine) return
+			row.ariaExpanded = 'true'
+			const rows = await (await fetch(`/api/code?${new URLSearchParams({ id: item.id, at: choice.at })}`)).json()
+			if (row.ariaExpanded !== 'true') return
+			row.after(el('pre', { dir: 'ltr' }, el('div', { className: 'at', textContent: choice.at }), ...(rows.length ? rows.map(([mark, , text]) => el('div', { className: mark === '+' ? 'add' : mark === '-' ? 'del' : '', textContent: `${mark} ${text.replaceAll('\t', '  ')}` })) : [T.nocode])))
+			row.nextSibling.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+		}
+		box.append(row)
+	}
+	return box
+}
+function render() {
+	T = WORDS[state.lang] ?? WORDS.en
+	document.documentElement.lang = state.lang; document.dir = state.lang === 'he' ? 'rtl' : 'ltr'
+	document.title = `(${waiting().length}) ${state.title || 'Review'}`
+	if (!card()) current = (waiting()[0] ?? state.cards[0])?.id ?? null
+
+	const nav = $('nav'), opened = new Set(nav.children.length ? [...nav.querySelectorAll('details[open]')].map((node) => node.className) : ['idea'])
+	const handled = state.cards.filter((item) => ['approved', 'merged'].includes(item.status)).length
+	nav.replaceChildren(el('h1', {}, el('i', { id: 'live', className: listening ? 'on' : '', title: listening ? T.listening : T.away }), state.title || 'Review', el('span', { textContent: `${handled}/${state.cards.filter((item) => item.pr).length}` })))
+	for (const [name, statuses] of [['ready', ['ready']], ['idea', ['idea']], ['busy', ['approved', 'fixing', 'working']], ['later', ['later']], ['merged', ['merged']]]) {
+		const list = state.cards.filter((item) => statuses.includes(item.status))
+		const items = list.map((item) => el('button', { className: item.id === current ? 'on' : '', title: item.title || item.id, onclick: () => go(item.id) }, el('i', { className: `dot ${item.verdict?.level ?? ''}` }), el('span', { textContent: item.title || item.id })))
+		if (!list.length) continue
+		if (name === 'ready') nav.append(el('div', { className: name }, ...items))
+		else nav.append(el('details', { className: name, open: opened.has(name) }, el('summary', { textContent: `${T[name]} ${list.length}` }), ...items))
+	}
+
+	const item = card()
+	// Redraw the card only when it changed, so a running app keeps its state.
+	const key = JSON.stringify([item, state.facts?.[item?.id], full, T === WORDS.he])
+	if (key !== drawn) {
+		drawn = key
+		const scroll = $('scroll')
+		if (!item) scroll.replaceChildren(el('div', { className: 'empty', textContent: T.done }))
+		else {
+			const look = JSON.stringify([item.id, item.sha, item.visual, T === WORDS.he]), same = scroll.querySelector('.card')?.dataset.id === item.id
+			let body = scroll.querySelector('.card'), middle = body?.querySelector(':scope > .middle')
+			if (!same) { body = el('div', { className: 'card new' }, el('div'), middle = el('div', { className: 'middle' }), el('div')); body.dataset.id = item.id; scroll.replaceChildren(body) }
+			const top = [], bottom = []
+			top.push(el('header', {}, el('h2', { textContent: item.title || item.id }), el('small', {},
+				item.conflict && el('span', { className: 'bad', textContent: T.conflict }),
+				['fail', 'wait'].includes(item.ci) && el('span', { className: item.ci === 'fail' ? 'bad' : 'warn', textContent: T.ci[item.ci] }),
+				isIdea(item) && el('span', { textContent: `~${item.minutes} ${T.minutes}` }),
+				...(item.refs ?? []).map((ref) => el('a', { href: `https://github.com/thewh1teagle/vibe/issues/${ref}`, target: '_blank', rel: 'noreferrer', textContent: `#${ref}` })),
+				item.pr && el('a', { href: `https://github.com/thewh1teagle/vibe/pull/${item.pr}`, target: '_blank', rel: 'noreferrer', textContent: `#${item.pr}` }))),
+				el('p', { className: 'impact', textContent: item.impact ?? '' }))
+			if (item.changed) top.push(el('p', { className: 'changed', textContent: item.changed }))
+			if (middle.dataset.look !== look) {
+				frames.clear()
+				middle.dataset.look = look
+				middle.replaceChildren(item.visual && (item.visual.type !== 'app' || item.sha) ? visual(item) : el('div', { className: 'empty', textContent: T.preparing }))
+			}
+			middle.firstChild.classList.toggle('full', full)
+			frames.forEach((entry) => frame(entry.item, entry.side))
+			if (item.verdict) bottom.push(el('div', { className: `verdict ${item.verdict.level}` }, el('i', { className: 'dot' }), ltr(item.verdict.text)))
+			if (item.judged && item.judged !== item.sha) bottom.push(el('p', { className: 'warn', textContent: T.old }))
+			if (item.ask) bottom.push(el('div', { className: 'ask' }, el('b', { textContent: item.ask.q }), ...item.ask.options.map((option) => el('button', { className: item.ask.choice === option ? 'on' : '', textContent: option, onclick: () => act({ do: 'answer', id: item.id, choice: option }) }))))
+			if (item.visual) bottom.push(more(item))
+			if (item.thread?.length) bottom.push(el('div', { className: 'thread' }, ...item.thread.slice(-4).map((line) => el('p', {}, el('b', { textContent: T[line.who] }), line.text))))
+			body.firstChild.replaceChildren(...top); body.lastChild.replaceChildren(...bottom)
+			requestAnimationFrame(() => frames.forEach(place))
+		}
+	}
+	foot(item)
+}
+const nextUp = () => { const list = waiting(); return list[(list.findIndex((item) => item.id === current) + 1) % list.length] }
+function foot(item) {
+	const box = $('foot'), key = item ? `${item.id}|${item.status}|${item.sha}|${item.conflict}|${state.lang}` : ''
+	if (box.dataset.key === key) return
+	const text = box.querySelector('textarea')?.value
+	const same = box.dataset.key?.split('|')[0] === item?.id
+	box.dataset.key = key
+	box.replaceChildren()
+	if (!item) return
+	const input = el('textarea', { placeholder: T.comment, ariaLabel: T.comment, value: same && text ? text : '' })
+	const send = async () => { if (input.value.trim()) { const sent = input.value; input.value = ''; if (!(await act({ do: 'comment', id: item.id, text: sent }))) input.value = sent } }
+	input.onkeydown = (event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send() } if (event.key === 'Escape') input.blur() }
+	const can = ['ready', 'later'].includes(item.status) && item.sha && !item.conflict
+	const merge = item.status === 'approved' ? el('button', { textContent: `${T.approved} ${T.undo}`, onclick: () => act({ do: 'undo', id: item.id }) })
+		: item.status === 'merged' ? el('span', { className: 'good', textContent: `✓ ${T.merged}` })
+		: el('button', { className: 'merge', disabled: !can, title: 'M', onclick: () => approve() }, T.merge)
+	const start = el('button', { className: 'merge', title: 'M', onclick: () => act({ do: 'start', id: item.id }) }, T.start)
+	box.append(isIdea(item) && ['idea', 'later'].includes(item.status) ? start : isIdea(item) ? '' : merge, input, el('button', { onclick: send }, T.send))
+	if (['ready', 'later', 'idea'].includes(item.status)) box.append(el('button', { onclick: () => { const next = nextUp(); void act({ do: 'later', id: item.id }); if (next && item.status === 'ready') go(next.id) } }, item.status === 'later' ? (isIdea(item) ? T.idea : T.ready) : T.later))
+}
+async function approve() {
+	const item = card(), next = nextUp()
+	if (await act({ do: 'merge', id: item.id, sha: item.sha }) && next && next.id !== item.id) go(next.id)
+}
+addEventListener('keydown', (event) => {
+	if (/TEXTAREA|INPUT/.test(event.target.tagName) || event.metaKey || event.ctrlKey || event.altKey) return
+	const key = event.code
+	if (key === 'KeyM') document.querySelector('.merge:not(:disabled)')?.click()
+	else if (key === 'KeyC') { event.preventDefault(); document.querySelector('footer textarea')?.focus() }
+	else if (key === 'KeyL') document.querySelector('footer button:last-child')?.click()
+	else if (/^Digit[1-4]$/.test(key)) document.querySelectorAll('.tabs button')[key.slice(5) - 1]?.click()
+	else if (key === 'KeyZ') { full = !full; render() }
+	else if (['ArrowLeft', 'ArrowRight'].includes(key)) step((key === 'ArrowRight') === (document.dir === 'rtl') ? -1 : 1)
+})
+void poll(); setInterval(poll, 1000)
+</script>
+</body>
+</html>
