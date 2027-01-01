@@ -202,9 +202,9 @@ describe('rewriteExport', () => {
 		expect(blocks[blocks.length - 1]).toBe('NOTE Summary\nFirst.\n- One -> two\nLast.')
 	})
 
-	it('never puts a summary into SRT', async () => {
+	it('never adds a summary to SRT', async () => {
 		const { io, texts } = disk()
-		const exported = await exportTranscript(withSummary, { ...settings, formats: ['srt', 'vtt'] }, rendering, io, messages)
+		const exported = await exportTranscript(input, { ...settings, formats: ['srt', 'vtt'] }, rendering, io, messages)
 		await rewriteExport(withSummary, exported, rendering, io)
 		expect(texts.get('/out/interview-02.srt')).not.toContain('They said hello.')
 		expect(texts.get('/out/interview-02.vtt')).toContain('They said hello.')

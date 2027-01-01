@@ -3,9 +3,11 @@ import { Play } from 'lucide-react'
 import { memo, useCallback } from 'react'
 import { m } from '~/paraglide/messages.js'
 import { cn } from '~/lib/style'
+import { lineDirection } from '~/lib/text-direction'
 import { formatTimestamp, type SpeakerNames } from '~/lib/transcript'
 import type { Paragraph, Sentence } from '~/lib/transcript-grouping'
 import { textSizeClass, type TranscriptViewOptions } from '../hooks/use-transcript-view'
+import type { SearchMatch } from '../hooks/use-transcript-search'
 import { Highlight } from './highlight'
 import { PLAYER_SEEK_EVENT } from './player-bar'
 import { offsetFromPoint, SegmentEditor, selectionRangeIn, type CaretIntent } from './segment-editor'
@@ -30,6 +32,8 @@ interface TranscriptRowProps {
 	/** One line of the view: an engine line, a sentence, or a paragraph of sentences. */
 	row: Paragraph
 	query: string
+	/** The search match the reader is at, when it is in this row. */
+	match: SearchMatch | null
 	animate: boolean
 	editable: boolean
 	/** Set while one of this row's sentences is being edited. */
@@ -37,6 +41,10 @@ interface TranscriptRowProps {
 	/** The sentence being spoken when it is in this row, else -1. */
 	activeId: number
 	options: TranscriptViewOptions
+	/** The text direction chosen for the transcript: which side lines start on, and how mixed ones read. */
+	direction: 'ltr' | 'rtl'
+	/** The speaker of the line above, so a name shows only where it changes. */
+	speakerAbove?: number
 	speakerNames?: SpeakerNames
 	/** Every speaker index the transcript knows, so a row can be moved to one of them. */
 	speakers: number[]
@@ -51,11 +59,14 @@ interface TranscriptRowProps {
 const TranscriptRow = memo(function TranscriptRow({
 	row,
 	query,
+	match,
 	animate,
 	editable,
 	editing,
 	activeId,
 	options,
+	direction,
+	speakerAbove,
 	speakerNames,
 	speakers,
 	onStartEdit,
@@ -137,12 +148,15 @@ const TranscriptRow = memo(function TranscriptRow({
 						speakers={speakers}
 						speakerNames={speakerNames}
 						editable={editable}
+						speakerAbove={speakerAbove}
 						onRename={onRenameSpeaker}
 						onAssign={(speaker) => onAssignSpeaker(row, speaker)}
 					/>
 				)}
 
-				<div className={cn('whitespace-pre-wrap text-foreground', textSizeClass[options.textSize])}>
+				<div
+					dir={lineDirection(row.sentences.map((sentence) => sentence.text).join(' '), direction)}
+					className={cn('whitespace-pre-wrap text-foreground', direction === 'rtl' ? 'text-right' : 'text-left', textSizeClass[options.textSize])}>
 					{row.sentences.map((sentence, position) =>
 						editing?.id === sentence.id ? (
 							<SegmentEditor
@@ -150,6 +164,7 @@ const TranscriptRow = memo(function TranscriptRow({
 								initialText={sentence.text}
 								caret={editing.caret}
 								textSizeClassName={textSizeClass[options.textSize]}
+								direction={direction}
 								onCommit={(next, then) => onCommit(sentence, next, then)}
 								onCancel={onCancel}
 								onMove={(direction, caret) => onMove(sentence.id, direction, caret)}
@@ -172,7 +187,7 @@ const TranscriptRow = memo(function TranscriptRow({
 										editable && 'cursor-text',
 										!single && (sentence.id === activeId ? 'bg-foreground/[0.09]' : 'hover:bg-foreground/[0.05]'),
 									)}>
-									<Highlight text={sentence.text} query={query} />
+									<Highlight text={sentence.text} query={query} current={match?.id === sentence.id ? match.occurrence : -1} />
 								</span>
 								{position < row.sentences.length - 1 && ' '}
 							</span>

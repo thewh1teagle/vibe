@@ -5,10 +5,9 @@
 //! of the current recording when the user closes it. Rust owns the window; the webview only
 //! renders it (`?window=recording-indicator`) from `recording_state()` and the `record_*` events.
 
-use crate::config::STORE_FILENAME;
+use crate::cmd::config::config_store;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
-use tauri_plugin_store::StoreExt;
 
 #[cfg(target_os = "macos")]
 use tauri_nspanel::{CollectionBehavior, ManagerExt, PanelLevel, StyleMask, WebviewWindowExt};
@@ -51,7 +50,7 @@ fn right_aligned_x(monitor_x: f64, monitor_width: f64, scale: f64) -> i32 {
 }
 
 fn is_enabled(app: &tauri::AppHandle) -> bool {
-    app.store(STORE_FILENAME)
+    config_store(app)
         .ok()
         .and_then(|store| store.get(ENABLED_KEY))
         .and_then(|value| value.as_bool())

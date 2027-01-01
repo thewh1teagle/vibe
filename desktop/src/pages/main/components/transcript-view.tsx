@@ -11,10 +11,12 @@ import type { Segment } from '~/lib/transcript'
 import { usePreferenceProvider } from '~/providers/preference'
 import { useEditHistory } from '../hooks/use-edit-history'
 import { useSession } from '../session'
+import { useSpaceToPlay } from '../hooks/use-space-to-play'
 import type { Job } from '../hooks/use-transcribe-queue'
+import type { SearchMatch } from '../hooks/use-transcript-search'
 import type { TranscriptTab, TranscriptViewOptions } from '../hooks/use-transcript-view'
 import { StoppedNotice } from './job-notices'
-import { PLAYER_TOGGLE_EVENT, PLAYER_TIME_EVENT, type PlayerTimeDetail } from './player-bar'
+import { PLAYER_TIME_EVENT, type PlayerTimeDetail } from './player-bar'
 import PreparingState, { isPreparing } from './preparing-state'
 import { ProjectNameEditor } from './project-name-editor'
 import QuietRow from './quiet-row'
@@ -32,11 +34,20 @@ const BOTTOM_STICK_PX = 96
 export default function TranscriptView({
 	job,
 	query,
+	match,
+	moves,
+	onMatchShown,
 	options,
 	tab = 'transcript',
 }: {
 	job: Job
 	query: string
+	/** The occurrence of the query the reader is at. */
+	match: SearchMatch | null
+	/** How many times the reader moved between matches, so moving to the same one again counts. */
+	moves: number
+	/** Called when the match has been scrolled to, which a live follow puts off. */
+	onMatchShown: () => void
 	options: TranscriptViewOptions
 	tab?: TranscriptTab
 }) {
@@ -60,6 +71,8 @@ export default function TranscriptView({
 	const jumpTimer = useRef(0)
 	const followingRef = useRef(following)
 	const playingRef = useRef(playing)
+	/** The follow was stopped by moving between matches, not by the reader scrolling. */
+	const releasedBySearchRef = useRef(false)
 	followingRef.current = following
 	playingRef.current = playing
 
@@ -78,6 +91,9 @@ export default function TranscriptView({
 		visible.forEach((row, position) => row.sentences.forEach((sentence) => positions.set(sentence.id, position)))
 		return positions
 	}, [visible])
+
+	const rowOfRef = useRef(rowOf)
+	rowOfRef.current = rowOf
 
 	/** Lines keep their key when one above is deleted, so neither measured heights nor a click land on a neighbour. */
 	const rowKeys = useMemo(() => {
@@ -173,19 +189,7 @@ export default function TranscriptView({
 		rowVirtualizer.scrollToIndex(visible.length - 1, { align: 'end' })
 	}, [job.segments.length, editing, following, rowVirtualizer, running, visible.length])
 
-	// Spacebar plays and pauses while reading — never while typing into the transcript.
-	useEffect(() => {
-		function onKeyDown(event: KeyboardEvent) {
-			if (event.key !== ' ' && event.code !== 'Space') return
-			if (event.metaKey || event.ctrlKey || event.altKey) return
-			const target = event.target as HTMLElement | null
-			if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return
-			event.preventDefault()
-			window.dispatchEvent(new CustomEvent(PLAYER_TOGGLE_EVENT))
-		}
-		window.addEventListener('keydown', onKeyDown)
-		return () => window.removeEventListener('keydown', onKeyDown)
-	}, [])
+	useSpaceToPlay()
 
 	/**
 	 * Hand the scroll position to the reader. Driven by input events rather than by `scroll`: while a
@@ -193,6 +197,7 @@ export default function TranscriptView({
 	 * them apart, and a reader looking back would keep being dragged to the tail.
 	 */
 	const releaseFollow = useCallback(() => {
+		releasedBySearchRef.current = false
 		if (followingRef.current) {
 			followingRef.current = false
 			setFollowing(false)
@@ -241,6 +246,39 @@ export default function TranscriptView({
 		followingRef.current = true
 		setFollowing(true)
 	}, [running])
+
+	// Bring the current match on screen. Typing alone never stops a live follow; moving does. Keyed on the match itself, so text streaming in does not
+	// pull a reader who has since scrolled away back to it.
+	const matchId = match?.id ?? -1
+	const matchOccurrence = match?.occurrence ?? -1
+	const seenMovesRef = useRef(moves)
+	useEffect(() => {
+		const moved = seenMovesRef.current !== moves
+		seenMovesRef.current = moves
+		const position = rowOfRef.current.get(matchId)
+		if (position == null) return
+		if (moved) {
+			const wasFollowing = followingRef.current || releasedBySearchRef.current
+			releaseFollow()
+			releasedBySearchRef.current = wasFollowing
+		} else if (followingRef.current && (running || playingRef.current)) return
+		onMatchShown()
+		rowVirtualizer.scrollToIndex(position, { align: 'center' })
+		// A paragraph can be taller than the view, so the word itself has the last say.
+		const frame = requestAnimationFrame(() => scrollRef.current?.querySelector('mark[data-current]')?.scrollIntoView({ block: 'nearest' }))
+		return () => cancelAnimationFrame(frame)
+		// A run that starts or ends is no reason to scroll, so `running` is read, not watched.
+	}, [matchId, matchOccurrence, moves, onMatchShown, query, releaseFollow, rowVirtualizer])
+
+	// Closing the search hands a live transcript back to its tail, unless the reader scrolled away.
+	// Playback keeps the place that was searched for; its jump button leads back.
+	useEffect(() => {
+		if (query || !releasedBySearchRef.current) return
+		releasedBySearchRef.current = false
+		if (!running) return
+		followingRef.current = true
+		setFollowing(true)
+	}, [query, running])
 
 	useEffect(() => () => window.clearTimeout(jumpTimer.current), [])
 
@@ -377,6 +415,7 @@ export default function TranscriptView({
 					<div ref={listRef} className="relative w-full" style={{ height: `${rowVirtualizer.getTotalSize()}px` }}>
 						{rowVirtualizer.getVirtualItems().map((virtualRow) => {
 							const row = visible[virtualRow.index]
+							const above = visible[virtualRow.index - 1]
 							const holds = (id: number) => id >= 0 && rowOf.get(id) === virtualRow.index
 							return (
 								<div
@@ -388,11 +427,14 @@ export default function TranscriptView({
 									<TranscriptRow
 										row={row}
 										query={query}
+										match={match && holds(match.id) ? match : null}
 										animate={running}
 										editable={editable}
 										editing={editing && holds(editing.id) ? editing : null}
 										activeId={holds(activeId) ? activeId : -1}
 										options={options}
+										direction={preference.textAreaDirection}
+										speakerAbove={above?.speaker}
 										speakerNames={job.speakerNames}
 										speakers={speakers}
 										onStartEdit={startEdit}

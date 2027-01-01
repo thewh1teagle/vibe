@@ -84,7 +84,7 @@ export default function ResummarizeDialog({ onSubmit, loading, open: openProp, o
 						{!isValid && <p className="text-xs text-destructive">{m.promptMustContainPlaceholder({ placeholder: PLACEHOLDERS.transcript })}</p>}
 					</div>
 
-					<Button onMouseDown={handleSubmit} disabled={!isValid || loading} className="w-full">
+					<Button onClick={handleSubmit} disabled={!isValid || loading} className="w-full">
 						{loading ? m.summarizeLoading() : m.summarizeTranscript()}
 					</Button>
 				</div>

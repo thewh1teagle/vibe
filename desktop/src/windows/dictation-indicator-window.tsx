@@ -37,7 +37,7 @@ export default function DictationIndicatorWindow() {
 		transcribing: { icon: <LoaderCircle className="h-4 w-4 animate-spin text-blue-400" />, label: m.dictationIndicatorTranscribing() },
 		completed: {
 			icon: <Check className="h-4 w-4 text-emerald-400" />,
-			label: state.output === 'type' ? m.dictationIndicatorInserted() : m.dictationIndicatorCopied(),
+			label: state.output === 'type' || state.output === 'both' ? m.dictationIndicatorInserted() : m.dictationIndicatorCopied(),
 		},
 		error: { icon: <AlertTriangle className="h-4 w-4 text-red-400" />, label: state.message || m.dictationIndicatorError() },
 	}[state.status]

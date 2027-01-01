@@ -2,15 +2,18 @@
 
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
-import { trackTranscribeFailed } from '~/lib/analytics'
+import { trackTranscribeCancelled, trackTranscribeFailed, trackTranscribeStarted } from '~/lib/analytics'
 import { reportEngineMissing } from '~/lib/engine'
 import { ErrorModalContext } from '~/providers/error-modal'
+import { preflight } from '~/lib/run-preflight'
 import { renameTranscript, type TranscriptEntry } from '~/lib/transcripts-store'
 import { useTranscribeQueue } from './use-transcribe-queue'
 
 const tauri = vi.hoisted(() => ({
+	preflightStop: null as string | null,
+	preflightWaits: false,
 	listeners: new Map<string, (event: { payload: unknown }) => void>(),
 	emitted: [] as [string, unknown][],
 	transcribeCalls: [] as Record<string, unknown>[],
@@ -23,10 +26,15 @@ const tauri = vi.hoisted(() => ({
 const exporting = vi.hoisted(() => ({
 	settings: { enabled: false, summary: false },
 	finish: null as ((result: unknown) => void) | null,
+	inputs: [] as { path: string; summary?: string }[],
 	addSummary: vi.fn(async (..._args: unknown[]) => undefined),
 }))
 vi.mock('~/lib/auto-export-run', () => ({
-	autoExportTranscript: () => (exporting.settings.enabled ? new Promise((resolve) => (exporting.finish = resolve)) : Promise.resolve(null)),
+	autoExportTranscript: (input: { path: string; summary?: string }) => {
+		if (!exporting.settings.enabled) return Promise.resolve(null)
+		exporting.inputs.push(input)
+		return new Promise((resolve) => (exporting.finish = resolve))
+	},
 	addSummaryToExport: exporting.addSummary,
 }))
 
@@ -60,6 +68,7 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn(), warning: vi.fn(), success: v
 vi.mock('~/assets/success.mp3', () => ({ default: '' }))
 vi.mock('~/lib/analytics', () => ({
 	errorCode: vi.fn(),
+	newAttemptId: () => '0123abcdef',
 	trackGpuOutOfMemory: vi.fn(),
 	trackTranscribeCancelled: vi.fn(),
 	trackTranscribeFailed: vi.fn(),
@@ -75,6 +84,12 @@ vi.mock('~/lib/notify', () => ({ notify: vi.fn() }))
 vi.mock('~/lib/engine', () => ({ reportEngineMissing: vi.fn() }))
 vi.mock('~/lib/gpu-memory', () => ({ runsOnCpuHere: () => false, rememberGpuOutOfMemory: vi.fn() }))
 vi.mock('~/providers/model-gates', () => ({ useModelGates: () => ({ ensureDiarizeModel: vi.fn(async () => true) }) }))
+vi.mock('~/lib/run-preflight', () => ({
+	preflight: vi.fn(async (preference: object, _notice: unknown, signal: AbortSignal) => {
+		if (tauri.preflightWaits) await new Promise((resolve) => signal.addEventListener('abort', resolve))
+		return tauri.preflightStop ? { stop: tauri.preflightStop } : { preference }
+	}),
+}))
 vi.mock('~/providers/preference', () => {
 	const preference = {
 		modelPath: '/models/model.bin',
@@ -117,6 +132,11 @@ describe('transcription identity', () => {
 
 		act(() => result.current.cancelCurrent())
 		expect(tauri.emitted).toEqual([['abort_transcribe', jobId]])
+
+		await act(async () => tauri.finishTranscribe?.({ segments: [] }))
+		const attemptId = '0123abcdef'
+		expect(trackTranscribeStarted).toHaveBeenLastCalledWith('main', '/media/a.wav', attemptId)
+		expect(trackTranscribeCancelled).toHaveBeenLastCalledWith('main', '/media/a.wav', { attemptId, elapsedSeconds: expect.any(Number) })
 	})
 
 	it('drops the streamed lines when the backend runs the job again, and only for that job', async () => {
@@ -150,9 +170,14 @@ describe('transcription identity', () => {
 describe('a summary that arrives after the export (#1790)', () => {
 	const exported = { status: 'exported', paths: ['/out/a.md'], formats: ['md'], folder: '/out' }
 
+	beforeEach(() => {
+		exporting.addSummary.mockClear()
+		exporting.inputs.length = 0
+	})
+	afterEach(() => void Object.assign(exporting.settings, { enabled: false, summary: false }))
+
 	async function finishOne(settings: { enabled: boolean; summary: boolean }) {
 		Object.assign(exporting.settings, settings)
-		exporting.addSummary.mockClear()
 		const { result, jobId } = await startOne()
 		await act(async () => tauri.finishTranscribe?.({ segments: [segment('hello')] }))
 		await waitFor(() => expect(result.current.jobs[0].status).toBe('done'))
@@ -170,7 +195,6 @@ describe('a summary that arrives after the export (#1790)', () => {
 		// Summarized again: the same files follow.
 		await act(async () => result.current.setJobSummary(jobId, 'Hello, twice.'))
 		await waitFor(() => expect(exporting.addSummary).toHaveBeenCalledTimes(2))
-		Object.assign(exporting.settings, { enabled: false, summary: false })
 	})
 
 	it('stays out of the files when the option is off', async () => {
@@ -179,7 +203,50 @@ describe('a summary that arrives after the export (#1790)', () => {
 		await act(async () => result.current.setJobSummary(jobId, 'They said hello.'))
 		expect(result.current.jobs[0].summary).toBe('They said hello.')
 		expect(exporting.addSummary).not.toHaveBeenCalled()
-		Object.assign(exporting.settings, { enabled: false, summary: false })
+	})
+
+	it('reaches each file of a batch while another transcript is open, in whatever order they come', async () => {
+		Object.assign(exporting.settings, { enabled: true, summary: true })
+		const { result, jobId: first } = await startOne()
+		act(() => result.current.enqueue([{ name: 'b.wav', path: '/media/b.wav' }]))
+		act(() => void result.current.hydrate({ version: 1, name: 'old', sourcePath: '/old.wav', createdAt: '', segments: [segment('old')] }, '/old.json'))
+		await act(async () => tauri.finishTranscribe?.({ segments: [segment('from a')] }))
+		const finishFirst = exporting.finish
+		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(2))
+		const second = result.current.activeId as string
+		await act(async () => tauri.finishTranscribe?.({ segments: [segment('from b')] }))
+		await waitFor(() => expect(result.current.running).toBe(false))
+
+		await act(async () => result.current.setJobSummary(second, 'About b.'))
+		await act(async () => result.current.setJobSummary(first, 'About a.'))
+		const exportedB = { ...exported, paths: ['/out/b.md'] }
+		await act(async () => exporting.finish?.(exportedB))
+		await act(async () => finishFirst?.(exported))
+		await waitFor(() => expect(exporting.addSummary).toHaveBeenCalledTimes(2))
+		expect(exporting.addSummary.mock.calls.map((call) => call.slice(0, 2))).toEqual([
+			[expect.objectContaining({ path: '/media/b.wav', summary: 'About b.', segments: [segment('from b')] }), exportedB],
+			[expect.objectContaining({ path: '/media/a.wav', summary: 'About a.', segments: [segment('from a')] }), exported],
+		])
+	})
+
+	it('still joins the files when the transcript is closed before they are written', async () => {
+		const { result, jobId } = await finishOne({ enabled: true, summary: true })
+		await waitFor(() => expect(result.current.running).toBe(false))
+		await act(async () => result.current.setJobSummary(jobId, 'They said hello.'))
+		act(() => result.current.reset())
+		expect(result.current.jobs).toEqual([])
+		await act(async () => exporting.finish?.(exported))
+		expect(exporting.addSummary).toHaveBeenCalledWith(expect.objectContaining({ summary: 'They said hello.' }), exported, expect.anything())
+	})
+
+	it('"Export all" writes the summary a transcript already has, whatever the option', async () => {
+		const { result, jobId } = await finishOne({ enabled: false, summary: false })
+		await act(async () => result.current.setJobSummary(jobId, 'They said hello.'))
+		exporting.settings.enabled = true
+		await act(async () => void result.current.exportFinished())
+		expect(exporting.inputs).toEqual([expect.objectContaining({ path: '/media/a.wav', summary: 'They said hello.' })])
+		await act(async () => exporting.finish?.(exported))
+		expect(result.current.unexportedCount).toBe(0)
 	})
 })
 
@@ -301,6 +368,56 @@ describe('errors that stop the run', () => {
 		expect(reportEngineMissing).toHaveBeenCalledTimes(1)
 		expect(setErrorModal).not.toHaveBeenCalled()
 		expect(result.current.jobs.map((job) => job.status)).toEqual(['done', 'error', 'error'])
+	})
+
+	it('starts nothing when the preflight says the run cannot work', async () => {
+		tauri.transcribeCalls.length = 0
+		setErrorModal.mockClear()
+		vi.mocked(toast.error).mockClear()
+		vi.mocked(trackTranscribeStarted).mockClear()
+		vi.mocked(trackTranscribeFailed).mockClear()
+		tauri.preflightStop = 'This model cannot do that'
+		const { result } = renderHook(() => useTranscribeQueue(), { wrapper })
+		act(() => result.current.enqueue(files))
+		await waitFor(() => expect(result.current.jobs.every((job) => job.error === 'This model cannot do that')).toBe(true))
+		tauri.preflightStop = null
+		expect(toast.error).toHaveBeenCalledTimes(1)
+		expect(tauri.transcribeCalls).toHaveLength(0)
+		expect(setErrorModal).not.toHaveBeenCalled()
+		// No attempt began, so none is reported: neither a start nor an outcome.
+		expect(trackTranscribeStarted).not.toHaveBeenCalled()
+		expect(trackTranscribeFailed).not.toHaveBeenCalled()
+	})
+
+	it('cancels while the preflight is still working, without an error', async () => {
+		tauri.transcribeCalls.length = 0
+		vi.mocked(toast.error).mockClear()
+		Object.assign(tauri, { preflightWaits: true, preflightStop: 'The download failed' })
+		const { result } = renderHook(() => useTranscribeQueue(), { wrapper })
+		act(() => result.current.enqueue(files))
+		await act(async () => undefined)
+		act(() => result.current.cancelAll())
+		await waitFor(() => expect(result.current.running).toBe(false))
+		Object.assign(tauri, { preflightWaits: false, preflightStop: null })
+		expect(result.current.isAborting).toBe(false)
+		expect(result.current.jobs.map((job) => job.status)).toEqual(['cancelled', 'cancelled', 'cancelled'])
+		expect(toast.error).not.toHaveBeenCalled()
+		expect(tauri.transcribeCalls).toHaveLength(0)
+	})
+
+	it('runs a file added after the cancel, while the preflight is still winding down', async () => {
+		tauri.transcribeCalls.length = 0
+		let finish: (checked: { stop: string }) => void = () => undefined
+		vi.mocked(preflight).mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+		const { result } = renderHook(() => useTranscribeQueue(), { wrapper })
+		vi.mocked(preflight).mockClear()
+		act(() => result.current.enqueue([files[0]]))
+		await waitFor(() => expect(preflight).toHaveBeenCalledTimes(1))
+		act(() => result.current.cancelAll())
+		act(() => result.current.enqueue([files[1]]))
+		await act(async () => finish({ stop: 'cancelled' }))
+		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(1))
+		expect(result.current.jobs.map((job) => job.status)).toEqual(['cancelled', 'running'])
 	})
 
 	it('still reports an unexpected failure', async () => {

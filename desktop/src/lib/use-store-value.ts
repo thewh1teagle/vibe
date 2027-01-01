@@ -1,7 +1,5 @@
-import { load } from '@tauri-apps/plugin-store'
 import { useEffect, useState } from 'react'
-import * as config from '~/lib/config'
-import { writeConfigNow } from '~/lib/config-store'
+import { openConfigStore, writeConfigNow } from '~/lib/config-store'
 
 export function useStoreValue<T>(key: string) {
 	const [value, setValue] = useState<T | null>(null)
@@ -14,7 +12,7 @@ export function useStoreValue<T>(key: string) {
 	}
 
 	async function initValue() {
-		const store = await load(config.storeFilename)
+		const store = await openConfigStore()
 
 		store.get<T>(key).then((currentValue) => {
 			setValue(currentValue ?? null)

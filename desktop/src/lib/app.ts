@@ -1,9 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import { ask } from '@tauri-apps/plugin-dialog'
 import * as fsExt from '@tauri-apps/plugin-fs'
-import { load } from '@tauri-apps/plugin-store'
 import { m } from '~/paraglide/messages.js'
-import * as config from './config'
+import { openConfigStore } from './config-store'
 import { NamedPath } from './types'
 
 export function openSettingsSection(scrollTo: string) {
@@ -19,7 +18,7 @@ export function settingsFromHash(hash: string): { section?: string } | null {
 export async function resetApp() {
 	const modelPath = localStorage.getItem('model_path')
 	try {
-		const store = await load(config.storeFilename)
+		const store = await openConfigStore()
 		await store.clear()
 		if (modelPath) {
 			try {

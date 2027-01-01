@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+const CONFIG_PATH = '/home/me/.config/vibe/app_config.json'
+
 const tauri = vi.hoisted(() => ({
 	invokes: [] as [string, unknown][],
 	failAtomic: false,
@@ -10,14 +12,17 @@ const tauri = vi.hoisted(() => ({
 
 vi.mock('@tauri-apps/api/core', () => ({
 	invoke: vi.fn(async (command: string, args?: unknown) => {
+		if (command === 'get_config_path') return CONFIG_PATH
 		tauri.invokes.push([command, args])
 		if (tauri.failAtomic) throw new Error('command not found')
 	}),
 }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => undefined) }))
 vi.mock('@tauri-apps/plugin-store', () => ({
-	load: vi.fn(async (_file: string, options: { autoSave?: unknown }) => {
+	load: vi.fn(async (file: string, options: { autoSave?: unknown }) => {
 		if (tauri.failLoad) throw new Error('unreadable')
+		// Never the bare filename: on Linux the plugin would open another file (#1809).
+		expect(file).toBe(CONFIG_PATH)
 		// The plugin must not write the file in place; Rust saves it atomically on every change.
 		expect(options.autoSave).toBe(false)
 		return {

@@ -30,26 +30,30 @@ Also takes `--format csv|parquet` and `--build-mode release|debug` (default
 
 ## Columns
 
-| Column | |
-|---|---|
-| `timestamp` | UTC |
-| `event_name` | see below |
-| `user_id` | anonymous |
-| `app_version` | |
-| `os_name` / `os_version` | e.g. `Windows`, `macOS`, `Linux Mint` |
-| `string_props` | JSON; failures carry `error_message` with the full string |
-| `numeric_props` | JSON |
+| Column                   |                                                           |
+| ------------------------ | --------------------------------------------------------- |
+| `timestamp`              | UTC                                                       |
+| `event_name`             | see below                                                 |
+| `user_id`                | anonymous                                                 |
+| `app_version`            |                                                           |
+| `os_name` / `os_version` | e.g. `Windows`, `macOS`, `Linux Mint`                     |
+| `string_props`           | JSON; failures carry `error_message` with the full string |
+| `numeric_props`          | JSON                                                      |
 
 ## The event set
 
 Read it from the code, never from memory — names change:
 
-- `desktop/src-tauri/src/analytics.rs`
+- `desktop/src-tauri/src/analytics/` (`mod.rs` names, `sanitize.rs` webview props, `run.rs` engine and quit)
 - `desktop/src/lib/analytics.ts`
 
 The shapes are `<action>_started` → `<action>_succeeded` / `<action>_failed`, and
 `<component>_<failure_type>` for infrastructure faults. Work out which of the
 current names are starts, successes and failures before computing any rate.
+
+After 3.4.0: `attempt_id` joins a transcription's start to its outcome (`gpu_out_of_memory` ends an
+attempt too, the retry has a new id); `transcribe_cancelled` with `reason: quit` means the app exited
+mid-run; CLI runs send no `app_started`. `device: gpu` means the GPU was allowed, not proven used.
 
 ## Trimming to an exact window
 

@@ -4,7 +4,7 @@ import { notify } from '~/lib/notify'
 import { listen } from '@tauri-apps/api/event'
 import { register, unregister, isRegistered } from '@tauri-apps/plugin-global-shortcut'
 import * as clipboard from '@tauri-apps/plugin-clipboard-manager'
-import { errorCode, trackTranscribeFailed, trackTranscribeStarted, trackTranscribeSucceeded } from '~/lib/analytics'
+import { errorCode, newAttemptId, trackTranscribeFailed, trackTranscribeStarted, trackTranscribeSucceeded } from '~/lib/analytics'
 import { AudioDevice, selectInputDevice, warnStartFallbacks, type StartRecordOutcome } from '~/lib/audio'
 import { CONFIG_KEYS } from '~/lib/config-keys'
 import { runsOnCpuHere } from '~/lib/gpu-memory'
@@ -13,8 +13,11 @@ import { discardRecording, parseRecordError, RECORD_EVENTS, recordingState, stop
 import { readConfig, usePersisted } from '~/lib/config-store'
 import { createClient, fillPrompt } from '~/lib/ai'
 import { withoutUnsupportedOptions } from '~/lib/model'
+import { saveRecordingProject, type SavedRecordingFiles } from '~/lib/recording-save'
+import { preflight } from '~/lib/run-preflight'
 import { isUserError } from '~/lib/server-errors'
 import * as transcript from '~/lib/transcript'
+import { notifyTranscriptsChanged } from '~/lib/transcripts-store'
 import { usePreferenceProvider } from '~/providers/preference'
 import { m } from '~/paraglide/messages.js'
 import { getDictationIndicatorEnabled, hideDictationIndicator, showDictationIndicator, type DictationIndicatorState } from '~/lib/dictation-indicator'
@@ -23,7 +26,7 @@ import * as config from '~/lib/config'
 // Lives in lib/config so modules without a React dependency (the agent skill) can read the default.
 export const getDefaultHotkeyShortcut = config.getDefaultHotkeyShortcut
 
-export type HotkeyOutputMode = 'clipboard' | 'type'
+export type HotkeyOutputMode = 'clipboard' | 'type' | 'both'
 export type HotkeyActivationMode = 'push-to-talk' | 'toggle'
 
 interface HotkeyContextType {
@@ -66,6 +69,9 @@ function getErrorCode(error: unknown): string | undefined {
 	}
 	return undefined
 }
+
+/** Someone is waiting for the dictated text, so a missing support file gets this long. */
+const DOWNLOAD_LIMIT_MS = 10_000
 
 /** A notification for what the dictation indicator says, when the user has turned the indicator off. */
 async function notifyWithoutIndicator(message: string) {
@@ -215,13 +221,23 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 			showIndicator('transcribing')
 
 			// Dictation is a transcription like any other: one start, one terminal event.
-			trackTranscribeStarted('hotkey', path)
+			const attemptId = newAttemptId()
+			trackTranscribeStarted('hotkey', path, attemptId)
 			let transcribed = false
+			let keepCapture = false
 			try {
 				const modelPath = preferenceRef.current.modelPath
 				if (!modelPath) {
 					throw new Error('No model selected')
 				}
+				const wanted = { ...preferenceRef.current, stableTimestampsEnabled: false }
+				// Not AbortSignal.timeout: older system webviews lack it.
+				const limit = new AbortController()
+				const timer = setTimeout(() => limit.abort(), DOWNLOAD_LIMIT_MS)
+				const checked = await preflight(wanted, (message) => void notify('Vibe', message), limit.signal)
+				clearTimeout(timer)
+				if ('stop' in checked) throw new Error(checked.stop)
+				const capabilities = checked.preference.modelMetadata?.capabilities
 
 				await invoke('load_model', {
 					modelPath,
@@ -229,17 +245,18 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 					noGpu: preferenceRef.current.noGpu || runsOnCpuHere(modelPath),
 					unloadTimeoutMinutes: preferenceRef.current.unloadTimeoutMinutes,
 				})
-				const requiresVad = preferenceRef.current.modelMetadata?.capabilities.requires_vad ?? false
+				const requiresVad = capabilities?.requires_vad ?? false
 				const modelsFolder = requiresVad ? await invoke<string>('get_models_folder') : null
 				const options = {
 					path,
-					...withoutUnsupportedOptions(preferenceRef.current.modelOptions, preferenceRef.current.modelMetadata?.capabilities),
+					...withoutUnsupportedOptions(preferenceRef.current.modelOptions, capabilities),
 					...(requiresVad ? { vad_model: `${modelsFolder}/${config.vadModelFilename}` } : {}),
 				}
 				const startedAt = performance.now()
 				const res: transcript.Transcript = await invoke('transcribe', { options, transcriptionId: `hotkey-${crypto.randomUUID()}` })
 				transcribed = true
 				trackTranscribeSucceeded('hotkey', {
+					attemptId,
 					durationSeconds: Math.round((performance.now() - startedAt) / 1000),
 					segmentsCount: res.segments.length,
 				})
@@ -259,13 +276,19 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 
 				resultText = hotkeyNormalizeOutputRef.current ? transcript.normalizeWhitespace(resultText) : resultText.trim()
 				// Output result
-				if (hotkeyOutputModeRef.current === 'type') {
+				const output = hotkeyOutputModeRef.current
+				if (output === 'both') {
+					// Copied first, so text typed into the wrong place can still be pasted; the copy is the
+					// safety net, and losing it must not stop the typing.
+					await clipboard.writeText(resultText).catch((error) => console.error('could not copy the dictated text:', error))
+				}
+				if (output === 'type' || output === 'both') {
 					await invoke('type_text', { text: resultText })
 				} else {
 					await clipboard.writeText(resultText)
 					await notify('Vibe', m.hotkeyTranscriptionCopied())
 				}
-				finishIndicator('completed', { output: hotkeyOutputModeRef.current })
+				finishIndicator('completed', { output })
 			} catch (error) {
 				console.error('Hotkey transcription error:', error)
 				const message = getErrorMessage(error)
@@ -274,18 +297,30 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 				if (!transcribed) {
 					const code = getErrorCode(error)
 					trackTranscribeFailed('hotkey', path, {
+						attemptId,
 						errorCode: errorCode(error),
 						errorMessage: message,
 						userError: Boolean(code && isUserError(code)),
 					})
 				}
 				finishIndicator('error', { message })
-				await notify('Vibe', message)
+				// The words exist only in this capture: keep it as a recording to transcribe later, unless
+				// the user does not want Vibe to save anything.
+				let saved: SavedRecordingFiles | null = null
+				if (!transcribed && preferenceRef.current.saveTranscripts) {
+					const { projectsPath, modelOptions, modelPath } = preferenceRef.current
+					saved = await saveRecordingProject(event.payload, { projectsPath, modelPath, language: modelOptions.lang })
+					keepCapture = !saved
+					if (saved) notifyTranscriptsChanged()
+				}
+				await notify(saved ? m.recordingSavedTitle() : 'Vibe', message)
+				if (saved?.usedDefaultFolder) await notify(m.recordingSavedToDefaultFolder(), m.recordingSavedToDefaultFolderInfo())
+				if (keepCapture) await notify(m.recordingSaveFailed(), m.recordingSaveFailedInfo({ path }))
 			} finally {
 				releaseDictation()
-				// Dictated audio is not a project: once the text is out, nothing of the session is kept,
+				// Once the text is out, or the audio is a project, nothing of the session is kept,
 				// so it can never come back later as an "interrupted recording".
-				void discardRecording(sessionId).catch((error) => console.error('could not discard the dictation capture:', error))
+				if (!keepCapture) void discardRecording(sessionId).catch((error) => console.error('could not discard the dictation capture:', error))
 			}
 		})
 

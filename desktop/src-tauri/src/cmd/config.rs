@@ -1,12 +1,10 @@
-use crate::config::STORE_FILENAME;
 use crate::error::{CommandResult, LogError};
 use eyre::{eyre, Result};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use tauri::Manager;
-use tauri_plugin_store::{Store, StoreExt};
+use tauri_plugin_store::Store;
 
-pub use super::config_file::{open_store, recover_config_file, save_store, start_autosave};
+pub use super::config_file::{config_path, config_store, open_store, recover_config_file, save_store, start_autosave};
 
 /// Config key holding the base URL of the running local API. Must match `CONFIG_KEYS.apiBaseUrl`.
 pub const API_BASE_URL_KEY: &str = "api.baseUrl";
@@ -115,7 +113,7 @@ fn stored_fallback<R: tauri::Runtime>(store: &Store<R>) -> Option<CpuVariantFall
 /// The CPU build to run, from `app_config.json`; `Auto` when unset or unreadable. Undoes a fallback
 /// that an earlier version of the app made.
 pub fn cpu_variant(app_handle: &tauri::AppHandle) -> CpuVariant {
-    let Ok(store) = app_handle.store(STORE_FILENAME) else {
+    let Ok(store) = config_store(app_handle) else {
         return CpuVariant::Auto;
     };
     let configured = store
@@ -135,7 +133,7 @@ pub fn cpu_variant(app_handle: &tauri::AppHandle) -> CpuVariant {
 
 /// Persist a fallback from `asked` to `worked`, so it shows in Settings and holds for this version.
 pub fn keep_cpu_variant_fallback(app_handle: &tauri::AppHandle, asked: CpuVariant, worked: CpuVariant) -> Result<()> {
-    let store = app_handle.store(STORE_FILENAME).map_err(|e| eyre!("{:?}", e))?;
+    let store = config_store(app_handle).map_err(|e| eyre!("{:?}", e))?;
     let version = app_handle.package_info().version.to_string();
     let fallback = CpuVariantFallback::new(stored_fallback(&store), &version, asked, worked);
     store.set(CPU_VARIANT_FALLBACK_KEY, serde_json::to_value(fallback)?);
@@ -146,7 +144,7 @@ pub fn keep_cpu_variant_fallback(app_handle: &tauri::AppHandle, asked: CpuVarian
 /// Absolute path of `app_config.json`, so the UI (and agents told where to look) can find it.
 #[tauri::command]
 pub fn get_config_path(app_handle: tauri::AppHandle) -> CommandResult<PathBuf> {
-    Ok(app_handle.path().app_config_dir()?.join(STORE_FILENAME))
+    Ok(config_path(&app_handle)?)
 }
 
 /// Publish (or clear) the local API's base URL in the config file.
@@ -155,7 +153,7 @@ pub fn get_config_path(app_handle: tauri::AppHandle) -> CommandResult<PathBuf> {
 /// find it. Writing it where the skill already points solves that; clearing it on stop and on exit
 /// keeps a dead port from outliving the server it belonged to.
 pub fn set_api_base_url(app_handle: &tauri::AppHandle, base_url: Option<&str>) -> Result<()> {
-    let store = app_handle.store(STORE_FILENAME).map_err(|e| eyre!("{:?}", e))?;
+    let store = config_store(app_handle).map_err(|e| eyre!("{:?}", e))?;
     match base_url {
         Some(url) => store.set(API_BASE_URL_KEY, serde_json::Value::String(url.to_string())),
         None => {

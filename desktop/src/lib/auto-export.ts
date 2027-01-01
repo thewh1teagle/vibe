@@ -131,8 +131,7 @@ export function tauriExportIo(projectsPath: string | null): ExportIo {
 }
 
 /** The bytes or text one format produces; the same renderers the export dialog uses. */
-export async function renderExport(format: TextFormat, source: ExportInput, rendering: ExportRendering): Promise<string | Uint8Array> {
-	const input = canCarrySummary(format) ? source : { ...source, summary: undefined }
+export async function renderExport(format: TextFormat, input: ExportInput, rendering: ExportRendering): Promise<string | Uint8Array> {
 	const options: TranscriptExportOptions = {
 		content: input.summary ? 'both' : 'transcript',
 		showTimestamps: rendering.showTimestamps,

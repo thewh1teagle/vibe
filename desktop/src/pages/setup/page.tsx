@@ -28,7 +28,7 @@ function App() {
 								<span dir="ltr" className="tabular-nums">
 									{Math.round(vm.downloadProgress)}%
 								</span>
-								{!vm?.location?.state?.downloadURL && !vm.interrupted && !vm.stalled && (
+								{!vm?.location?.state?.downloadURL && !vm.stopped && !vm.stalled && (
 									<>
 										<span className="h-1 w-1 rounded-full bg-border" />
 										<span>{m.thisHappensOnce()}</span>
@@ -37,17 +37,17 @@ function App() {
 							</div>
 						</>
 					)}
-					{(vm.downloadProgress === 0 || vm.isOnline === null) && !vm.interrupted && <Spinner className="h-6 w-6 text-muted-foreground" />}
+					{(vm.downloadProgress === 0 || vm.isOnline === null) && !vm.stopped && <Spinner className="h-6 w-6 text-muted-foreground" />}
 					{/* The backend is retrying by itself: the bar stays where it was. */}
-					{vm.stalled && !vm.interrupted && (
+					{vm.stalled && !vm.stopped && (
 						<p role="status" className="text-[13px] text-muted-foreground">
 							{m.downloadResuming({ percent: String(Math.round(vm.downloadProgress)) })}
 						</p>
 					)}
-					{vm.interrupted && (
+					{vm.stopped && (
 						<div role="alert" className="flex items-center gap-3 text-[13px] text-foreground">
-							<span>{m.downloadConnectionLost()}</span>
-							<Button size="sm" className="rounded-full px-4" onClick={vm.downloadIfOnline}>
+							<span className="min-w-0 break-words text-start">{vm.stopped}</span>
+							<Button size="sm" className="shrink-0 rounded-full px-4" onClick={vm.downloadIfOnline}>
 								{m.downloadRetry()}
 							</Button>
 						</div>

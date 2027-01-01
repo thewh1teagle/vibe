@@ -1,6 +1,6 @@
 use super::{
-    check_model_files_in, cleanup_partial_downloads_in, download_client, leftover_may_be_complete, partial_path,
-    publish_download, remove_if_exists, validate_model_file, verify_finished_download, ActivePart, DownloadError,
+    abort_is_for, check_model_files_in, cleanup_partial_downloads_in, download_client, failure_code, leftover_may_be_complete,
+    partial_path, publish_download, remove_if_exists, validate_model_file, verify_finished_download, ActivePart, DownloadError,
     DownloadFailure, DownloadIntegrity, MIN_MODEL_SIZE, PARTIAL_MAX_AGE,
 };
 use std::{
@@ -237,11 +237,23 @@ fn only_a_part_that_could_be_whole_is_verified_before_downloading() {
 }
 
 #[test]
-fn only_an_interrupted_download_carries_a_code() {
+fn interrupted_and_disk_full_downloads_carry_a_code() {
     let interrupted = DownloadError::from_failure(DownloadFailure::Interrupted("connection reset".into()));
     let json = serde_json::to_value(&interrupted).unwrap();
     assert_eq!(json["code"], "download_interrupted");
     assert!(json["message"].as_str().unwrap().contains("connection reset"));
+
+    let full = crate::cmd::download_transfer::DiskFull {
+        needed: Some(6_000),
+        available: 5_999,
+    };
+    let full = DownloadError::from_failure(DownloadFailure::DiskFull(full, PathBuf::from("/models")));
+    let json = serde_json::to_value(&full).unwrap();
+    assert_eq!(json["code"], "disk_full");
+    assert_eq!(
+        (json["needed"].as_u64(), json["available"].as_u64(), json["folder"].as_str()),
+        (Some(6_000), Some(5_999), Some("/models"))
+    );
 
     // Every other failure stays the plain text it always was.
     let other = DownloadError::from_failure(DownloadFailure::Other(eyre::eyre!(
@@ -249,6 +261,17 @@ fn only_an_interrupted_download_carries_a_code() {
     )));
     let json = serde_json::to_value(&other).unwrap();
     assert!(json.as_str().unwrap().contains("Corrupt download"));
+}
+
+#[test]
+fn analytics_tells_a_full_disk_from_other_failures() {
+    let full = eyre::Report::new(std::io::Error::from(std::io::ErrorKind::StorageFull)).wrap_err("Error while writing to file");
+    assert_eq!(failure_code(&DownloadFailure::Other(full)), "disk_full");
+    assert_eq!(failure_code(&DownloadFailure::Other(eyre::eyre!("no"))), "internal_error");
+    assert_eq!(
+        failure_code(&DownloadFailure::Interrupted("reset".into())),
+        "download_interrupted"
+    );
 }
 
 /// Network: `cargo test redirects_stay_on_https -- --ignored`. Hugging Face and GitHub both
@@ -264,4 +287,16 @@ async fn redirects_stay_on_https() {
         assert!(response.status().is_success(), "{url}: {}", response.status());
         assert_ne!(response.url().as_str(), url, "{url} was expected to redirect");
     }
+}
+
+#[test]
+fn an_abort_that_names_a_file_leaves_other_downloads_alone() {
+    let vad = Path::new("/models/ggml-silero-v6.2.0.bin");
+    let model = Path::new("/models/ggml-large-v3-turbo.bin");
+    let named = "\"ggml-silero-v6.2.0.bin\"";
+    assert!(abort_is_for(named, vad));
+    assert!(!abort_is_for(named, model));
+    // `emit('abort_download')` without a payload still stops everything.
+    assert!(abort_is_for("null", model));
+    assert!(abort_is_for("", model));
 }

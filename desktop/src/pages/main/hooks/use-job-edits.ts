@@ -17,13 +17,15 @@ interface JobEditsDeps {
 	patch: (id: string, changes: Partial<Job>) => void
 	/** Runs one write per job at a time, so a rename and a save can never cross. */
 	serializeProjectOperation: <T>(jobId: string, operation: () => Promise<T>) => Promise<T>
+	/** The job has a new summary. */
+	onSummary?: (jobId: string) => void
 }
 
 /**
  * What the user changes on a job after it exists: its lines, title, speaker names, summary and
  * thread. Each change shows at once and is written back to the job's saved project when it has one.
  */
-export function useJobEdits({ jobsRef, commit, patch, serializeProjectOperation }: JobEditsDeps) {
+export function useJobEdits({ jobsRef, commit, patch, serializeProjectOperation, onSummary }: JobEditsDeps) {
 	/**
 	 * Writes one change to the job's saved project, after any write or rename already under way: each
 	 * one rewrites the whole file, so two at once could leave the older text on disk. A project still
@@ -53,6 +55,19 @@ export function useJobEdits({ jobsRef, commit, patch, serializeProjectOperation 
 		[commit, jobsRef, save],
 	)
 
+	/** Re-transcribing uses the project's own media: a job on it must find it in the renamed folder. */
+	const followMove = useCallback(
+		(from: string, to: string, except?: string) => {
+			const folder = (path: string) => path.slice(0, Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
+			const [before, after] = [folder(from), folder(to)]
+			if (before === after) return
+			const moved = (job: Job) => job.id !== except && job.path.startsWith(before)
+			if (!jobsRef.current.some(moved)) return
+			commit(jobsRef.current.map((job) => (moved(job) ? { ...job, path: after + job.path.slice(before.length) } : job)))
+		},
+		[commit, jobsRef],
+	)
+
 	const renameJob = useCallback(
 		async (jobId: string, name: string) => {
 			const next = name.trim()
@@ -66,6 +81,7 @@ export function useJobEdits({ jobsRef, commit, patch, serializeProjectOperation 
 				}
 				const renamed = await renameTranscript(job.savedPath, next)
 				if (!renamed) return false
+				followMove(job.savedPath, renamed.path, jobId)
 				const latest = jobsRef.current.find((candidate) => candidate.id === jobId)
 				patch(jobId, {
 					...(latest?.name === job.name || latest?.name === next ? { name: next } : {}),
@@ -76,7 +92,18 @@ export function useJobEdits({ jobsRef, commit, patch, serializeProjectOperation 
 				return true
 			})
 		},
-		[jobsRef, patch, serializeProjectOperation],
+		[followMove, jobsRef, patch, serializeProjectOperation],
+	)
+
+	const renameProject = useCallback(
+		async (savedPath: string, name: string) => {
+			const job = jobsRef.current.find((candidate) => candidate.savedPath === savedPath)
+			if (job) return renameJob(job.id, name)
+			const renamed = await renameTranscript(savedPath, name)
+			if (renamed) followMove(savedPath, renamed.path)
+			return renamed !== null
+		},
+		[followMove, jobsRef, renameJob],
 	)
 
 	const previewJobName = useCallback((jobId: string, name: string) => patch(jobId, { name }), [patch])
@@ -88,8 +115,9 @@ export function useJobEdits({ jobsRef, commit, patch, serializeProjectOperation 
 			if (!job || job.summary === summary) return
 			commit(jobsRef.current.map((candidate) => (candidate.id === jobId ? { ...candidate, summary } : candidate)))
 			save(job, (path) => updateTranscriptSummary(path, summary))
+			onSummary?.(jobId)
 		},
-		[commit, jobsRef, save],
+		[commit, jobsRef, onSummary, save],
 	)
 
 	const setJobThread = useCallback(
@@ -117,5 +145,5 @@ export function useJobEdits({ jobsRef, commit, patch, serializeProjectOperation 
 		[commit, jobsRef, save],
 	)
 
-	return { setSegments, renameJob, previewJobName, setJobSummary, setJobThread, setSpeakerName }
+	return { setSegments, renameJob, renameProject, previewJobName, setJobSummary, setJobThread, setSpeakerName }
 }
