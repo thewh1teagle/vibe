@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), convertFileSrc: (path: string) => path }))
 vi.mock('@tauri-apps/plugin-store', () => ({ load: vi.fn() }))
 
-const { errorCode, fileExt } = await import('./analytics')
+const { invoke } = await import('@tauri-apps/api/core')
+const { load } = await import('@tauri-apps/plugin-store')
+const { errorCode, fileExt, newAttemptId, trackTranscribeCancelled, trackTranscribeFailed } = await import('./analytics')
 
 describe('fileExt', () => {
 	it('reports a known media extension, lowercase', () => {
@@ -42,5 +44,43 @@ describe('errorCode', () => {
 		expect(errorCode({ code: '/Users/a/x.wav' })).toBe('unknown')
 		expect(errorCode({ code: 3 })).toBe('unknown')
 		expect(errorCode(null)).toBe('unknown')
+	})
+})
+
+describe('attempts', () => {
+	const analyticsEnabled = (enabled: boolean) => vi.mocked(load).mockResolvedValue({ get: async () => enabled } as never)
+
+	it('has an id the backend accepts, new for every attempt', () => {
+		const ids = Array.from({ length: 50 }, newAttemptId)
+		for (const id of ids) expect(id).toMatch(/^[0-9a-f]{10}$/)
+		expect(new Set(ids).size).toBe(50)
+	})
+
+	it('puts the id on the outcome, and the elapsed time on a cancel', async () => {
+		analyticsEnabled(true)
+		vi.mocked(invoke).mockReset().mockResolvedValue(undefined)
+		await trackTranscribeCancelled('main', '/Users/john/a.mp3', { attemptId: '0123abcdef', elapsedSeconds: 42 })
+		await trackTranscribeFailed('main', '/Users/john/a.mp3', { attemptId: '0123abcdef', errorCode: 'busy', errorMessage: 'busy' })
+		expect(vi.mocked(invoke).mock.calls.map(([, args]) => args)).toEqual([
+			{ name: 'transcribe_cancelled', props: { attempt_id: '0123abcdef', source: 'main', file_ext: 'mp3', elapsed_seconds: 42 } },
+			{
+				name: 'transcribe_failed',
+				props: {
+					attempt_id: '0123abcdef',
+					source: 'main',
+					error_code: 'busy',
+					error_message: 'busy',
+					file_ext: 'mp3',
+					error_kind: 'internal',
+				},
+			},
+		])
+	})
+
+	it('sends nothing when analytics is off', async () => {
+		analyticsEnabled(false)
+		vi.mocked(invoke).mockReset()
+		await trackTranscribeCancelled('main', '/a.mp3', { attemptId: '0123abcdef', elapsedSeconds: 1 })
+		expect(invoke).not.toHaveBeenCalled()
 	})
 })

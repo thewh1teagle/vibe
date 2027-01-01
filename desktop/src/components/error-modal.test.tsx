@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({ ask: vi.fn(), load: vi.fn(), openUrl: vi.fn(),
 vi.mock('@tauri-apps/plugin-dialog', () => ({ ask: mocks.ask }))
 // Erasing the settings store is the first thing a reset does.
 vi.mock('@tauri-apps/plugin-store', () => ({ load: mocks.load }))
+vi.mock('@tauri-apps/api/core', () => ({ invoke: async (command: string) => (command === 'get_config_path' ? '/config/app_config.json' : null) }))
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: mocks.openUrl }))
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({ writeText: mocks.writeText }))
 vi.mock('~/lib/logs', () => ({ collectLogs: async () => 'diagnostics' }))

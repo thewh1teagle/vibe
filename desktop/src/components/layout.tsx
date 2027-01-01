@@ -13,6 +13,7 @@ import SettingsModal from './settings-modal'
 import PageTransition from './page-transition'
 import ModelDownloadPrompt from './model-download-prompt'
 import UpdateBanner from './update-banner'
+import { useAppShortcut } from '~/lib/app-shortcut'
 
 /**
  * The topbar lives here but the Recents sidebar belongs to the main page, so the toggle travels as
@@ -101,6 +102,8 @@ export default function Layout({ children, sidebar, bottomBar }: LayoutProps) {
 		setSettingsScrollTo(scrollTo)
 		setSettingsVisible(true)
 	}
+
+	useAppShortcut('settings', () => openSettings(), { whileTyping: true })
 
 	useEffect(() => {
 		// Vibrancy: the macOS window is transparent; html/body must not paint over it.

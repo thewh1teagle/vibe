@@ -72,32 +72,25 @@
 			"identifier": "fs:scope",
 			"allow": [
 				{
-					"path": "**",
-					"requireLiteralLeadingDot": false
+					"path": "**"
 				},
 				{
-					"path": "$HOME/**",
-					"requireLiteralLeadingDot": false
+					"path": "$HOME/**"
 				},
 				{
-					"path": "$APPCONFIG/**",
-					"requireLiteralLeadingDot": false
+					"path": "$APPCONFIG/**"
 				},
 				{
-					"path": "$APPDATA/**",
-					"requireLiteralLeadingDot": false
+					"path": "$APPDATA/**"
 				},
 				{
-					"path": "$APPLOCALDATA/**",
-					"requireLiteralLeadingDot": false
+					"path": "$APPLOCALDATA/**"
 				},
 				{
-					"path": "$CONFIG/**",
-					"requireLiteralLeadingDot": false
+					"path": "$CONFIG/**"
 				},
 				{
-					"path": "$DATA/**",
-					"requireLiteralLeadingDot": false
+					"path": "$DATA/**"
 				}
 			]
 		},

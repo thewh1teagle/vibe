@@ -9,8 +9,11 @@ mod config_watcher;
 mod crash;
 mod diagnostics;
 mod dictation_indicator;
+mod disk_space;
 mod error;
 mod ffmpeg;
+#[cfg(test)]
+mod fs_scope_tests;
 mod handoff;
 mod keepawake;
 mod logging;
@@ -77,7 +80,9 @@ async fn main() -> Result<()> {
             // needs only the package version and a handle.
             analytics::init(app);
             setup::setup(app)?;
-            analytics::track_event(app, analytics::events::APP_STARTED);
+            if !cli::is_cli_detected() {
+                analytics::track_event(app, analytics::events::APP_STARTED);
+            }
 
             Ok(())
         })
@@ -131,6 +136,7 @@ async fn main() -> Result<()> {
             tray::set_tray,
             cmd::transcribe::transcribe,
             cmd::files::glob_files,
+            cmd::files::is_folder_available,
             cmd::files::missing_files,
             cmd::files::pick_media_paths,
             cmd::download::download_model,
@@ -234,7 +240,10 @@ fn on_exit(app: &tauri::AppHandle) {
         // before anything below can take time or the process goes away.
         recorder::flush_on_exit(app);
 
-        analytics::track_event_handle(app, analytics::events::APP_EXITED);
+        analytics::track_unfinished_transcriptions(app);
+        if !cli::is_cli_detected() {
+            analytics::track_event_handle(app, analytics::events::APP_EXITED);
+        }
         // Bounded: a slow or unreachable ingest host must not hold up quitting.
         analytics::flush_events_bounded(std::time::Duration::from_secs(2));
     }

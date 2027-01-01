@@ -279,9 +279,14 @@ export const serverHandlers: CommandHandlerMap = {
 
 	// `localStorage['mock-model-download'] = 'corrupt'` makes the next downloads fail verification
 	// the way the backend words it, to try the retry path. `= 'interrupted'` cuts the connection
-	// at 62% once: the partial file is kept, and the retry carries on from there.
+	// at 62% once: the partial file is kept, and the retry carries on from there. `= 'disk_full'`
+	// finds no room for the file once.
 	download_model: async (args) => {
 		const path = String(args.path ?? `${MODELS_FOLDER}/${DEFAULT_MODEL_FILE}`)
+		if (injectOnce('mock-model-download', 'disk_full')) {
+			await sleep(400)
+			throw { ...serverError('disk_full', 'Not enough disk space'), needed: 1_624_555_275, available: 212_000_000, folder: MODELS_FOLDER }
+		}
 		const cutAt = injectOnce('mock-model-download', 'interrupted') ? Math.round(DOWNLOAD_TICKS * 0.62) : -1
 		const completed = await runDownloadTicks('abort_download', partialDownloads.get(path) ?? 0, (tick) => {
 			partialDownloads.set(path, tick)
@@ -324,6 +329,7 @@ export const serverHandlers: CommandHandlerMap = {
 
 	// The store mock already keeps every value; the atomic file write has nothing left to do here.
 	save_app_config: () => undefined,
+	get_config_path: () => 'app_config.json',
 
 	get_api_base_url: () => apiBaseUrl,
 

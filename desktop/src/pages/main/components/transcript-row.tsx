@@ -6,6 +6,7 @@ import { cn } from '~/lib/style'
 import { formatTimestamp, type SpeakerNames } from '~/lib/transcript'
 import type { Paragraph, Sentence } from '~/lib/transcript-grouping'
 import { textSizeClass, type TranscriptViewOptions } from '../hooks/use-transcript-view'
+import type { SearchMatch } from '../hooks/use-transcript-search'
 import { Highlight } from './highlight'
 import { PLAYER_SEEK_EVENT } from './player-bar'
 import { offsetFromPoint, SegmentEditor, selectionRangeIn, type CaretIntent } from './segment-editor'
@@ -30,6 +31,8 @@ interface TranscriptRowProps {
 	/** One line of the view: an engine line, a sentence, or a paragraph of sentences. */
 	row: Paragraph
 	query: string
+	/** The search match the reader is at, when it is in this row. */
+	match: SearchMatch | null
 	animate: boolean
 	editable: boolean
 	/** Set while one of this row's sentences is being edited. */
@@ -51,6 +54,7 @@ interface TranscriptRowProps {
 const TranscriptRow = memo(function TranscriptRow({
 	row,
 	query,
+	match,
 	animate,
 	editable,
 	editing,
@@ -172,7 +176,7 @@ const TranscriptRow = memo(function TranscriptRow({
 										editable && 'cursor-text',
 										!single && (sentence.id === activeId ? 'bg-foreground/[0.09]' : 'hover:bg-foreground/[0.05]'),
 									)}>
-									<Highlight text={sentence.text} query={query} />
+									<Highlight text={sentence.text} query={query} current={match?.id === sentence.id ? match.occurrence : -1} />
 								</span>
 								{position < row.sentences.length - 1 && ' '}
 							</span>

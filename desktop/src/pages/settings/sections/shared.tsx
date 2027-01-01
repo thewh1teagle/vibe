@@ -106,7 +106,6 @@ export function ActionRow({
 	destructive,
 	disabled,
 	className,
-	activateOnClick,
 }: {
 	label: ReactNode
 	description?: ReactNode
@@ -115,15 +114,12 @@ export function ActionRow({
 	destructive?: boolean
 	disabled?: boolean
 	className?: string
-	/** Use the click event instead of mousedown (for actions that open dialogs). */
-	activateOnClick?: boolean
 }) {
 	return (
 		<button
 			type="button"
 			disabled={disabled}
-			onMouseDown={activateOnClick ? undefined : onClick}
-			onClick={activateOnClick ? onClick : undefined}
+			onClick={onClick}
 			className={cn(
 				'flex min-h-[52px] w-full cursor-pointer items-center justify-between gap-4 px-4 py-2.5 text-start transition-colors',
 				destructive ? 'text-destructive hover:bg-destructive/10' : 'hover:bg-accent/45',

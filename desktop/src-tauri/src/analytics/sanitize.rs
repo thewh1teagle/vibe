@@ -17,6 +17,9 @@ const MAX_WEBVIEW_MESSAGE_BYTES: usize = 16 * 1024;
 /// Largest number a webview prop may carry (seconds, segment counts): about 115 days.
 const MAX_WEBVIEW_NUMBER: f64 = 10_000_000.0;
 
+/// Length of an `attempt_id` (`newAttemptId` in `desktop/src/lib/analytics.ts`).
+const ATTEMPT_ID_LEN: usize = 10;
+
 const SOURCES: &[&str] = &["home", "batch", "main", "hotkey"];
 const ERROR_KINDS: &[&str] = &["user", "internal"];
 const OOM_SIGNALS: &[&str] = &["error_code", "process_death"];
@@ -26,6 +29,8 @@ enum Rule {
     OneOf(&'static [&'static str]),
     /// A short token of `[A-Za-z0-9_-]`, such as an error code or a file extension.
     Token,
+    /// The random id that ties a start to its outcome: exactly `ATTEMPT_ID_LEN` hex digits.
+    AttemptId,
     /// A finite, non-negative number below `MAX_WEBVIEW_NUMBER`.
     Count,
     /// Free text, kept so failures can be debugged. Scrubbed of paths and capped like every
@@ -39,6 +44,7 @@ const WEBVIEW_EVENTS: &[(&str, &[(&str, Rule)])] = &[
     (
         "transcribe_started",
         &[
+            ("attempt_id", Rule::AttemptId),
             ("source", Rule::OneOf(SOURCES)),
             ("file_ext", Rule::Token),
             ("audio_duration_seconds", Rule::Count),
@@ -47,6 +53,7 @@ const WEBVIEW_EVENTS: &[(&str, &[(&str, Rule)])] = &[
     (
         "transcribe_succeeded",
         &[
+            ("attempt_id", Rule::AttemptId),
             ("source", Rule::OneOf(SOURCES)),
             ("duration_seconds", Rule::Count),
             ("segments_count", Rule::Count),
@@ -55,6 +62,7 @@ const WEBVIEW_EVENTS: &[(&str, &[(&str, Rule)])] = &[
     (
         "transcribe_failed",
         &[
+            ("attempt_id", Rule::AttemptId),
             ("source", Rule::OneOf(SOURCES)),
             ("error_code", Rule::Token),
             ("error_message", Rule::Message),
@@ -64,11 +72,20 @@ const WEBVIEW_EVENTS: &[(&str, &[(&str, Rule)])] = &[
     ),
     (
         "transcribe_cancelled",
-        &[("source", Rule::OneOf(SOURCES)), ("file_ext", Rule::Token)],
+        &[
+            ("attempt_id", Rule::AttemptId),
+            ("source", Rule::OneOf(SOURCES)),
+            ("file_ext", Rule::Token),
+            ("elapsed_seconds", Rule::Count),
+        ],
     ),
     (
         "gpu_out_of_memory",
-        &[("source", Rule::OneOf(SOURCES)), ("signal", Rule::OneOf(OOM_SIGNALS))],
+        &[
+            ("attempt_id", Rule::AttemptId),
+            ("source", Rule::OneOf(SOURCES)),
+            ("signal", Rule::OneOf(OOM_SIGNALS)),
+        ],
     ),
 ];
 
@@ -80,6 +97,9 @@ impl Rule {
                 !s.is_empty()
                     && s.len() <= MAX_WEBVIEW_STRING
                     && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            }
+            (Rule::AttemptId, Value::String(s)) => {
+                s.len() == ATTEMPT_ID_LEN && s.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
             }
             (Rule::Count, Value::Number(n)) => n
                 .as_f64()
@@ -432,6 +452,12 @@ mod tests {
         "model at relative/models/ggml-small failed, user john.doe",
         "C:/Users/jdoe/AppData/Local/vibe/model.bin was truncated",
         "file:///home/alice/rec.wav did not decode",
+        // Model loads, model downloads and phone transfers.
+        "vibe-server process died during model loading (exit code 1): error loading model: /home/alice/private notes/models/call.gguf",
+        "Error while writing to file /Users/john.doe/Library/Application Support/vibe/models/private.bin.part: No space left on device (os error 28)",
+        "error sending request for url (https://fileserver/home/alice/private.gguf?token=secret)",
+        "size mismatch for https://fileserver/models/private.bin",
+        "failed to pick a save path: failed to reserve /Users/john.doe/Documents/Vibe/interview.m4a: Permission denied",
     ];
 
     fn assert_nothing_path_like(text: &str, original: &str) {
@@ -518,6 +544,9 @@ mod tests {
                     "file_ext": message,
                     "error_kind": "internal",
                     "install_id": "spoofed",
+                    "attempt_id": message,
+                    "engine": message,
+                    "device": message,
                     "path": message,
                 })),
             )
@@ -554,6 +583,22 @@ mod tests {
         )
         .unwrap();
         assert_eq!(props, json!({}));
+        // An attempt id is ten hex digits and nothing else; `reason` is only for the backend to say.
+        for name in [
+            "transcribe_started",
+            "transcribe_succeeded",
+            "transcribe_failed",
+            "transcribe_cancelled",
+        ] {
+            let (_, props) = webview_event(name, Some(json!({ "attempt_id": "0123abcdef", "reason": "quit" }))).unwrap();
+            assert_eq!(props, json!({ "attempt_id": "0123abcdef" }), "{name}");
+            for id in ["john", "johnsmith1", "0123ABCDEF", "0123abcdef0"] {
+                let (_, props) = webview_event(name, Some(json!({ "attempt_id": id }))).unwrap();
+                assert_eq!(props, json!({}), "{name} {id}");
+            }
+        }
+        let (_, props) = webview_event("transcribe_cancelled", Some(json!({ "elapsed_seconds": 12 }))).unwrap();
+        assert_eq!(props, json!({ "elapsed_seconds": 12 }));
         // Only the failure event carries a message.
         let (_, props) = webview_event("transcribe_cancelled", Some(json!({ "error_message": "x" }))).unwrap();
         assert_eq!(props, json!({}));
@@ -561,8 +606,26 @@ mod tests {
 
     #[test]
     fn webview_cannot_send_other_events() {
-        for name in ["app_started", "cli_spawn_failed", "handoff_enabled", "anything", ""] {
+        for name in [
+            "app_started",
+            "cli_spawn_failed",
+            "model_load_failed",
+            "model_download_failed",
+            "handoff_enabled",
+            "anything",
+            "",
+        ] {
             assert!(webview_event(name, Some(json!({ "source": "main" }))).is_none(), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_setups_a_recovery_tried_are_kept() {
+        for tried in [
+            "vibe-server process died during model loading\n\nTried: gpu/auto 0xC0000005, cpu/auto 0xC0000005, cpu/sse 0xC000001D",
+            "no\n\nTried: gpu/auto gpu_error, cpu/auto signal 4, cpu/baseline signal 11",
+        ] {
+            assert_eq!(scrub_message(tried, &identity()), tried);
         }
     }
 }

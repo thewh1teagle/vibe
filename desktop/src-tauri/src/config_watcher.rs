@@ -1,15 +1,16 @@
 //! Watches `app_config.json` so edits made outside the app (by a person or an agent) take effect
 //! immediately instead of on next launch. `tauri-plugin-store` never re-reads the file on its own.
 
+use crate::cmd::config::config_store;
 use crate::config::STORE_FILENAME;
 use eyre::{eyre, Result};
+use notify::event::{AccessKind, AccessMode, EventKind};
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use serde_json::{Map, Value};
 use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_store::StoreExt;
 
 /// Event emitted after the store was refreshed from an external edit. The plugin's own
 /// `store://change` events are not emitted by `reload*()`, so the frontend needs this one.
@@ -41,7 +42,7 @@ fn reload_if_externally_changed(app: &AppHandle, path: &Path) -> Result<()> {
     let own = crate::cmd::config_file::is_own_last_write(&contents);
     let on_disk: Map<String, Value> = serde_json::from_slice(&contents)?;
 
-    let store = app.store(STORE_FILENAME).map_err(|e| eyre!("{:?}", e))?;
+    let store = config_store(app).map_err(|e| eyre!("{:?}", e))?;
     let in_memory: Map<String, Value> = store.entries().into_iter().collect();
     if !should_reload(own, &on_disk, &in_memory) {
         return Ok(());
@@ -58,7 +59,7 @@ fn reload_if_externally_changed(app: &AppHandle, path: &Path) -> Result<()> {
 
 /// Reload the store from disk unconditionally (used right after the app writes the file itself).
 pub fn sync_store_from_disk(app: &AppHandle) -> Result<()> {
-    let store = app.store(STORE_FILENAME).map_err(|e| eyre!("{:?}", e))?;
+    let store = config_store(app).map_err(|e| eyre!("{:?}", e))?;
     store.reload_ignore_defaults().map_err(|e| eyre!("{:?}", e))?;
     Ok(())
 }
@@ -104,12 +105,19 @@ pub fn start(app: &AppHandle) -> Result<ConfigWatcher> {
 
 /// Match on the file name rather than the full path: platform backends can report the watched
 /// directory through a resolved/aliased prefix, and the app config dir holds other files too.
+///
+/// Opening and reading the file are events on Linux, and no edit: answering them by reading the
+/// file again would keep the watcher busy forever.
 fn event_touches_config(event: &notify::Result<Event>) -> bool {
     match event {
-        Ok(event) => event
-            .paths
-            .iter()
-            .any(|path| path.file_name().is_some_and(|name| name == STORE_FILENAME)),
+        Ok(event) => {
+            let only_read = matches!(event.kind, EventKind::Access(kind) if kind != AccessKind::Close(AccessMode::Write));
+            !only_read
+                && event
+                    .paths
+                    .iter()
+                    .any(|path| path.file_name().is_some_and(|name| name == STORE_FILENAME))
+        }
         Err(error) => {
             tracing::warn!("config watcher error: {:?}", error);
             false
@@ -123,6 +131,22 @@ mod tests {
 
     fn settings(json: &str) -> Map<String, Value> {
         serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn reading_the_file_is_not_an_edit() {
+        let touches = |kind: EventKind, name: &str| event_touches_config(&Ok(Event::new(kind).add_path(name.into())));
+        assert!(!touches(EventKind::Access(AccessKind::Open(AccessMode::Any)), STORE_FILENAME));
+        assert!(!touches(
+            EventKind::Access(AccessKind::Close(AccessMode::Read)),
+            STORE_FILENAME
+        ));
+        assert!(touches(
+            EventKind::Access(AccessKind::Close(AccessMode::Write)),
+            STORE_FILENAME
+        ));
+        assert!(touches(EventKind::Any, STORE_FILENAME));
+        assert!(!touches(EventKind::Any, "log.txt"));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, ChevronDown, Copy, Download, NotebookPen, Pencil, PilcrowLeft, PilcrowRight, Plus, Search, Settings2, Sparkles, X } from 'lucide-react'
+import { Check, ChevronDown, Copy, Download, NotebookPen, Pencil, PilcrowLeft, PilcrowRight, Plus, Search, Settings2, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import { usePreferenceProvider } from '~/providers/preference'
@@ -10,15 +10,19 @@ import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover
 import { Spinner } from '~/components/ui/spinner'
 import { Switch } from '~/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
+import { ShortcutHint } from '~/components/shortcut-hint'
+import { ariaShortcut, useAppShortcut } from '~/lib/app-shortcut'
 import { cn } from '~/lib/style'
 import type { TextFormat } from '~/components/format-select'
 import type { Job } from '../hooks/use-transcribe-queue'
 import type { LinesMode } from '~/lib/transcript-grouping'
 import type { TranscriptTab, TranscriptTextSize, TranscriptViewOptions } from '../hooks/use-transcript-view'
 import { useCopyTranscript } from '../hooks/use-copy-transcript'
+import type { TranscriptSearch } from '../hooks/use-transcript-search'
 import { useTranscriptExport } from '../hooks/use-transcript-export'
 import { OPEN_EXPORT_EVENT } from './job-notices'
 import TranscriptExportDialog from './transcript-export-dialog'
+import { TranscriptSearchField } from './transcript-search-field'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
 import { useSession } from '../session'
 
@@ -235,15 +239,13 @@ function SummaryMenu({ job, tab, setTab }: { job: Job | null; tab: TranscriptTab
 
 export default function TranscriptToolbar({
 	job,
-	query,
-	setQuery,
+	search,
 	options,
 	tab,
 	setTab,
 }: {
 	job: Job | null
-	query: string
-	setQuery: (value: string) => void
+	search: TranscriptSearch
 	options: TranscriptViewOptions
 	tab: TranscriptTab
 	setTab: (tab: TranscriptTab) => void
@@ -292,6 +294,19 @@ export default function TranscriptToolbar({
 		setExportOpen(true)
 	}
 
+	function openSearch() {
+		// The search runs over the transcript, so it cannot start from the summary.
+		setTab('transcript')
+		setSearching(true)
+		if (searching) {
+			searchRef.current?.focus()
+			searchRef.current?.select()
+		} else if (document.activeElement instanceof HTMLElement) {
+			// The field appears only after the buttons fade out; until then, typing must not land in an open line.
+			document.activeElement.blur()
+		}
+	}
+
 	useEffect(() => {
 		window.addEventListener(OPEN_EXPORT_EVENT, openExport)
 		return () => window.removeEventListener(OPEN_EXPORT_EVENT, openExport)
@@ -299,7 +314,7 @@ export default function TranscriptToolbar({
 
 	function closeSearch() {
 		setSearching(false)
-		setQuery('')
+		search.setQuery('')
 	}
 
 	async function saveExport() {
@@ -308,6 +323,7 @@ export default function TranscriptToolbar({
 
 	const hasText = (job?.segments.length ?? 0) > 0
 	const hasExportContent = hasText || Boolean(job?.summary)
+	useAppShortcut('find', openSearch, { enabled: hasText, whileTyping: true })
 
 	return (
 		<>
@@ -321,23 +337,7 @@ export default function TranscriptToolbar({
 							exit={{ opacity: 0, y: -4 }}
 							transition={{ duration: 0.15, ease: 'easeOut' }}
 							className="flex w-full items-center gap-2">
-							<Search className="h-4 w-4 shrink-0 text-muted-foreground" />
-							<input
-								ref={searchRef}
-								autoFocus
-								autoComplete="off"
-								autoCorrect="off"
-								autoCapitalize="none"
-								spellCheck={false}
-								value={query}
-								onChange={(event) => setQuery(event.target.value)}
-								onKeyDown={(event) => event.key === 'Escape' && closeSearch()}
-								placeholder={m.searchTranscript()}
-								className="h-9 w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
-							/>
-							<Button variant="ghost" size="iconSm" onClick={closeSearch} className="rounded-full">
-								<X className="h-4 w-4" />
-							</Button>
+							<TranscriptSearchField search={search} inputRef={searchRef} onClose={closeSearch} />
 						</motion.div>
 					) : (
 						<motion.div
@@ -407,14 +407,24 @@ export default function TranscriptToolbar({
 								</TooltipContent>
 							</Tooltip>
 
-							<Button
-								variant="ghost"
-								size="sm"
-								onClick={() => setSearching(true)}
-								disabled={!hasText}
-								className="rounded-full px-3 text-[13px] font-medium">
-								<Search className="h-3.5 w-3.5" />
-							</Button>
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<Button
+										variant="ghost"
+										size="sm"
+										onClick={openSearch}
+										disabled={!hasText}
+										aria-label={m.searchTranscript()}
+										aria-keyshortcuts={ariaShortcut('find')}
+										className="rounded-full px-3 text-[13px] font-medium">
+										<Search className="h-3.5 w-3.5" />
+									</Button>
+								</TooltipTrigger>
+								<TooltipContent>
+									{m.searchTranscript()}
+									<ShortcutHint name="find" />
+								</TooltipContent>
+							</Tooltip>
 
 							<SummaryMenu job={job} tab={tab} setTab={setTab} />
 
@@ -431,10 +441,23 @@ export default function TranscriptToolbar({
 										{queue.isAborting ? m.aborting() : m.cancel()}
 									</Button>
 								)}
-								<Button variant="ghost" size="sm" onClick={startNew} className="rounded-full px-3 text-[13px] font-medium">
-									<Plus className="h-3.5 w-3.5" />
-									{m.newSession()}
-								</Button>
+								<Tooltip>
+									<TooltipTrigger asChild>
+										<Button
+											variant="ghost"
+											size="sm"
+											onClick={startNew}
+											aria-keyshortcuts={ariaShortcut('new')}
+											className="rounded-full px-3 text-[13px] font-medium">
+											<Plus className="h-3.5 w-3.5" />
+											{m.newSession()}
+										</Button>
+									</TooltipTrigger>
+									<TooltipContent>
+										{m.newTranscription()}
+										<ShortcutHint name="new" />
+									</TooltipContent>
+								</Tooltip>
 							</div>
 						</motion.div>
 					)}
