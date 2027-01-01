@@ -5,19 +5,26 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
 #[tauri::command]
-pub async fn glob_files(folder: String, patterns: Vec<String>, recursive: bool) -> Vec<String> {
+pub async fn glob_files(folder: String, patterns: Vec<String>) -> Vec<String> {
+    media_files_in(&folder, &patterns)
+}
+
+/// Every matching file in the folder and its subfolders. Hidden files and folders are left out:
+/// they hold trash, caches and macOS' `._` companions, never something the user meant to pick.
+fn media_files_in(folder: &str, patterns: &[String]) -> Vec<String> {
     let mut files = Vec::new();
 
-    let search_pattern = if recursive {
-        format!("{}/**/*", folder)
-    } else {
-        format!("{}/*", folder)
+    // Escaped, or a folder called "Talks [2026]" would be read as a pattern and match nothing.
+    let search_pattern = format!("{}/**/*", glob::Pattern::escape(folder));
+    let options = glob::MatchOptions {
+        require_literal_leading_dot: true,
+        ..glob::MatchOptions::new()
     };
 
-    match glob::glob(&search_pattern) {
+    match glob::glob_with(&search_pattern, options) {
         Ok(paths) => {
             for entry in paths.filter_map(Result::ok) {
-                if entry.is_file() && has_matching_extension(&entry, &patterns) {
+                if entry.is_file() && has_matching_extension(&entry, patterns) {
                     if let Ok(path_str) = entry.into_os_string().into_string() {
                         files.push(path_str);
                     }
@@ -180,8 +187,28 @@ fn macos_open_panel(extensions: &[String]) -> Option<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::has_matching_extension;
+    use super::{has_matching_extension, media_files_in};
     use std::path::Path;
+
+    #[test]
+    fn finds_media_in_subfolders_and_skips_hidden_ones() {
+        let root = std::env::temp_dir().join(format!("vibe-folder-input-{}", std::process::id()));
+        // Brackets are pattern syntax, and so a folder name worth testing with.
+        let folder = root.join("Talks [2026]");
+        for file in ["top.mp3", "a/b/deep.MP3", "a/notes.txt", "a/._deep.mp3", ".cache/old.mp3"] {
+            let path = folder.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"").unwrap();
+        }
+        let found = media_files_in(folder.to_str().unwrap(), &["mp3".to_string()]);
+        let mut names: Vec<_> = found
+            .iter()
+            .map(|path| Path::new(path).file_name().unwrap().to_str().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["deep.MP3", "top.mp3"]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn matches_the_extension_whatever_its_case() {

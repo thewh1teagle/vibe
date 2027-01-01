@@ -42,12 +42,6 @@ export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
 	showSpeakers: true,
 }
 
-export interface AdvancedTranscribeOptions {
-	includeSubFolders: boolean
-	skipIfExists: boolean
-	saveNextToAudioFile: boolean
-}
-
 // Define the type of preference
 export interface Preference {
 	displayLanguage: string
@@ -98,9 +92,6 @@ export interface Preference {
 	setYtDlpLastUpdateCheck: ModifyState<number>
 	ytDlpDeclinedVersion: string | null
 	setYtDlpDeclinedVersion: ModifyState<string | null>
-
-	advancedTranscribeOptions: AdvancedTranscribeOptions
-	setAdvancedTranscribeOptions: ModifyState<AdvancedTranscribeOptions>
 
 	diarizeEnabled: boolean
 	setDiarizeEnabled: ModifyState<boolean>
@@ -245,11 +236,6 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	const [shouldCheckYtDlpVersion, setShouldCheckYtDlpVersion] = usePersisted<boolean>(CONFIG_KEYS.shouldCheckYtDlpVersion, true)
 	const [ytDlpLastUpdateCheck, setYtDlpLastUpdateCheck] = usePersisted<number>(CONFIG_KEYS.ytDlpLastUpdateCheck, 0)
 	const [ytDlpDeclinedVersion, setYtDlpDeclinedVersion] = usePersisted<string | null>(CONFIG_KEYS.ytDlpDeclinedVersion, null)
-	const [advancedTranscribeOptions, setAdvancedTranscribeOptions] = usePersisted<AdvancedTranscribeOptions>(CONFIG_KEYS.advancedOptions, {
-		includeSubFolders: false,
-		saveNextToAudioFile: true,
-		skipIfExists: true,
-	})
 
 	const [recentLanguages, setRecentLanguages] = usePersisted<{ code: string; ts: number }[]>(CONFIG_KEYS.recentLanguages, [])
 	const [diarizeEnabled, setDiarizeEnabled] = usePersisted<boolean>(CONFIG_KEYS.diarizeEnabled, false)
@@ -439,8 +425,6 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 		setYtDlpDeclinedVersion,
 		autoExport,
 		setAutoExport,
-		advancedTranscribeOptions,
-		setAdvancedTranscribeOptions,
 		recentLanguages,
 		setRecentLanguages,
 		diarizeEnabled,

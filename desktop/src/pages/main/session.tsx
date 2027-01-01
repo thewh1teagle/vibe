@@ -4,8 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
-import * as config from '~/lib/config'
 import { pathToNamedPath } from '~/lib/fs'
+import { expandMediaPaths, MANY_FILES, mediaExtensions } from '~/lib/media-paths'
 import { listInstalledModels, type InstalledModel } from '~/lib/model'
 import { notifyTranscriptsChanged } from '~/lib/transcripts-store'
 import type { NamedPath, ProjectSource } from '~/lib/types'
@@ -57,8 +57,6 @@ export function useSession() {
 	return session
 }
 
-const mediaExtensions = [...config.audioExtensions, ...config.videoExtensions]
-
 export function SessionProvider({ children }: { children: ReactNode }) {
 	const navigate = useNavigate()
 	const preference = usePreferenceProvider()
@@ -83,34 +81,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		recordingCompletionRef.current = { hydrate: queue.hydrate, transcribeJob: queue.transcribeJob, preference }
 	}, [preference, queue.hydrate, queue.transcribeJob])
 
-	const enqueuePaths = useCallback(
-		async (paths: string[], source: ProjectSource) => {
-			const files: NamedPath[] = []
-			for (const item of paths) {
-				// A picked or dropped path may be a folder — detect and expand to its media files.
-				const isMediaFile = mediaExtensions.some((ext) => item.toLowerCase().endsWith(`.${ext.toLowerCase()}`))
-				if (isMediaFile) {
-					files.push({ ...(await pathToNamedPath(item)), source })
-					continue
-				}
-				setCollectingFolder(true)
-				try {
-					const expanded = await invoke<string[]>('glob_files', {
-						folder: item,
-						patterns: mediaExtensions,
-						recursive: preference.advancedTranscribeOptions.includeSubFolders,
-					})
-					for (const path of expanded) files.push({ ...(await pathToNamedPath(path)), source })
-				} catch {
-					files.push({ ...(await pathToNamedPath(item)), source })
-				} finally {
-					setCollectingFolder(false)
-				}
-			}
-			if (files.length) enqueueRef.current(files)
-		},
-		[preference.advancedTranscribeOptions.includeSubFolders],
-	)
+	const enqueuePaths = useCallback(async (paths: string[], source: ProjectSource) => {
+		setCollectingFolder(true)
+		let expanded: Awaited<ReturnType<typeof expandMediaPaths>>
+		try {
+			expanded = await expandMediaPaths(paths, (folder) => invoke<string[]>('glob_files', { folder, patterns: mediaExtensions }))
+		} finally {
+			setCollectingFolder(false)
+		}
+		if (expanded.files.length === 0) {
+			toast.error(m.noMediaFound(), { position: 'bottom-center' })
+			return
+		}
+		if (expanded.folderFiles > MANY_FILES) {
+			const confirmed = await dialog.ask(m.transcribeAllFilesCount({ count: String(expanded.files.length) }), { title: m.transcribeAllFiles() })
+			if (!confirmed) return
+		}
+		const files: NamedPath[] = []
+		for (const path of expanded.files) files.push({ ...(await pathToNamedPath(path)), source })
+		enqueueRef.current(files)
+	}, [])
 
 	const dragging = useDropTarget(
 		useCallback(
