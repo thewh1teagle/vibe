@@ -9,13 +9,13 @@ import { ErrorModalContext } from '~/providers/error-modal'
 import { reconcileProjectName, useTranscribeQueue } from './use-transcribe-queue'
 
 const tauri = vi.hoisted(() => ({
+	preflightStop: null as string | null,
 	listeners: new Map<string, (event: { payload: unknown }) => void>(),
 	emitted: [] as [string, unknown][],
 	transcribeCalls: [] as Record<string, unknown>[],
 	finishTranscribe: null as ((value: unknown) => void) | null,
 	failTranscribe: null as ((error: unknown) => void) | null,
 	loadModelError: null as unknown,
-	preflightStop: null as string | null,
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({
