@@ -97,6 +97,7 @@ once. Clicks made meanwhile are kept.
   `gh pr merge <pr> --squash --delete-branch --match-head-commit <sha>`. An approval is given once: on a
   conflict or a failed check, fix it, run the checks and merge, and say what was done on the card. Ask again only
   when what the user gets changed beyond the card. Approval never covers a release.
+  `set` and `put` leave a card approved while its click waits for you; a comment written before you got the click takes it back.
 - `merge` with `when_ready`: approved ahead of its turn. Finish what it waits for (the PR below it, a conflict,
   a fix), then merge it without asking again, unless the behaviour changed beyond the card.
   An event with `after` is stacked: never merge it before that branch is in.

@@ -60,6 +60,26 @@ def find(state, card_id):
     return next((card for card in state["cards"] if card["id"] == card_id), None)
 
 
+def undelivered(event, card_id):
+    """An approval of this card that `wait` has not handed over yet."""
+    return event.get("id") == card_id and event["do"] == "merge" and not event.get("sent")
+
+
+def withdraw(state, card_id):
+    state["events"] = [event for event in state["events"] if not undelivered(event, card_id)]
+
+
+def move(state, card, status):
+    """The session sets a status. An approval it has not received yet stays on the card, with its
+    undo: the screen must not ask for a click that is already on its way."""
+    if status not in ("approved", "merged", "closed") and any(undelivered(e, card["id"]) for e in state["events"]):
+        card["was"] = status
+        return
+    card["status"] = status
+    if status != "approved":
+        card.pop("queued", None)
+
+
 def check(card):
     problems = []
 
@@ -257,10 +277,11 @@ def sync():
             if not pull:
                 continue
             checks = [(c.get("conclusion") or c.get("state") or "").upper() for c in pull["statusCheckRollup"] or []]
-            ci = "none" if not checks else "fail" if {"FAILURE", "ERROR", "TIMED_OUT"} & set(checks) else "wait" if {"", "PENDING"} & set(checks) else "ok"
+            ci = "none" if not checks else "fail" if {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED"} & set(checks) else "wait" if {"", "PENDING"} & set(checks) else "ok"
             if card.get("sha") and card["sha"] != pull["headRefOid"]:
                 if card["status"] == "approved" and not card.get("queued"):
                     card["status"] = "ready"  # approved another version
+                    withdraw(state, card["id"])
             card.update(pr=pull["number"], sha=pull["headRefOid"], target=pull["baseRefName"], ci=ci, conflict=pull["mergeable"] == "CONFLICTING",
                         size=pull["additions"] + pull["deletions"])
             if card.get("verdict"):
@@ -274,7 +295,8 @@ def sync():
     have = {card["sha"] for card in read()["cards"] if card.get("sha")}
     missing = [sha for sha in have if subprocess.run(["git", "cat-file", "-e", sha], cwd=REPO, capture_output=True).returncode]
     if missing:
-        subprocess.run(["git", "fetch", "-q", "origin", *missing], cwd=REPO, capture_output=True)
+        # With main, or a PR that merged it in would be compared to an old one.
+        subprocess.run(["git", "fetch", "-q", "origin", "main", *missing], cwd=REPO, capture_output=True)
 
 
 def try_build(card, side):
@@ -427,9 +449,9 @@ class Handler(BaseHTTPRequestHandler):
                 card["problems"] = [str(p)[:120] for p in act.get("problems", [])][:5]
                 return 200
             if kind == "undo":
-                if not any(e.get("id") == card["id"] and e["do"] == "merge" and not e.get("sent") for e in state["events"]):
+                if not any(undelivered(e, card["id"]) for e in state["events"]):
                     return 409  # already on its way
-                state["events"] = [e for e in state["events"] if not (e.get("id") == card["id"] and e["do"] == "merge" and not e.get("sent"))]
+                withdraw(state, card["id"])
                 card["status"] = card.pop("was", "ready")
                 card.pop("queued", None)
                 return 200
@@ -442,9 +464,10 @@ class Handler(BaseHTTPRequestHandler):
                 event["after"] = base["id"]  # merging this one first would take that one in with it
             if kind == "merge":
                 # What was on screen is what gets merged, and nothing newer.
-                if not card.get("verdict") or act.get("sha") != card.get("sha") or card["status"] not in ("ready", "later", "fixing"):
+                if (card.get("verdict") or {}).get("level") not in ("ok", "look") or act.get("sha") != card.get("sha") or card["status"] not in ("ready", "later", "fixing"):
                     return 409
                 event["sha"] = card["sha"]
+                card.pop("queued", None)
                 # Something has to happen first: the PR below it, a conflict, a fix. The approval waits for it.
                 if card["status"] == "fixing" or card.get("conflict") or (base and base["status"] != "merged"):
                     event["when_ready"] = card["queued"] = True
@@ -463,6 +486,7 @@ class Handler(BaseHTTPRequestHandler):
                 if card.get("ask", {}).get("choice"):
                     event["choice"] = card["ask"]["choice"]
             elif kind == "comment" and (image or str(act.get("text", "")).strip()):
+                withdraw(state, card["id"])  # "wait, not yet" right after a click: the card asks for approval again
                 event["sha"] = card.get("sha")
                 event.update(text=str(act.get("text", "")).strip()[:4000], **sent)
                 card.setdefault("thread", []).append({"who": "you", "text": event["text"], **shown})
@@ -498,7 +522,10 @@ def put(source):
             if card.get("changed"):  # said in the chat of the card, where it was asked for
                 card["thread"] = [*((old or {}).get("thread") or []), {"who": "claude", "text": card.pop("changed")}]
             if old:
+                status = card.pop("status", None)
                 old.update(card)
+                if status:
+                    move(state, old, status)
                 old.pop("problems", None)
                 if "verdict" in card:
                     old.pop("judged", None)  # judged again
@@ -515,9 +542,7 @@ def set_status(card_id, status, say, options=()):
 
     def change(state):
         card = find(state, card_id) or sys.exit(f"no card {card_id}")
-        card["status"] = status
-        if status != "approved":
-            card.pop("queued", None)
+        move(state, card, status)
         if say:
             card.setdefault("thread", []).append({"who": "claude", "text": say, **({"options": options} if options else {})})
     update(change)
@@ -564,9 +589,16 @@ def show():
 
 
 def new(lang, title):
-    if (DIR / "board.json").exists():
-        (DIR / "board.json").rename(DIR / f"board-{time.strftime('%Y%m%d-%H%M%S')}.json")
-    update(lambda state: state.update(lang=lang, title=title))
+    def change(state):
+        if any(not event.get("sent") for event in state["events"]):
+            sys.exit("there are clicks nobody has read: run wait first")
+        if (DIR / "board.json").exists():
+            shutil.copy(DIR / "board.json", DIR / f"board-{time.strftime('%Y%m%d-%H%M%S')}.json")
+        version = state["v"]
+        state.clear()
+        state.update(lang=lang, title=title, v=version, cards=[], events=[])
+
+    update(change)
 
 
 def main():
