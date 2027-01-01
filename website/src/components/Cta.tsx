@@ -1,188 +1,97 @@
 import { useEffect, useRef, useState } from 'react'
-import mobile from 'is-mobile'
 import { m } from '../paraglide/messages.js'
 import { Button } from '~/components/ui/button'
-import { Dialog, DialogContent, DialogFooter } from '~/components/ui/dialog'
+import { Dialog, DialogContent, DialogTitle } from '~/components/ui/dialog'
 import Chip from '~/icons/Chip'
-import Github from '~/icons/Github'
 import Linux from '~/icons/Linux'
 import Mac from '~/icons/Mac'
 import Windows from '~/icons/Windows'
-import { isVersionOverride, release as latestRelease } from '~/lib/release'
 import { onDownloadRequest } from '~/lib/download-intent'
 import linuxInstallOptions from '~/lib/linux_install_options.json'
+import { isVersionOverride, release } from '~/lib/release'
 import CopyButton from './CopyButton'
 import PostDownload from './PostDownload'
-import SupportButton from './SupportButton'
 
 type Platform = 'macos' | 'windows' | 'linux'
 
-const windowsAsset = latestRelease.assets.find((asset) => asset.platform?.toLowerCase() === 'windows')
-const macIntelAsset = latestRelease.assets.find((asset) => asset.platform?.toLowerCase() === 'macos' && asset.arch === 'darwin-x86_64')
-const macSiliconAsset = latestRelease.assets.find((asset) => asset.platform?.toLowerCase() === 'macos' && asset.arch === 'darwin-aarch64')
+const platforms: Record<Platform, { name: string; icon: typeof Mac }> = {
+	macos: { name: 'macOS', icon: Mac },
+	windows: { name: 'Windows', icon: Windows },
+	linux: { name: 'Linux', icon: Linux },
+}
 
-function getOS(): Platform {
-	const platform = navigator.platform?.toLowerCase()
+const assetOf = (platform: Platform, arch?: string) =>
+	release.assets.find((asset) => asset.platform?.toLowerCase() === platform && (!arch || asset.arch === arch))
 
-	if (platform?.includes('win')) return 'windows'
-	if (platform?.includes('linux')) return 'linux'
+const windowsAsset = assetOf('windows')
+const macSiliconAsset = assetOf('macos', 'darwin-aarch64')
+const macIntelAsset = assetOf('macos', 'darwin-x86_64')
 
+/** An iPad calls itself a Mac; the touch points give it away. */
+function onPhone() {
+	return /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent) || (/mac/i.test(navigator.platform) && navigator.maxTouchPoints > 1)
+}
+
+function ownPlatform(): Platform {
+	const platform = navigator.platform?.toLowerCase() ?? ''
+	if (platform.includes('win')) return 'windows'
+	if (platform.includes('linux')) return 'linux'
 	return 'macos'
 }
 
-interface CtaProps {
-	onOpenKofi: () => void
-}
+/** The main download button. Every other Download button on the site hands its click to this one. */
+export default function Cta({ onOpenKofi }: { onOpenKofi: () => void }) {
+	const [own] = useState(ownPlatform)
+	const [phone] = useState(onPhone)
+	const [dialog, setDialog] = useState<Platform | 'phone' | 'started' | null>(null)
+	const open = (name: typeof dialog) => ({ open: dialog === name, onOpenChange: (next: boolean) => !next && setDialog(null) })
 
-export default function Cta({ onOpenKofi }: CtaProps) {
-	const [currentPlatform, setCurrentPlatform] = useState<Platform>('macos')
-	const [macModalOpen, setMacModalOpen] = useState(false)
-	const [mobileModalOpen, setMobileModalOpen] = useState(false)
-	const [linuxModalOpen, setLinuxModalOpen] = useState(false)
-	const [postDownloadOpen, setPostDownloadOpen] = useState(false)
-	const [isMobile, setIsMobile] = useState(false)
-	const [currentURL, setCurrentURL] = useState('')
-
-	const asset = latestRelease.assets.find((releaseAsset) => releaseAsset.platform?.toLowerCase() === currentPlatform)
-
-	const ctaClickRef = useRef<() => void>(() => {})
-
-	useEffect(() => {
-		setCurrentPlatform(getOS())
-		setIsMobile(mobile() || window.screen.width < 480)
-	}, [])
-
-	// Another Download button on the page acts as if this one was clicked.
-	useEffect(() => onDownloadRequest(() => ctaClickRef.current()), [])
-
-	function ctaClick() {
-		if (isMobile) {
-			setCurrentURL(location.href)
-			setMobileModalOpen(true)
-			return
-		}
-
-		if (currentPlatform === 'macos') {
-			setMacModalOpen(true)
-			return
-		}
-
-		if (currentPlatform === 'windows') {
-			window.open(windowsAsset?.url, '_blank')
-			setPostDownloadOpen(true)
-			return
-		}
-
-		if (currentPlatform === 'linux') {
-			setLinuxModalOpen(true)
-		}
+	function download(platform: Platform) {
+		if (phone) return setDialog('phone')
+		if (platform !== 'windows') return setDialog(platform)
+		if (windowsAsset) window.location.assign(windowsAsset.url)
+		setDialog('started')
 	}
 
-	ctaClickRef.current = ctaClick
+	const latest = useRef(download)
+	latest.current = download
+	useEffect(() => onDownloadRequest(() => latest.current(own)), [own])
 
-	function changePlatform(platform: Platform) {
-		setCurrentPlatform(platform)
-		setCurrentURL(location.href)
-	}
+	const Icon = platforms[own].icon
+	const others = (Object.keys(platforms) as Platform[]).filter((platform) => platform !== own)
 
 	return (
-		<>
-			<div id="download" className="flex scroll-mt-24 flex-col items-center gap-3 sm:flex-row sm:justify-center">
-				{isMobile ? (
-					<Button size="lg" className="cta-hero" onMouseDown={ctaClick}>
-						{m.download()}
-					</Button>
-				) : currentPlatform === 'macos' ? (
-					<Button size="lg" className="cta-hero hidden lg:flex" onMouseDown={ctaClick}>
-						<Mac className="size-[18px]" />
-						{m['download-for']()}
-						{asset?.platform}
-					</Button>
-				) : currentPlatform === 'windows' ? (
-					<Button size="lg" className="cta-hero hidden md:flex" asChild>
-						<a href={asset?.url} onClick={() => setPostDownloadOpen(true)}>
-							<Windows className="size-[18px]" />
-							{m['download-for']()}
-							{asset?.platform}
-						</a>
-					</Button>
-				) : currentPlatform === 'linux' ? (
-					<Button size="lg" className="cta-hero hidden md:flex" onClick={() => setLinuxModalOpen(true)}>
-						<Linux className="size-[18px]" />
-						{m['download-for']()}
-						{asset?.platform}
-					</Button>
-				) : null}
-
-				<Button variant="outline" size="lg" asChild>
-					<a href="https://github.com/thewh1teagle/vibe" target="_blank" rel="noreferrer">
-						<Github width="18" height="18" />
-						{m['star-on-github']()}
-					</a>
-				</Button>
-			</div>
-
-			<div className="mt-6 flex flex-col items-center gap-2.5">
-				<div className="flex items-center gap-1 rounded-full border border-border p-1">
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						aria-label="macOS"
-						aria-pressed={currentPlatform === 'macos'}
-						className={currentPlatform === 'macos' ? 'bg-secondary text-foreground' : ''}
-						onMouseDown={() => changePlatform('macos')}>
-						<Mac className="size-4" />
-					</Button>
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						aria-label="Windows"
-						aria-pressed={currentPlatform === 'windows'}
-						className={currentPlatform === 'windows' ? 'bg-secondary text-foreground' : ''}
-						onClick={() => changePlatform('windows')}>
-						<Windows className="size-4" />
-					</Button>
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						aria-label="Linux"
-						aria-pressed={currentPlatform === 'linux'}
-						className={currentPlatform === 'linux' ? 'bg-secondary text-foreground' : ''}
-						onClick={() => changePlatform('linux')}>
-						<Linux className="size-4" />
-					</Button>
-				</div>
-				<span dir="ltr" className="text-center font-mono text-[11px] leading-none tracking-[0.04em] text-muted-foreground">
-					{latestRelease.version}
-					{isVersionOverride && (
-						<span
-							dir="ltr"
-							className="ms-2 inline-flex items-center rounded-full border border-rose-500/40 bg-rose-500/10 px-1.5 py-px align-middle font-mono text-[9px] font-semibold tracking-[0.1em] text-rose-500 uppercase">
-							Beta
-						</span>
-					)}
+		<div id="download" className="shrink-0 scroll-mt-24">
+			<Button size="xl" variant="brand" onClick={() => download(own)}>
+				{!phone && <Icon className="size-5" />}
+				{phone ? m.download() : `${m['download-for']()}${platforms[own].name}`}
+			</Button>
+			<p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+				{others.map((platform) => (
+					<button key={platform} type="button" onClick={() => download(platform)} className="text-link cursor-pointer hover:text-foreground">
+						{platforms[platform].name}
+					</button>
+				))}
+				<span dir="ltr" className="tabular-nums">
+					{release.version}
+					{isVersionOverride && ' beta'}
 				</span>
-			</div>
+			</p>
 
-			<Dialog open={mobileModalOpen} onOpenChange={setMobileModalOpen}>
-				<DialogContent className="w-[92vw] max-w-md p-6">
-					<h3 className="text-center text-lg font-semibold tracking-[-0.03em]">{m['download-on-pc']()}</h3>
-					<p className="py-4 text-center text-muted-foreground">{m['available-for']()} macOS / Windows / Linux</p>
-					<div className="flex justify-center">
-						<Button onClick={() => navigator.clipboard.writeText(currentURL)}>{m['copy-download-link']()}</Button>
-					</div>
-					<DialogFooter>
-						<Button variant="ghost" onClick={() => setMobileModalOpen(false)}>
-							{m.cancel()}
-						</Button>
-					</DialogFooter>
+			<Dialog {...open('phone')}>
+				<DialogContent className="w-[92vw] max-w-md p-7">
+					<DialogTitle className="pe-8 text-xl font-semibold tracking-[-0.02em]">{m['download-on-pc']()}</DialogTitle>
+					<p className="mt-2 text-muted-foreground">{m['available-for']()} macOS, Windows, Linux</p>
+					<Button className="mt-6 w-full" onClick={() => navigator.clipboard.writeText(location.href).then(() => setDialog(null))}>
+						{m['copy-download-link']()}
+					</Button>
 				</DialogContent>
 			</Dialog>
 
-			<Dialog open={macModalOpen} onOpenChange={setMacModalOpen}>
-				<DialogContent className="w-[88vw] max-w-[88vw] p-6 sm:!max-w-xl md:p-8">
-					<h3 className="pe-8 text-[24px] font-semibold tracking-[-0.03em] md:text-[28px]">{m['download-for-mac']()}</h3>
-					<p className="mt-1 text-[14px] text-muted-foreground">{m['which-mac']()}</p>
+			<Dialog {...open('macos')}>
+				<DialogContent className="w-[92vw] max-w-xl p-7 sm:max-w-xl md:p-9">
+					<DialogTitle className="pe-8 text-2xl font-semibold tracking-[-0.03em]">{m['download-for-mac']()}</DialogTitle>
+					<p className="mt-2 text-muted-foreground">{m['which-mac']()}</p>
 					<div className="mt-6 grid gap-3 sm:grid-cols-2">
 						{[
 							{ asset: macSiliconAsset, label: m['apple-silicon'](), hint: m['apple-silicon-hint'](), icon: <Mac className="size-5" /> },
@@ -191,48 +100,38 @@ export default function Cta({ onOpenKofi }: CtaProps) {
 							<a
 								key={build.label}
 								href={build.asset?.url}
-								onClick={() => {
-									setMacModalOpen(false)
-									setPostDownloadOpen(true)
-								}}
-								className="group animate-pulse-glow flex flex-col gap-3 rounded-2xl border border-border bg-muted/40 p-5 transition-colors hover:border-foreground/40 hover:bg-muted">
-								<span className="flex items-center gap-2 text-[16px] font-semibold text-foreground">
+								onClick={() => setDialog('started')}
+								className="flex flex-col gap-1.5 rounded-2xl bg-muted p-5 transition-colors hover:bg-border">
+								<span className="flex items-center gap-2 font-semibold">
 									{build.icon}
 									{build.label}
 								</span>
-								<span className="text-[13px] text-muted-foreground">{build.hint}</span>
-								<span className="mt-auto text-[13px] font-medium text-foreground underline decoration-border underline-offset-4 group-hover:decoration-foreground">
-									{m.download()}
-								</span>
+								<span className="text-sm text-muted-foreground">{build.hint}</span>
 							</a>
 						))}
 					</div>
 				</DialogContent>
 			</Dialog>
 
-			<Dialog open={linuxModalOpen} onOpenChange={setLinuxModalOpen}>
-				<DialogContent className="w-[88vw] max-w-[88vw] overflow-hidden p-6 sm:!max-w-3xl md:p-8">
-					<h3 className="pe-8 text-[24px] font-semibold tracking-[-0.03em] md:text-[28px]">{m['install-on-linux']()}</h3>
-					<div className="mt-2 max-h-[70vh] overflow-y-auto pe-1">
-						{linuxInstallOptions.map((option) => (
-							<div key={option.title} className="mt-6 first:mt-2" dir="ltr">
-								<div className="eyebrow mb-2">{option.title}</div>
-								<div className="flex w-full items-center gap-1 overflow-x-auto rounded-xl border border-border bg-muted pe-1">
-									<code className="block flex-1 whitespace-nowrap p-3 font-mono text-[13px] text-foreground">
-										{option.command.replace('{tag}', latestRelease.version)}
-									</code>
-									<CopyButton text={option.command.replace('{tag}', latestRelease.version)} />
+			<Dialog {...open('linux')}>
+				<DialogContent className="w-[92vw] max-w-2xl p-7 sm:max-w-2xl md:p-9">
+					<DialogTitle className="pe-8 text-2xl font-semibold tracking-[-0.03em]">{m['install-on-linux']()}</DialogTitle>
+					{linuxInstallOptions.map((option) => {
+						const command = option.command.replace('{tag}', release.version)
+						return (
+							<div key={option.title} className="mt-6" dir="ltr">
+								<p className="mb-2 text-sm text-muted-foreground">{option.title}</p>
+								<div className="flex items-center gap-1 rounded-xl bg-muted pe-1">
+									<code className="block min-w-0 flex-1 overflow-x-auto whitespace-nowrap p-3.5 font-mono text-[13px]">{command}</code>
+									<CopyButton text={command} />
 								</div>
 							</div>
-						))}
-						<div className="mt-10 flex items-center justify-center">
-							<SupportButton onOpenKofi={onOpenKofi} />
-						</div>
-					</div>
+						)
+					})}
 				</DialogContent>
 			</Dialog>
 
-			<PostDownload open={postDownloadOpen} onOpenChange={setPostDownloadOpen} onOpenKofi={onOpenKofi} />
-		</>
+			<PostDownload {...open('started')} onOpenKofi={onOpenKofi} />
+		</div>
 	)
 }

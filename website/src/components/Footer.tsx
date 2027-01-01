@@ -1,73 +1,64 @@
-import { m } from '../paraglide/messages.js'
 import { Link } from 'react-router-dom'
-import Discord from '~/icons/Discord'
-import Github from '~/icons/Github'
-import Logo from '~/icons/Logo'
+import type { Locale } from '../paraglide/runtime.js'
+import { m } from '../paraglide/messages.js'
 
 interface FooterProps {
+	locale: Locale
+	locales: readonly Locale[]
+	onLocaleChange: (locale: Locale) => void
 	onOpenKofi: () => void
 	onOpenPrivacyPolicy: () => void
 }
 
-const linkClass = 'text-sm text-start text-muted-foreground transition-colors hover:text-foreground'
-const iconClass =
-	'inline-flex size-9 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground'
+const link = 'cursor-pointer text-start text-muted-foreground transition-colors hover:text-foreground'
 
-export default function Footer({ onOpenKofi, onOpenPrivacyPolicy }: FooterProps) {
+/** The language in its own words, with the region only where two of ours share a language. */
+function ownName(locale: string) {
+	const code = locale.startsWith('zh') ? locale : locale.split('-')[0]
+	const name = new Intl.DisplayNames([locale], { type: 'language' }).of(code) ?? locale
+	return name.charAt(0).toLocaleUpperCase(locale) + name.slice(1)
+}
+
+export default function Footer({ locale, locales, onLocaleChange, onOpenKofi, onOpenPrivacyPolicy }: FooterProps) {
 	return (
-		<footer className="mt-24 border-t border-border">
-			<div className="site-container flex flex-col gap-10 py-12 md:flex-row md:items-start md:justify-between md:gap-16">
-				{/* Brand + tagline + social */}
-				<div className="flex flex-col items-start gap-4">
-					<Link to="/" className="flex items-center gap-2.5 text-foreground transition-opacity hover:opacity-80">
-						<Logo className="size-6" />
-						<span className="text-[15px] font-semibold tracking-[-0.03em]">Vibe</span>
-					</Link>
-					<p className="max-w-[36ch] text-start text-sm text-muted-foreground">{m.title()}</p>
-					<div className="flex items-center gap-2">
-						<a className={iconClass} href="https://github.com/thewh1teagle/vibe" target="_blank" rel="noreferrer" aria-label="GitHub">
-							<Github width="16" height="16" />
-						</a>
-						<a className={iconClass} href="https://discord.gg/EcxWSstQN8" target="_blank" rel="noreferrer" aria-label="Discord">
-							<Discord className="size-4" />
-						</a>
-					</div>
-					<p className="mt-2 text-xs text-muted-foreground" dir="ltr">
-						© {new Date().getFullYear()} Vibe
-					</p>
-				</div>
-
-				{/* Link columns */}
-				<nav className="flex flex-wrap gap-x-10 gap-y-4 md:gap-x-16">
-					<div className="flex flex-col items-start gap-3">
-						<Link className={linkClass} to="/">
-							{m.home()}
-						</Link>
-						<Link className={linkClass} to="/features">
-							{m.features()}
-						</Link>
-						<Link className={linkClass} to="/models">
+		<footer className="mt-32 lg:mt-48">
+			<div className="site-container">
+				<div className="flex flex-col gap-8 border-t border-border py-10 text-sm md:flex-row md:items-center md:justify-between">
+					<nav className="flex flex-wrap gap-x-6 gap-y-3">
+						<Link className={link} to="/models">
 							{m.models()}
 						</Link>
-						<Link className={linkClass} to="/docs">
+						<Link className={link} to="/docs">
 							{m.documentation()}
 						</Link>
-						<Link className={linkClass} to="/changelog">
+						<Link className={link} to="/changelog">
 							{m.changelog()}
 						</Link>
-					</div>
-					<div className="flex flex-col items-start gap-3">
-						<button className={linkClass} onClick={onOpenKofi}>
+						<a className={link} href="https://github.com/thewh1teagle/vibe">
+							{m.navSource()}
+						</a>
+						<a className={link} href="https://discord.gg/EcxWSstQN8">
+							Discord
+						</a>
+						<button type="button" className={link} onClick={onOpenKofi}>
 							{m['support-vibe']()}
 						</button>
-						<button className={linkClass} onClick={onOpenPrivacyPolicy}>
+						<button type="button" className={link} onClick={onOpenPrivacyPolicy}>
 							{m['privacy-policy']()}
 						</button>
-						<a className={linkClass} href="https://github.com/thewh1teagle/vibe" target="_blank" rel="noreferrer">
-							GitHub
-						</a>
-					</div>
-				</nav>
+					</nav>
+					<select
+						aria-label={m.footerLanguage()}
+						value={locale}
+						onChange={(event) => onLocaleChange(event.target.value as Locale)}
+						className="h-10 w-fit cursor-pointer rounded-full border border-border bg-background px-4 text-foreground">
+						{locales.map((code) => (
+							<option key={code} value={code}>
+								{ownName(code)}
+							</option>
+						))}
+					</select>
+				</div>
 			</div>
 		</footer>
 	)

@@ -7,9 +7,8 @@ Vibe is a local-first transcription app for audio and video.
 
 Key pages:
 - Home: https://thewh1teagle.github.io/vibe/
-- Features: https://thewh1teagle.github.io/vibe/features
 - Documentation: https://thewh1teagle.github.io/vibe/docs
-- Privacy Policy: https://thewh1teagle.github.io/vibe/privacy_policy.pdf
+- Changelog: https://thewh1teagle.github.io/vibe/changelog/
 
 Key capabilities:
 - Audio and video transcription

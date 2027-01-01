@@ -10,6 +10,7 @@ const buttonVariants = cva(
 		variants: {
 			variant: {
 				default: 'bg-primary text-primary-foreground hover:bg-primary/90 active:bg-primary/85',
+				brand: 'bg-brand text-white hover:bg-[#4451cf] active:bg-[#3c48bd]',
 				destructive: 'bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-destructive/30',
 				outline: 'border border-border bg-transparent text-foreground hover:bg-accent hover:text-accent-foreground',
 				secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/70',
@@ -21,6 +22,7 @@ const buttonVariants = cva(
 				xs: "h-6 gap-1 px-2.5 text-xs has-[>svg]:px-2 [&_svg:not([class*='size-'])]:size-3",
 				sm: 'h-8 gap-1.5 px-3.5 has-[>svg]:px-3',
 				lg: 'h-12 px-7 text-[15px] has-[>svg]:px-6',
+				xl: 'h-14 px-8 text-[17px] has-[>svg]:px-7',
 				icon: 'size-10',
 				'icon-xs': "size-6 [&_svg:not([class*='size-'])]:size-3",
 				'icon-sm': 'size-8',

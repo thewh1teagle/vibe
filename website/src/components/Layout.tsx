@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useState } from 'react'
 import { getLocale, getTextDirection, setLocale, type Locale } from '../paraglide/runtime.js'
 import { supportedWebsiteLocales } from '~/lib/i18n'
 import { Outlet } from 'react-router-dom'
@@ -25,7 +25,8 @@ export default function Layout() {
 	useEffect(() => {
 		document.documentElement.setAttribute('dir', direction)
 		document.body.setAttribute('dir', direction)
-	}, [direction])
+		document.documentElement.lang = locale
+	}, [direction, locale])
 
 	useScrollToTop()
 
@@ -36,11 +37,19 @@ export default function Layout() {
 
 	return (
 		<div dir={direction} className="flex min-h-dvh flex-col bg-background text-foreground">
-			<Nav locale={locale} availableLocales={availableLocales} onLocaleChange={onLocaleChange} />
+			<Nav />
 			<main className="flex-1">
-				<Outlet context={{ onOpenKofi }} />
+				<Suspense fallback={<div className="min-h-screen" />}>
+					<Outlet context={{ onOpenKofi }} />
+				</Suspense>
 			</main>
-			<Footer onOpenKofi={onOpenKofi} onOpenPrivacyPolicy={onOpenPrivacyPolicy} />
+			<Footer
+				locale={locale}
+				locales={availableLocales}
+				onLocaleChange={onLocaleChange}
+				onOpenKofi={onOpenKofi}
+				onOpenPrivacyPolicy={onOpenPrivacyPolicy}
+			/>
 			<KofiDialog open={kofiOpen} onOpenChange={setKofiOpen} />
 			<PrivacyPolicy open={privacyOpen} onOpenChange={setPrivacyOpen} />
 		</div>
