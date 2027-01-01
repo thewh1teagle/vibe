@@ -595,6 +595,7 @@
 	"linkOfTotal": "第 {current} 個，共 {total} 個",
 	"linksSkipped": "{total} 個連結中有 {count} 個無法下載",
 	"linkErrorRateLimited": "該網站目前限制下載。請稍後再試。",
+	"linkErrorBotCheck": "該網站將這次下載誤認為機械人並封鎖了它。請稍後再試，或改用其他網絡重試。",
 	"linkErrorLogin": "該網站要求登入才能存取此連結，Vibe 不支援登入。",
 	"linkErrorUnsupported": "不支援此網站或頁面。",
 	"linkErrorUnavailable": "此影片為私人影片、已移除或你無法觀看。",

@@ -595,6 +595,7 @@
 	"linkOfTotal": "{current} מתוך {total}",
 	"linksSkipped": "{count} מתוך {total} קישורים לא ניתנים להורדה",
 	"linkErrorRateLimited": "האתר מגביל הורדות כרגע. נסו שוב מאוחר יותר.",
+	"linkErrorBotCheck": "האתר זיהה בטעות את ההורדה הזו כבוט וחסם אותה. נסו שוב מאוחר יותר או מרשת אחרת.",
 	"linkErrorLogin": "האתר דורש התחברות עבור הקישור הזה, ו-Vibe לא תומכת בכך.",
 	"linkErrorUnsupported": "האתר או הדף הזה אינם נתמכים.",
 	"linkErrorUnavailable": "הסרטון הזה פרטי, הוסר או אינו זמין עבורכם.",

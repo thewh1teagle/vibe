@@ -584,6 +584,7 @@
 	"linkOfTotal": "{current} z {total}",
 	"linksSkipped": "Nie udało się pobrać {count} z {total} linków",
 	"linkErrorRateLimited": "Strona ogranicza teraz pobieranie. Spróbuj ponownie później.",
+	"linkErrorBotCheck": "Strona uznała to pobieranie za bota i je zablokowała. Spróbuj ponownie później lub z innej sieci.",
 	"linkErrorLogin": "Strona wymaga zalogowania dla tego linku, a Vibe tego nie obsługuje.",
 	"linkErrorUnsupported": "Ta witryna lub strona nie jest obsługiwana.",
 	"linkErrorUnavailable": "Ten film jest prywatny, usunięty lub niedostępny dla Ciebie.",

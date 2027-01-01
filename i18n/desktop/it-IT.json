@@ -584,6 +584,7 @@
 	"linkOfTotal": "{current} di {total}",
 	"linksSkipped": "Impossibile scaricare {count} link su {total}",
 	"linkErrorRateLimited": "Il sito sta limitando i download in questo momento. Riprova più tardi.",
+	"linkErrorBotCheck": "Il sito ha scambiato questo download per un bot e l'ha bloccato. Riprova più tardi o da un'altra rete.",
 	"linkErrorLogin": "Il sito richiede l'accesso per questo link, cosa che Vibe non supporta.",
 	"linkErrorUnsupported": "Questo sito o questa pagina non è supportata.",
 	"linkErrorUnavailable": "Questo video è privato, è stato rimosso o non è disponibile per te.",

@@ -595,6 +595,7 @@
 	"linkOfTotal": "{total} 件中 {current} 件目",
 	"linksSkipped": "{total} 件中 {count} 件のリンクをダウンロードできませんでした",
 	"linkErrorRateLimited": "サイトが現在ダウンロードを制限しています。後でもう一度お試しください。",
+	"linkErrorBotCheck": "サイトがこのダウンロードをボットと誤認してブロックしました。後でもう一度試すか、別のネットワークからお試しください。",
 	"linkErrorLogin": "このリンクにはサイトへのログインが必要ですが、Vibe は対応していません。",
 	"linkErrorUnsupported": "このサイトまたはページには対応していません。",
 	"linkErrorUnavailable": "この動画は非公開、削除済み、または視聴できない状態です。",

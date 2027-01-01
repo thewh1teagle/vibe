@@ -584,6 +584,7 @@
 	"linkOfTotal": "{current} / {total}",
 	"linksSkipped": "{total} bağlantıdan {count} tanesi indirilemedi",
 	"linkErrorRateLimited": "Site şu anda indirmeleri sınırlıyor. Daha sonra tekrar deneyin.",
+	"linkErrorBotCheck": "Site bu indirmeyi bot sanıp engelledi. Daha sonra veya başka bir ağdan tekrar deneyin.",
 	"linkErrorLogin": "Site bu bağlantı için oturum açmayı gerektiriyor; Vibe bunu desteklemiyor.",
 	"linkErrorUnsupported": "Bu site veya sayfa desteklenmiyor.",
 	"linkErrorUnavailable": "Bu video gizli, kaldırılmış veya sizin için kullanılamıyor.",

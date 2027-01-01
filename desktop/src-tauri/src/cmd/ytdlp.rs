@@ -268,11 +268,39 @@ fn convert_audio(ffmpeg: &Path, source: &Path, out: &Path, cancel: &AtomicBool) 
     Err(eyre!("Failed to convert the downloaded audio ({failure})"))
 }
 
-fn remove_staged(path: &Path) {
-    if let Err(error) = std::fs::remove_file(path) {
-        if error.kind() != std::io::ErrorKind::NotFound {
+fn remove_staged(path: &Path) -> bool {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
             tracing::warn!("failed to remove {}: {error}", path.display());
+            false
         }
+        _ => true,
+    }
+}
+
+/// Remove what yt-dlp fetched or was fetching: `source` itself, and what it keeps beside it until the
+/// download is complete (`.part`, `.ytdl`, `.part-Frag3`). The name is random, so all of it is ours.
+/// yt-dlp unpacks itself and runs as a child of the process that was killed, so on Windows its file
+/// can stay locked until it notices its output is gone: worth a few tries.
+fn remove_source(source: &Path) {
+    let (Some(dir), Some(name)) = (source.parent(), source.file_name().and_then(|name| name.to_str())) else {
+        return;
+    };
+    let is_ours = |file: &std::ffi::OsStr| {
+        let rest = file.to_str().and_then(|file| file.strip_prefix(name));
+        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    };
+    for _ in 0..10 {
+        let mut all_removed = true;
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if is_ours(&entry.file_name()) {
+                all_removed &= remove_staged(&entry.path());
+            }
+        }
+        if all_removed {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(200));
     }
 }
 
@@ -351,18 +379,18 @@ pub async fn download_audio(app_handle: AppHandle, url: String, out_path: String
 
     let ret = child.wait()?;
     if cancel_flag.load(Ordering::Relaxed) {
-        remove_staged(&source);
+        remove_source(&source);
         return Ok(());
     }
     if !ret.success() {
         let stderr = stderr.join().unwrap_or_default();
         tracing::error!("yt-dlp failed ({ret}): {stderr}");
-        remove_staged(&source);
+        remove_source(&source);
         return Err(eyre!("Failed to download audio: {stderr}").into());
     }
 
     let converted = convert_audio(&ffmpeg_path, &source, &out_path, &cancel_flag);
-    remove_staged(&source);
+    remove_source(&source);
     if converted.is_err() || cancel_flag.load(Ordering::Relaxed) {
         remove_staged(&out_path);
     }
@@ -432,6 +460,30 @@ mod tests {
         assert_eq!(after("--ffmpeg-location"), "/app/ffmpeg");
         assert_eq!(after("-o"), "/tmp/100%% me/a.source");
         assert_eq!(args[args.len() - 2..], ["--", url]);
+    }
+
+    #[test]
+    fn an_unfinished_download_leaves_nothing_behind() {
+        let dir = std::env::temp_dir().join(format!("vibe-ytdlp-part-{}", crate::ffmpeg::random_string(12)));
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in [
+            "a.source",
+            "a.source.part",
+            "a.source.ytdl",
+            "a.source.part-Frag3",
+            "a.m4a",
+            "b.source.part",
+        ] {
+            std::fs::write(dir.join(name), "x").unwrap();
+        }
+        remove_source(&dir.join("a.source"));
+        let mut left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["a.m4a", "b.source.part"]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Runs when an ffmpeg is installed: the codecs sites serve, and a video without sound.

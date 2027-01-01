@@ -595,6 +595,7 @@
 	"linkOfTotal": "{current} sur {total}",
 	"linksSkipped": "{count} liens sur {total} n'ont pas pu être téléchargés",
 	"linkErrorRateLimited": "Le site limite les téléchargements en ce moment. Réessayez plus tard.",
+	"linkErrorBotCheck": "Le site a pris ce téléchargement pour un robot et l'a bloqué. Réessayez plus tard ou depuis un autre réseau.",
 	"linkErrorLogin": "Le site exige une connexion pour ce lien, ce que Vibe ne prend pas en charge.",
 	"linkErrorUnsupported": "Ce site ou cette page n'est pas pris en charge.",
 	"linkErrorUnavailable": "Cette vidéo est privée, supprimée ou indisponible pour vous.",

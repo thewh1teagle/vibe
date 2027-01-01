@@ -584,6 +584,7 @@
 	"linkOfTotal": "{current} de {total}",
 	"linksSkipped": "No s'han pogut baixar {count} de {total} enllaços",
 	"linkErrorRateLimited": "El lloc està limitant les baixades ara mateix. Torna-ho a provar més tard.",
+	"linkErrorBotCheck": "El lloc ha pres aquesta baixada per un bot i l'ha bloquejada. Torna-ho a provar més tard o des d'una altra xarxa.",
 	"linkErrorLogin": "El lloc demana iniciar sessió per a aquest enllaç, i Vibe no ho admet.",
 	"linkErrorUnsupported": "Aquest lloc o pàgina no és compatible.",
 	"linkErrorUnavailable": "Aquest vídeo és privat, s'ha eliminat o no està disponible per a tu.",

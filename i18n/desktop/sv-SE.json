@@ -584,6 +584,7 @@
 	"linkOfTotal": "{current} av {total}",
 	"linksSkipped": "{count} av {total} länkar kunde inte laddas ner",
 	"linkErrorRateLimited": "Webbplatsen begränsar nedladdningar just nu. Försök igen senare.",
+	"linkErrorBotCheck": "Webbplatsen tog den här nedladdningen för en robot och blockerade den. Försök igen senare eller från ett annat nätverk.",
 	"linkErrorLogin": "Webbplatsen kräver inloggning för den här länken, vilket Vibe inte stöder.",
 	"linkErrorUnsupported": "Den här webbplatsen eller sidan stöds inte.",
 	"linkErrorUnavailable": "Den här videon är privat, borttagen eller inte tillgänglig för dig.",

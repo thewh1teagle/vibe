@@ -68,6 +68,8 @@ const linkFailures: [RegExp, () => string][] = [
 		/private video|(video|post|account) is private|video unavailable|video is (not available|unavailable)|no longer available|has been removed|not available (in|from) your (country|location)/i,
 		() => m.linkErrorUnavailable(),
 	],
+	// YouTube words this as a request to sign in, for public videos too; it is about the network.
+	[/not a bot/i, () => m.linkErrorBotCheck()],
 	[/sign in to|log ?in required|--cookies|only available for registered users/i, () => m.linkErrorLogin()],
 ]
 

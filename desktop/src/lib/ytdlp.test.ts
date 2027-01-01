@@ -33,7 +33,9 @@ describe('linkFailureMessage', () => {
 		['ERROR: Unsupported URL: https://example.com/login?next=private', m.linkErrorUnsupported()],
 		["ERROR: [youtube] abc: Private video. Sign in if you've been granted access to this video", m.linkErrorUnavailable()],
 		['ERROR: [youtube] abc: Video unavailable. This video has been removed by the uploader', m.linkErrorUnavailable()],
-		["ERROR: [youtube] abc: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies for the authentication", m.linkErrorLogin()],
+		["ERROR: [youtube] abc: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies for the authentication", m.linkErrorBotCheck()],
+		['ERROR: [youtube] abc: Sign in to confirm you’re not a bot. Use --cookies', m.linkErrorBotCheck()],
+		['ERROR: [youtube] abc: Sign in to confirm your age. This video may be inappropriate for some users. Use --cookies', m.linkErrorLogin()],
 		['ERROR: [Instagram] abc: Requested content is not available, rate-limit reached or login required. Use --cookies', m.linkErrorLogin()],
 	])('explains %s', (stderr, message) => {
 		expect(linkFailureMessage(failed(stderr))).toBe(message)

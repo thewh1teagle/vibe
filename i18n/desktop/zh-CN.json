@@ -584,6 +584,7 @@
 	"linkOfTotal": "第 {current} 个，共 {total} 个",
 	"linksSkipped": "{total} 个链接中有 {count} 个无法下载",
 	"linkErrorRateLimited": "该网站目前限制下载。请稍后再试。",
+	"linkErrorBotCheck": "该网站将此次下载误认为机器人并阻止了它。请稍后再试，或换一个网络重试。",
 	"linkErrorLogin": "该网站要求登录才能访问此链接，Vibe 不支持登录。",
 	"linkErrorUnsupported": "不支持此网站或页面。",
 	"linkErrorUnavailable": "此视频为私享、已删除或您无法观看。",
