@@ -104,7 +104,7 @@ pub(super) fn stream_transcription(
         let segment_diar_segments = match diarize_model.as_deref() {
             Some(model_path) => {
                 let _ = send_stage(&final_tx, "speakers");
-                diarization::diarize(model_path, &samples, no_gpu)
+                diarization::diarize(model_path, &samples, no_gpu, &gone)
             }
             None => Vec::new(),
         };
