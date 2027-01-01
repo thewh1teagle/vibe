@@ -11,7 +11,7 @@ import TranscriptToolbar from './transcript-toolbar'
 
 vi.mock('~/providers/preference', () => ({ usePreferenceProvider: () => ({ textAreaDirection: 'ltr', exportOptions: {}, autoExport: {} }) }))
 vi.mock('../session', () => ({
-	useSession: () => ({ queue: { jobs: [] }, startNew: vi.fn(), summaries: { pending: {}, drafts: {}, errors: {}, asking: {} } }),
+	useSession: () => ({ queue: { jobs: [], files: [] }, startNew: vi.fn(), summaries: { pending: {}, drafts: {}, errors: {}, asking: {} } }),
 }))
 vi.mock('../hooks/use-transcript-export', () => ({ useTranscriptExport: () => ({}) }))
 vi.mock('./transcript-export-dialog', () => ({ default: () => null }))

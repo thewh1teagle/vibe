@@ -45,7 +45,7 @@ export const mediaMiscHandlers: CommandHandlerMap = {
 
 	// --- App / process misc -----------------------------------------------------
 
-	get_argv: () => [] as string[],
+	take_opened: () => [] as string[],
 	is_online: () => true,
 	is_crashed_recently: () => false,
 	rename_crash_file: () => undefined,

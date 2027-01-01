@@ -147,6 +147,11 @@ pub fn setup(app: &App) -> Result<(), Box<dyn std::error::Error>> {
         // first started hidden at login.
         let after_update = crate::updater::begin(app.handle());
         let shown = after_update || !background_launch;
+        // An update restarts the app with the arguments it had; what they named was opened already.
+        if !after_update {
+            let cwd = std::env::current_dir().unwrap_or_default();
+            crate::opened::add(app.handle(), std::env::args().skip(1), &cwd);
+        }
         // Create main window
         let builder = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
             .inner_size(800.0, 700.0)
