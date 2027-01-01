@@ -471,6 +471,8 @@
 	"noMatches": "沒有相符結果",
 	"searchRecents": "搜尋最近項目",
 	"searchTranscript": "搜尋轉錄內容",
+	"previousMatch": "上一個相符項目",
+	"nextMatch": "下一個相符項目",
 	"transcriptName": "轉錄名稱",
 	"transcriptActions": "轉錄操作",
 	"reTranscribe": "重新轉錄",

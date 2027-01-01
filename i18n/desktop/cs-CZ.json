@@ -471,6 +471,8 @@
 	"noMatches": "Žádné výsledky",
 	"searchRecents": "Hledat v nedávných",
 	"searchTranscript": "Hledat v přepisu",
+	"previousMatch": "Předchozí výskyt",
+	"nextMatch": "Další výskyt",
 	"transcriptName": "Název přepisu",
 	"transcriptActions": "Akce přepisu",
 	"reTranscribe": "Přepsat znovu",

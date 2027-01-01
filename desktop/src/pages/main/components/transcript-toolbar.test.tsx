@@ -6,6 +6,7 @@ import { TooltipProvider } from '~/components/ui/tooltip'
 import { m } from '~/paraglide/messages.js'
 import type { Job } from '../hooks/use-transcribe-queue'
 import type { TranscriptViewOptions } from '../hooks/use-transcript-view'
+import { useTranscriptSearch } from '../hooks/use-transcript-search'
 import TranscriptToolbar from './transcript-toolbar'
 
 vi.mock('~/providers/preference', () => ({ usePreferenceProvider: () => ({ textAreaDirection: 'ltr', exportOptions: {}, autoExport: {} }) }))
@@ -15,6 +16,11 @@ vi.mock('../session', () => ({
 vi.mock('../hooks/use-transcript-export', () => ({ useTranscriptExport: () => ({}) }))
 vi.mock('./transcript-export-dialog', () => ({ default: () => null }))
 
+function Toolbar({ job }: { job: Job }) {
+	const search = useTranscriptSearch(job.segments, 'original')
+	return <TranscriptToolbar job={job} search={search} options={{} as TranscriptViewOptions} tab="transcript" setTab={vi.fn()} />
+}
+
 afterEach(() => cleanup())
 
 it('leaves an open line at once on Ctrl+F, so the first letters of the search never land in it', async () => {
@@ -22,7 +28,7 @@ it('leaves an open line at once on Ctrl+F, so the first letters of the search ne
 	const commit = vi.fn()
 	render(
 		<TooltipProvider>
-			<TranscriptToolbar job={job} query="" setQuery={vi.fn()} options={{} as TranscriptViewOptions} tab="transcript" setTab={vi.fn()} />
+			<Toolbar job={job} />
 			<textarea aria-label="line" onBlur={commit} />
 		</TooltipProvider>,
 	)

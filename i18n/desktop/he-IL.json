@@ -471,6 +471,8 @@
 	"noMatches": "אין תוצאות",
 	"searchRecents": "חיפוש באחרונים",
 	"searchTranscript": "חיפוש בתמלול",
+	"previousMatch": "ההתאמה הקודמת",
+	"nextMatch": "ההתאמה הבאה",
 	"transcriptName": "שם התמלול",
 	"transcriptActions": "פעולות על התמלול",
 	"reTranscribe": "תמלול מחדש",

@@ -471,6 +471,8 @@
 	"noMatches": "一致する項目はありません",
 	"searchRecents": "最近の項目を検索",
 	"searchTranscript": "文字起こしを検索",
+	"previousMatch": "前の一致",
+	"nextMatch": "次の一致",
 	"transcriptName": "文字起こし名",
 	"transcriptActions": "文字起こしの操作",
 	"reTranscribe": "もう一度文字起こし",

@@ -471,6 +471,8 @@
 	"noMatches": "Nessun risultato",
 	"searchRecents": "Cerca nei recenti",
 	"searchTranscript": "Cerca nella trascrizione",
+	"previousMatch": "Corrispondenza precedente",
+	"nextMatch": "Corrispondenza successiva",
 	"transcriptName": "Nome della trascrizione",
 	"transcriptActions": "Azioni sulla trascrizione",
 	"reTranscribe": "Trascrivi di nuovo",

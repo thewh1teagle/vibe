@@ -471,6 +471,8 @@
 	"noMatches": "결과 없음",
 	"searchRecents": "최근 항목 검색",
 	"searchTranscript": "트랜스크립트 검색",
+	"previousMatch": "이전 일치 항목",
+	"nextMatch": "다음 일치 항목",
 	"transcriptName": "트랜스크립트 이름",
 	"transcriptActions": "트랜스크립트 작업",
 	"reTranscribe": "다시 변환",

@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, ChevronDown, Copy, Download, NotebookPen, Pencil, PilcrowLeft, PilcrowRight, Plus, Search, Settings2, Sparkles, X } from 'lucide-react'
+import { Check, ChevronDown, Copy, Download, NotebookPen, Pencil, PilcrowLeft, PilcrowRight, Plus, Search, Settings2, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import { usePreferenceProvider } from '~/providers/preference'
@@ -18,9 +18,11 @@ import type { Job } from '../hooks/use-transcribe-queue'
 import type { LinesMode } from '~/lib/transcript-grouping'
 import type { TranscriptTab, TranscriptTextSize, TranscriptViewOptions } from '../hooks/use-transcript-view'
 import { useCopyTranscript } from '../hooks/use-copy-transcript'
+import type { TranscriptSearch } from '../hooks/use-transcript-search'
 import { useTranscriptExport } from '../hooks/use-transcript-export'
 import { OPEN_EXPORT_EVENT } from './job-notices'
 import TranscriptExportDialog from './transcript-export-dialog'
+import { TranscriptSearchField } from './transcript-search-field'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
 import { useSession } from '../session'
 
@@ -237,15 +239,13 @@ function SummaryMenu({ job, tab, setTab }: { job: Job | null; tab: TranscriptTab
 
 export default function TranscriptToolbar({
 	job,
-	query,
-	setQuery,
+	search,
 	options,
 	tab,
 	setTab,
 }: {
 	job: Job | null
-	query: string
-	setQuery: (value: string) => void
+	search: TranscriptSearch
 	options: TranscriptViewOptions
 	tab: TranscriptTab
 	setTab: (tab: TranscriptTab) => void
@@ -314,7 +314,7 @@ export default function TranscriptToolbar({
 
 	function closeSearch() {
 		setSearching(false)
-		setQuery('')
+		search.setQuery('')
 	}
 
 	async function saveExport() {
@@ -337,24 +337,7 @@ export default function TranscriptToolbar({
 							exit={{ opacity: 0, y: -4 }}
 							transition={{ duration: 0.15, ease: 'easeOut' }}
 							className="flex w-full items-center gap-2">
-							<Search className="h-4 w-4 shrink-0 text-muted-foreground" />
-							<input
-								ref={searchRef}
-								autoFocus
-								autoComplete="off"
-								autoCorrect="off"
-								autoCapitalize="none"
-								spellCheck={false}
-								value={query}
-								onChange={(event) => setQuery(event.target.value)}
-								onKeyDown={(event) => event.key === 'Escape' && closeSearch()}
-								placeholder={m.searchTranscript()}
-								aria-label={m.searchTranscript()}
-								className="h-9 w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
-							/>
-							<Button variant="ghost" size="iconSm" onClick={closeSearch} aria-label={m.close()} className="rounded-full">
-								<X className="h-4 w-4" />
-							</Button>
+							<TranscriptSearchField search={search} inputRef={searchRef} onClose={closeSearch} />
 						</motion.div>
 					) : (
 						<motion.div
