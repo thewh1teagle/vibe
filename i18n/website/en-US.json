@@ -78,6 +78,7 @@
 	"dictateText": "Press a shortcut, talk, and the words appear in whatever app you are in.",
 	"languageTitle": "How well does it know your language?",
 	"languageText": "Choose one to see the model we suggest, and how it did in public tests.",
+	"languageMore": "and about 80 more",
 	"languageErrorsWords": "wrong words in every 100",
 	"languageErrorsCharacters": "wrong characters in every 100",
 	"languageNoErrors": "No comparable public test for this language yet.",

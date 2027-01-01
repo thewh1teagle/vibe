@@ -46,6 +46,11 @@ export default function LanguageFinder() {
 							{name(code, code)}
 						</button>
 					))}
+					<Link
+						to="/models"
+						className="text-[1.5rem] font-medium leading-snug tracking-[-0.02em] underline decoration-foreground/25 decoration-1 underline-offset-8 transition-colors hover:decoration-foreground sm:text-[2rem]">
+						{m.languageMore()}
+					</Link>
 				</div>
 
 				{top && (
