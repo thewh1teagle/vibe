@@ -117,11 +117,11 @@ export function trackTranscribeFailed(
 
 /**
  * The GPU ran out of memory mid-run and the model was reloaded on the CPU. It ends this attempt: the
- * file starts again under a new id. `signal` says how it
- * showed: an error code from server, or the process aborting on the allocation.
+ * file starts again under a new id. `signal` tells these from the `process_death` ones of 3.4.0 and
+ * earlier, which were system memory.
  */
-export function trackGpuOutOfMemory(source: TranscribeSource, options: { attemptId: string; signal: 'error_code' | 'process_death' }) {
-	void trackAnalyticsEvent(analyticsEvents.GPU_OUT_OF_MEMORY, { attempt_id: options.attemptId, source, signal: options.signal })
+export function trackGpuOutOfMemory(source: TranscribeSource, options: { attemptId: string }) {
+	void trackAnalyticsEvent(analyticsEvents.GPU_OUT_OF_MEMORY, { attempt_id: options.attemptId, source, signal: 'error_code' })
 }
 
 /** The user stopped this run. The backend returns the partial result as a success, so only the UI knows. */

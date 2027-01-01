@@ -836,6 +836,7 @@
 	"queueBusyBody": "Hàng đợi đã dừng. Nhấn Tiếp tục để thử lại.",
 	"queueContinue": "Tiếp tục",
 	"transcribeOutOfMemory": "Không đủ bộ nhớ để tải mô hình này. Hãy đóng các ứng dụng khác hoặc chọn mô hình nhỏ hơn.",
+	"transcribeFileOutOfMemory": "Không đủ bộ nhớ cho tệp này. Hãy đóng các ứng dụng khác hoặc chia tệp thành các phần ngắn hơn.",
 	"downloadConnectionLost": "Mất kết nối.",
 	"downloadDiskFull": "Không đủ dung lượng ổ đĩa. Lượt tải xuống còn cần {needed}: hãy giải phóng ít nhất {missing} trên ổ đĩa chứa {folder}",
 	"downloadRetry": "Thử lại",

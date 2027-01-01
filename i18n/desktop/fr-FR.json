@@ -836,6 +836,7 @@
 	"queueBusyBody": "La file d'attente a été arrêtée. Appuyez sur Continuer pour réessayer.",
 	"queueContinue": "Continuer",
 	"transcribeOutOfMemory": "Mémoire insuffisante pour charger ce modèle. Fermez d'autres applications ou choisissez un modèle plus petit.",
+	"transcribeFileOutOfMemory": "Mémoire insuffisante pour ce fichier. Fermez d'autres applications ou divisez le fichier en parties plus courtes.",
 	"downloadConnectionLost": "Connexion perdue.",
 	"downloadDiskFull": "Espace disque insuffisant. Le téléchargement a encore besoin de {needed} : libérez au moins {missing} sur le disque qui contient {folder}",
 	"downloadRetry": "Réessayer",

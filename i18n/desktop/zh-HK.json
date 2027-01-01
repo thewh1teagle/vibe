@@ -836,6 +836,7 @@
 	"queueBusyBody": "佇列已停止。請按「繼續」再試一次。",
 	"queueContinue": "繼續",
 	"transcribeOutOfMemory": "記憶體不足，無法載入此模型。請關閉其他應用程式，或選擇較小的模型。",
+	"transcribeFileOutOfMemory": "記憶體不足，無法處理此檔案。請關閉其他應用程式，或將檔案分割成較短的部分。",
 	"downloadConnectionLost": "連線中斷。",
 	"downloadDiskFull": "磁碟空間不足。下載還需要 {needed}：請在此資料夾所在的磁碟上至少釋放 {missing}：{folder}",
 	"downloadRetry": "重試",
