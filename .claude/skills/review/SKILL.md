@@ -121,6 +121,10 @@ once. Clicks made meanwhile are kept.
 - `start`: build that idea, as planned, in its own branch and PR. It approves the work, not the merge.
 - `answer`: the choice for `ask`. Apply it.
 
+The user works on the same computer while the agents do. Tell every agent to start builds, tests and linters with
+`.claude/skills/review/heavy.py CMD…`, and anything that runs a speech model with `heavy.py --gpu CMD…`: they take turns,
+so the computer stays cool and timings are true. Speed comes from agents thinking in parallel, not from parallel builds.
+
 The user looks at the board, not at the session. Ask every question that matters there, with the answers as
 buttons: `board.py ask "Split transcribe.rs?" "Split at the end" "Leave it" --why "It passed 700 lines"`. Your advice is
 the first answer. It stays above the cards, one question at a time, until it is answered, and the answer is kept in the
