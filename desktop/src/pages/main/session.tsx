@@ -181,7 +181,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	}, [enqueuePaths])
 
 	const startNew = useCallback(async () => {
-		if (queue.jobs.some((job) => job.saveFailed) && !(await dialog.ask(m.transcriptNotSavedDiscard(), { kind: 'warning' }))) return
+		if (!queue.keepsJobs() && queue.jobs.some((job) => job.saveFailed) && !(await dialog.ask(m.transcriptNotSavedDiscard(), { kind: 'warning' }))) return
 		queue.reset()
 		setPanel('none')
 	}, [queue])

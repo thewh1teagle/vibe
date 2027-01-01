@@ -23,6 +23,7 @@ const store = vi.hoisted(() => ({
 	save: vi.fn(async (..._args: unknown[]) => null),
 	updateSegments: vi.fn(async (..._args: unknown[]) => true),
 	updateText: vi.fn(async (..._args: unknown[]) => true),
+	rename: vi.fn(async (..._args: unknown[]) => null as unknown),
 	updateSummary: vi.fn(async (..._args: unknown[]) => true),
 }))
 const preference = vi.hoisted(() => ({
@@ -83,6 +84,7 @@ vi.mock('~/lib/transcripts-store', () => ({
 	saveTranscript: store.save,
 	updateTranscriptSegments: store.updateSegments,
 	updateTranscriptText: store.updateText,
+	renameTranscript: store.rename,
 	updateTranscriptSummary: store.updateSummary,
 }))
 vi.mock('~/providers/model-gates', () => ({ useModelGates: () => ({ ensureDiarizeModel: vi.fn(async () => gates.ready) }) }))
@@ -137,6 +139,7 @@ beforeEach(() => {
 	store.save.mockClear()
 	store.updateSegments.mockClear()
 	store.updateSummary.mockClear()
+	store.updateText.mockClear()
 })
 
 describe('home while the queue works', () => {
@@ -429,5 +432,71 @@ describe('the queue itself', () => {
 		expect(queue.current.files).toHaveLength(2)
 		await finish()
 		await waitFor(() => expect(paths()).toEqual(['/media/a.wav', '/media/c.wav']))
+	})
+
+	it('runs a file added while a cancel winds down', async () => {
+		const queue = await start('a', 'b')
+		act(() => queue.current.cancelAll())
+		act(() => queue.current.reset())
+		act(() => queue.current.enqueue([file('c')]))
+		await finish('partial')
+		await waitFor(() => expect(paths()).toEqual(['/media/a.wav', '/media/c.wav']))
+		expect(queue.current.files.map((job) => job.status)).toEqual(['cancelled', 'cancelled', 'running'])
+		expect(queue.current.isAborting).toBe(false)
+		expect(queue.current.batch).toBeNull()
+	})
+
+	it('keeps the lines of a cancelled file nobody has looked at', async () => {
+		const queue = await start('a')
+		act(() => queue.current.cancelAll())
+		act(() => queue.current.reset())
+		await finish('only copy')
+		await idle(queue)
+		open(queue, 'older')
+		expect(queue.current.background).toMatchObject({ status: 'cancelled', segments: [segment('only copy')] })
+	})
+
+	it('tries a file again with the settings of now, and taking it out of the line keeps its text', async () => {
+		const queue = await start('a', 'b')
+		const [a] = queue.current.files
+		act(() => queue.current.cancelCurrent())
+		await finish('only copy')
+		await waitFor(() => expect(engine.calls).toHaveLength(2))
+		choose({ modelOptions: { lang: 'he' }, modelPath: '/models/other.bin' })
+		act(() => queue.current.retryJob(a.id))
+		act(() => queue.current.removeJob(a.id))
+		expect(queue.current.files[0]).toMatchObject({ status: 'cancelled', segments: [segment('only copy')] })
+		expect(queue.current.selectedId).toBe(a.id)
+
+		act(() => queue.current.retryJob(a.id))
+		await finish()
+		await waitFor(() => expect(engine.calls).toHaveLength(3))
+		expect(engine.calls[2]).toMatchObject({ path: '/media/a.wav', lang: 'he' })
+		expect(engine.loads).toEqual(['/models/model.bin', '/models/other.bin'])
+	})
+
+	it('a waiting file follows its media when the project that holds it is renamed', async () => {
+		const queue = await start('a')
+		const inside = { name: 'Record', path: '/projects/Record/audio.wav', projectName: 'Record' }
+		act(() => queue.current.enqueue([inside]))
+		store.rename.mockResolvedValueOnce({ path: '/projects/Standup/transcript.vibe.json', mediaPath: '/projects/Standup/audio.wav' })
+		await act(async () => void (await queue.current.renameProject('/projects/Record/transcript.vibe.json', 'Standup')))
+		await finish()
+		await waitFor(() => expect(paths()).toEqual(['/media/a.wav', '/projects/Standup/audio.wav']))
+	})
+
+	it('a transcript that could not be saved stays one click away, and opens as itself', async () => {
+		preference.saveTranscripts = true
+		const queue = await start('a')
+		const { id } = queue.current.files[0]
+		await finish('only copy')
+		await waitFor(() => expect(queue.current.files[0].saveFailed).toBe(true))
+		expect(queue.current.keepsJobs()).toBe(false)
+		open(queue, 'older')
+		open(queue, 'newer')
+		expect(queue.current.jobs).toHaveLength(2)
+		expect(queue.current.background?.id).toBe(id)
+		act(() => queue.current.showRun())
+		expect(queue.current.selectedJob?.segments[0].text).toBe('only copy')
 	})
 })

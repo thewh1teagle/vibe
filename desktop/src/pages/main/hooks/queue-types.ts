@@ -98,7 +98,7 @@ export interface TranscribeQueue {
 	background: Job | null
 	/** Go back to the queue, at the file it is working on. */
 	showRun: () => void
-	/** Take a file that is still waiting out of the queue. */
+	/** Take a file that is still waiting out of the queue. One that already has text stays, as cancelled. */
 	removeJob: (jobId: string) => void
 	enqueue: (files: EnqueueItem[]) => void
 	/** Transcribe the media already attached to a hydrated project with no transcript. */
@@ -118,6 +118,8 @@ export interface TranscribeQueue {
 	setSegments: (jobId: string, segments: Segment[]) => void
 	/** Rename the visible project and its persisted record, when one exists. */
 	renameJob: (jobId: string, name: string) => Promise<boolean>
+	/** Rename a saved project, open or not. Files waiting to run on media inside it follow the move. */
+	renameProject: (savedPath: string, name: string) => Promise<boolean>
 	/** Update the visible title while the inline rename editor is open. */
 	previewJobName: (jobId: string, name: string) => void
 	/** Attach an AI summary to a job. Persists to the job's saved file when it has one. */
@@ -130,6 +132,8 @@ export interface TranscribeQueue {
 	cancelAll: () => void
 	/** Show home. The queue keeps running; only a finished one the user has seen is cleared. */
 	reset: () => void
+	/** Whether `reset` leaves the files where they are: the queue has work, or results nobody has looked at. */
+	keepsJobs: () => boolean
 	/** Progress across a run of several files, null for a single file or when idle. */
 	batch: BatchProgress | null
 	/** The finished card's content, until dismissed. */

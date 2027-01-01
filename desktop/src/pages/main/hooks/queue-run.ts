@@ -35,13 +35,14 @@ export function summarizeRun(run: QueueRun, results: AutoExportResult[], jobs: J
 	}
 }
 
-/** The job that stands for the queue: the one running, else the one it stopped at, else the next, else the last to finish. */
+/** The job that stands for the queue: the one running, else the one it stopped at, else the next, else one that could not be saved, else the last to finish. */
 export function runFocus(jobs: Job[], activeId: string | null, pausedId: string | null | undefined): Job | null {
 	const files = jobs.filter((job) => !job.opened)
 	return (
 		files.find((job) => job.id === activeId) ??
 		files.find((job) => job.id === pausedId) ??
 		files.find((job) => job.status === 'queued') ??
+		files.find((job) => job.saveFailed) ??
 		files[files.length - 1] ??
 		null
 	)

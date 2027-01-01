@@ -158,7 +158,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 
 	/** A file added to, or taken out of, a run that is already going counts in its progress. */
 	const updateRun = useCallback((change: (ids: Set<string>) => void) => {
-		if (!runningRef.current || !runRef.current) return
+		if (!runningRef.current || !runRef.current || abortAllRef.current) return
 		change(runRef.current.ids)
 		setBatch(batchProgress(runRef.current))
 	}, [])
@@ -217,7 +217,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 
 		try {
 			const first = jobsRef.current.find((job) => job.status === 'queued')
-			if (!first) return
+			if (!first || abortAllRef.current) return
 			const modelOf = (job: Job) => job.options?.modelPath ?? preferenceRef.current.modelPath
 			const current = { ...preferenceRef.current, modelPath: modelOf(first) }
 			if (!current.modelPath) {
@@ -406,10 +406,6 @@ export function useTranscribeQueue(): TranscribeQueue {
 					setIsAborting(false)
 				}
 			}
-
-			if (abortAllRef.current) {
-				commit(jobsRef.current.map((job) => (job.status === 'queued' ? { ...job, status: 'cancelled' } : job)))
-			}
 		} finally {
 			stopKeepAwake(KEEP_AWAKE.queue)
 			activeIdRef.current = null
@@ -419,9 +415,11 @@ export function useTranscribeQueue(): TranscribeQueue {
 			setIsAborting(false)
 
 			setBatch(null)
-			runEnded(!abortAllRef.current && jobsRef.current.some((job) => run.ids.has(job.id) && ['done', 'error'].includes(job.status)))
+			// A cancelled file counts by the lines it kept: with saving off they exist only here.
+			const isResult = (job: Job) => job.segments.length > 0 || (!abortAllRef.current && ['done', 'error'].includes(job.status))
+			runEnded(jobsRef.current.some((job) => run.ids.has(job.id) && isResult(job)))
 			// A paused run is not a finished one: no summary card, no "batch finished" notification, no chime.
-			const continues = switchingModel && jobsRef.current.some((job) => job.status === 'queued')
+			const continues = switchingModel && !abortAllRef.current && jobsRef.current.some((job) => job.status === 'queued')
 			if (!continues) runRef.current = null
 			const paused = continues || pauseRef.current !== null
 			if (run.done > 0 && run.ids.size > 1 && !paused) {
@@ -444,8 +442,9 @@ export function useTranscribeQueue(): TranscribeQueue {
 				}
 			}
 
-			// A file enqueued while the loop was winding down would otherwise stay queued forever.
-			if (!abortAllRef.current && jobsRef.current.some((job) => job.status === 'queued')) void runLoop()
+			// A file enqueued while the loop was winding down would otherwise stay queued forever. After a
+			// cancel too: the files it was for are marked already, so what waits now was added since.
+			if (jobsRef.current.some((job) => job.status === 'queued')) void runLoop()
 		}
 	}, [autoExportJob, autoSaveJob, commit, ensureDiarizeModel, failPending, follow, patch, runEnded, setErrorModal, setPause])
 
@@ -548,15 +547,18 @@ export function useTranscribeQueue(): TranscribeQueue {
 
 	const removeJob = useCallback(
 		(jobId: string) => {
-			if (jobsRef.current.find((job) => job.id === jobId)?.status !== 'queued') return
-			commit(jobsRef.current.filter((job) => job.id !== jobId))
+			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
+			if (job?.status !== 'queued') return
+			// Waiting to run again: it may hold the only copy of its earlier lines, so it only stops waiting.
+			if (job.segments.length > 0) patch(jobId, { status: 'cancelled' })
+			else commit(jobsRef.current.filter((candidate) => candidate.id !== jobId))
 			updateRun((ids) => ids.delete(jobId))
 			// With its last file gone there is nothing left to continue.
 			const paused = pauseRef.current
 			if (paused && !jobsRef.current.some((job) => job.status === 'queued' || job.id === paused.jobId)) setPause(null)
-			if (selectedIdRef.current === jobId) showRun()
+			if (selectedIdRef.current === jobId && job.segments.length === 0) showRun()
 		},
-		[commit, selectedIdRef, setPause, showRun, updateRun],
+		[commit, patch, selectedIdRef, setPause, showRun, updateRun],
 	)
 
 	/** Open a saved transcript as one finished job the done view can render. */
@@ -597,7 +599,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 		[commit, keepsJobs, pin],
 	)
 
-	const { setSegments, renameJob, previewJobName, setJobSummary, setJobThread, setSpeakerName } = useJobEdits({
+	const { setSegments, renameJob, previewJobName, setJobSummary, setJobThread, setSpeakerName, renameProject } = useJobEdits({
 		jobsRef,
 		commit,
 		patch,
@@ -632,7 +634,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 
 	const selectedJob = jobs.find((job) => job.id === selectedId) ?? null
 	const away = !selectedJob || selectedJob.opened === true
-	const background = away && (running || pause || unseen) ? runFocus(jobs, activeId, pause?.jobId) : null
+	const background = away && (running || pause || unseen || files.some((job) => job.saveFailed)) ? runFocus(jobs, activeId, pause?.jobId) : null
 	const hasResults = jobs.some((job) => job.segments.length > 0)
 
 	return {
@@ -655,6 +657,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 		hydrate,
 		setSegments,
 		renameJob,
+		renameProject,
 		previewJobName,
 		setJobSummary,
 		setJobThread,
@@ -662,6 +665,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 		cancelCurrent,
 		cancelAll,
 		reset,
+		keepsJobs,
 		batch,
 		batchSummary,
 		dismissBatchSummary,

@@ -15,7 +15,8 @@ export default function RunChip() {
 	if (!job) return null
 
 	const waiting = queue.running && job.status !== 'running'
-	const failed = Boolean(queue.pause) || job.status === 'error'
+	const unsaved = job.saveFailed && job.status !== 'running'
+	const failed = Boolean(queue.pause) || job.status === 'error' || unsaved
 	const status = queue.batch
 		? m.batchProgress({ done: String(queue.batch.done), total: String(queue.batch.total) })
 		: queue.pause
@@ -27,11 +28,13 @@ export default function RunChip() {
 					isPreparing(job)
 					? null
 					: `${Math.round(job.progress)}%`
-				: job.status === 'error'
-					? m.error()
-					: job.status === 'queued'
-						? m.queued()
-						: null
+				: unsaved
+					? m.transcriptNotSaved()
+					: job.status === 'error'
+						? m.error()
+						: job.status === 'queued'
+							? m.queued()
+							: null
 
 	return (
 		<button
