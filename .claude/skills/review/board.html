@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Review</title>
+<!-- The handwriting, Hebrew and Latin. Offline the line shows in the system's cursive. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gveret+Levin&display=swap" referrerpolicy="no-referrer">
 <style>
 /* One screen, three things: the title, the picture, one sentence. Everything else opens on a click. */
 :root { color-scheme: light dark; --bg: light-dark(#fff, #0c0c0d); --soft: light-dark(#f7f7f8, #141416); --hover: light-dark(#f0f0f2, #1c1c1f); --line: light-dark(#00000014, #ffffff14);
@@ -24,6 +26,7 @@ nav h1 { display: flex; align-items: center; gap: 8px; font-size: 14px; font-wei
 nav h1 span { margin-inline-start: auto; color: var(--dim); font-weight: 400; font-variant-numeric: tabular-nums; }
 nav button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border-radius: 8px; color: var(--dim); }
 nav button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+nav .kinds { display: flex; gap: 2px; margin: -6px 0 12px; padding: 3px; border-radius: 10px; background: var(--hover); } nav .kinds button { justify-content: center; padding: 4px 6px; border-radius: 7px; font-size: 13px; } nav .kinds button[aria-pressed=true] { background: var(--bg); color: var(--text); box-shadow: 0 1px 2px #0003; }
 nav .ready button { color: var(--text); }
 nav button:hover { background: var(--hover); } nav button.on { background: light-dark(#e9e9ec, #232327); color: var(--text); }
 nav summary { list-style: none; cursor: pointer; color: var(--dim); font-size: 13px; padding: 7px 10px; margin-top: 8px; border-radius: 8px; } nav summary:hover { color: var(--text); } nav summary::-webkit-details-marker { display: none; }
@@ -32,6 +35,7 @@ main { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
 #scroll { flex: 1; overflow: auto; padding: 44px 48px 24px; }
 .card { max-width: 1240px; margin: auto; } .card.new { animation: in .18s ease-out; }
 @keyframes in { from { opacity: 0; transform: translateY(4px); } }
+.why { width: fit-content; margin: -14px 0 8px; font: 27px/1.2 'Gveret Levin', 'Bradley Hand', 'Segoe Print', cursive; color: var(--mark); transform: rotate(-1.2deg); }
 header { display: flex; align-items: baseline; gap: 14px; }
 header h2 { font-size: 30px; font-weight: 600; line-height: 1.2; letter-spacing: -.022em; margin: 0; }
 header small { margin-inline-start: auto; display: flex; gap: 12px; font-size: 13px; color: var(--dim); white-space: nowrap; }
@@ -87,11 +91,11 @@ footer .merge { background: var(--ink); color: var(--paper); font-weight: 600; p
 <main><div id="scroll"></div><footer id="foot"></footer></main>
 <script>
 const WORDS = {
-	en: { before: 'Before', after: 'After', ready: 'Waiting for you', busy: 'Claude is on it', merged: 'Merged', first: 'After', later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to Claude',
+	en: { before: 'Before', after: 'After', ready: 'Waiting for you', busy: 'Claude is on it', merged: 'Merged', first: 'After', kinds: { all: 'All', feat: 'Features', fix: 'Fixes' }, later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to Claude',
 		listening: 'Claude gets your clicks', away: 'Claude is busy, clicks are kept', loading: 'Starting the app…', full: 'Whole window', zoom: 'Zoom in', done: 'Nothing is waiting for you', preparing: 'Claude is still working on this one',
 		library: 'New dependency', decision: 'Decision', data: 'User data', deploy: 'Goes live on merge', risk: 'Risk', conflict: 'Conflict', instead: 'Instead of', decisions: 'Decisions', questions: 'Questions', checked: 'Tested', of: '/', nocode: 'These lines did not change', old: 'The code changed since it was judged', levels: { ok: 'Nothing surprising', look: 'Worth a look', stop: 'Do not merge' },
 		areas: { ui: 'UI', rust: 'Rust', engine: 'Engine', website: 'Website', ci: 'CI', tests: 'Tests', other: 'Other' }, alarms: { library: 'New library', permission: 'Permission', unsafe: 'unsafe', setting: 'New setting', network: 'Address' }, ci: { ok: 'CI passed', fail: 'CI failed', wait: 'CI running', none: '' }, you: 'You', claude: 'Claude', stale: 'This card changed. Look again.' },
-	he: { before: 'לפני', after: 'אחרי', ready: 'מחכה לך', busy: 'Claude עובד על זה', merged: 'מוזג', first: 'אחרי', later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה ל-Claude',
+	he: { before: 'לפני', after: 'אחרי', ready: 'מחכה לך', busy: 'Claude עובד על זה', merged: 'מוזג', first: 'אחרי', kinds: { all: 'הכול', feat: 'פיצ׳רים', fix: 'תיקונים' }, later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה ל-Claude',
 		listening: 'Claude מקבל את הלחיצות', away: 'Claude עסוק, הלחיצות נשמרות', loading: 'מפעיל את האפליקציה…', full: 'כל החלון', zoom: 'התקרבות', done: 'שום דבר לא מחכה לך', preparing: 'Claude עדיין עובד על זה',
 		library: 'ספרייה חדשה', decision: 'החלטה', data: 'נתוני משתמשים', deploy: 'עולה לאוויר במיזוג', risk: 'סיכון', conflict: 'קונפליקט', instead: 'במקום', decisions: 'החלטות', questions: 'שאלות', checked: 'נבדק', of: '/', nocode: 'השורות האלה לא השתנו', old: 'הקוד השתנה מאז הביקורת', levels: { ok: 'אין הפתעות', look: 'שווה מבט', stop: 'לא למזג' },
 		areas: { ui: 'UI', rust: 'Rust', engine: 'מנוע', website: 'אתר', ci: 'CI', tests: 'בדיקות', other: 'אחר' }, alarms: { library: 'ספרייה חדשה', permission: 'הרשאה', unsafe: 'unsafe', setting: 'הגדרה חדשה', network: 'כתובת' }, ci: { ok: 'CI עבר', fail: 'CI נכשל', wait: 'CI רץ', none: '' }, you: 'אתה', claude: 'Claude', stale: 'הכרטיס השתנה. כדאי להסתכל שוב.' },
@@ -105,7 +109,15 @@ const card = (id = current) => state.cards.find((item) => item.id === id)
 const isIdea = (item) => Boolean(item.plan) && !item.sha
 /** A PR built on another one waits for it. */
 const blocker = (item) => state.cards.find((other) => other.id === (item.on ?? item.target) && other.status !== 'merged')
-const waiting = () => state.cards.filter((item) => item.status === 'ready')
+/** Feature or fix, from the branch name. */
+let kind = localStorage.getItem('kind') ?? 'all'
+const shown = (item) => kind === 'all' || item.id.startsWith(`${kind}/`)
+const waiting = () => state.cards.filter((item) => item.status === 'ready' && shown(item))
+function pick(name) {
+	kind = name; localStorage.setItem('kind', name)
+	const next = card() && shown(card()) ? card() : waiting()[0] ?? state.cards.find(shown)
+	if (next && next.id !== current) go(next.id); else render()
+}
 
 async function act(body) {
 	const reply = await fetch('/api/act', { method: 'POST', headers: { 'X-Board': '1' }, body: JSON.stringify(body) })
@@ -121,7 +133,7 @@ async function poll() {
 }
 function go(id) { current = id; full = false; tab = isIdea(card(id)) ? 'plan' : null; render(); $('scroll').scrollTop = 0 }
 function step(by) {
-	const list = waiting().length ? waiting() : state.cards
+	const list = waiting().length ? waiting() : state.cards.filter(shown)
 	const index = list.findIndex((item) => item.id === current)
 	if (list.length) go(list[(index + by + list.length) % list.length].id)
 }
@@ -270,14 +282,15 @@ function how(item) {
 function render() {
 	T = WORDS[state.lang] ?? WORDS.en
 	document.documentElement.lang = state.lang; document.dir = state.lang === 'he' ? 'rtl' : 'ltr'
-	document.title = `(${waiting().length}) ${state.title || 'Review'}`
+	document.title = `(${state.cards.filter((item) => item.status === 'ready').length}) ${state.title || 'Review'}`
 	if (!card()) current = (waiting()[0] ?? state.cards[0])?.id ?? null
 
 	const nav = $('nav'), opened = new Set(nav.children.length ? [...nav.querySelectorAll('details[open]')].map((node) => node.className) : ['idea'])
 	const handled = state.cards.filter((item) => ['approved', 'merged'].includes(item.status)).length
 	nav.replaceChildren(el('h1', {}, el('i', { id: 'live', className: listening ? 'on' : '', title: listening ? T.listening : T.away }), state.title || 'Review', el('span', { textContent: `${handled}/${state.cards.filter((item) => item.pr).length}` })))
+	nav.append(el('div', { className: 'kinds' }, ...Object.entries(T.kinds).map(([name, label]) => el('button', { ariaPressed: String(kind === name), textContent: label, onclick: () => pick(name) }))))
 	for (const [name, statuses] of [['ready', ['ready']], ['idea', ['idea']], ['busy', ['approved', 'fixing', 'working']], ['later', ['later']], ['merged', ['merged']]]) {
-		const list = state.cards.filter((item) => statuses.includes(item.status))
+		const list = state.cards.filter((item) => statuses.includes(item.status) && shown(item))
 		const items = list.map((item) => el('button', { className: item.id === current ? 'on' : '', title: item.title || item.id, onclick: () => go(item.id) }, el('i', { className: `dot ${item.verdict?.level ?? ''}` }), el('span', { textContent: item.title || item.id })))
 		if (!list.length) continue
 		if (name === 'ready') nav.append(el('div', { className: name }, ...items))
@@ -296,6 +309,7 @@ function render() {
 			let body = scroll.querySelector('.card'), middle = body?.querySelector(':scope > .middle')
 			if (!same) { body = el('div', { className: 'card new' }, el('div'), middle = el('div', { className: 'middle' }), el('div')); body.dataset.id = item.id; scroll.replaceChildren(body) }
 			const top = [], bottom = []
+			if (item.why) top.push(el('p', { className: 'why', textContent: item.why }))
 			top.push(el('header', {}, el('h2', { textContent: item.title || item.id }), el('small', {},
 				item.conflict && el('span', { className: 'bad', textContent: T.conflict }),
 				['fail', 'wait'].includes(item.ci) && el('span', { className: item.ci === 'fail' ? 'bad' : 'warn', textContent: T.ci[item.ci] }),
@@ -353,6 +367,7 @@ addEventListener('keydown', (event) => {
 	else if (key === 'KeyC') { event.preventDefault(); document.querySelector('footer textarea')?.focus() }
 	else if (key === 'KeyL') document.querySelector('footer button:last-child')?.click()
 	else if (/^Digit[1-4]$/.test(key)) document.querySelectorAll('.tabs button')[key.slice(5) - 1]?.click()
+	else if (key === 'KeyF') { const names = Object.keys(T.kinds); pick(names[(names.indexOf(kind) + 1) % names.length]) }
 	else if (key === 'KeyZ') { full = !full; render() }
 	else if (['ArrowLeft', 'ArrowRight'].includes(key)) step((key === 'ArrowRight') === (document.dir === 'rtl') ? -1 : 1)
 })

@@ -26,7 +26,7 @@ DIR = REPO / "plans/review"
 STATUSES = ("idea", "working", "ready", "fixing", "approved", "later", "merged", "closed")
 UNDO_SECONDS = 4
 # Limits are the point of the board: a card is looked at, not read.
-LIMITS = {"title": 60, "impact": 90, "note": 90, "q": 70, "a": 180, "say": 40, "chip": 34, "changed": 90,
+LIMITS = {"why": 40, "title": 60, "impact": 90, "note": 90, "q": 70, "a": 180, "say": 40, "chip": 34, "changed": 90,
           "verdict": 90, "what": 60, "instead": 60, "cost": 80}
 NOTE_KINDS = ("library", "data", "deploy", "risk")
 LEVELS = ("ok", "look", "stop")
@@ -68,7 +68,7 @@ def check(card):
 
     if not re.fullmatch(r"[\w./-]{1,80}", card.get("id", "")):
         problems.append("id: use the branch name")
-    for key in ("title", "impact", "changed"):
+    for key in ("why", "title", "impact", "changed"):
         limit(key, card.get(key, ""), key)
     for note in card.get("notes", []):
         if note.get("kind") not in NOTE_KINDS:
@@ -76,6 +76,8 @@ def check(card):
         limit("note", note.get("text", ""), "note")
     if card.get("status") == "ready" and not (card.get("verdict") and card.get("decisions")):
         problems.append("ready needs a verdict and decisions from a critic that did not write the PR")
+    if card.get("status") in ("ready", "idea") and not card.get("why"):
+        problems.append("why: say in a few words why this is worth doing")
     if card.get("status") == "idea" and not (card.get("plan") and card.get("minutes")):
         problems.append("an idea needs a plan and minutes")
     for item in card.get("plan", []):

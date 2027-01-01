@@ -27,6 +27,7 @@ server reads PR number, commit, CI, conflicts and merges from GitHub by branch n
 
 ```json
 {"id": "feat/copy-transcript", "status": "ready",
+ "why": "Everybody asks for this",
  "title": "A Copy button for transcripts",
  "impact": "One click instead of three",
  "visual": {"type": "app", "steps": ["click text=interview"],
@@ -41,6 +42,7 @@ server reads PR number, commit, CI, conflicts and merges from GitHub by branch n
  "tested": [{"on": "Unit tests", "ok": true}, {"on": "Windows", "ok": false}]}
 ```
 
+- **why**: the reason in a few plain words, as you would say it aloud. It is shown in handwriting.
 - **visual** `app`: the real frontend of both versions with Tauri mocked, live and clickable. `steps`:
   `click T`, `type T << text`, `key Meta+f`, `wait 500`, where T is `text=…`, `label=…` (an icon's name) or a CSS selector.
   Also `beforeSteps`, `afterSteps`, `lang` ("he-IL"), `settings` (keys of app_config.json), `storage`
