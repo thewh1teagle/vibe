@@ -68,7 +68,7 @@ export default function Docs() {
 				</nav>
 
 				{/* An untranslated page stays English, so the article follows its own direction. */}
-				<div className="min-w-0 flex-1" dir={getTextDirection(shown.locale as Locale)}>
+				<div className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]" dir={getTextDirection(shown.locale as Locale)}>
 					<DocViewer content={shown.markdown} />
 				</div>
 			</div>

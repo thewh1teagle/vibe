@@ -73,12 +73,12 @@ export default function Home() {
 
 			<section id="features" className="site-container mt-24 space-y-24 lg:mt-36 lg:space-y-36">
 				{chapters.map((chapter, index) => (
-					<div key={index} className="grid items-center gap-10 lg:grid-cols-[1fr_1.35fr] lg:gap-20">
-						<div>
+					<div key={index} className="grid grid-cols-1 items-center gap-10 lg:grid-cols-[1fr_1.35fr] lg:gap-20">
+						<div className="min-w-0">
 							<h2 className="section-title">{chapter.title()}</h2>
 							<p className="mt-5 max-w-[38ch] text-lg leading-relaxed text-muted-foreground">{chapter.text()}</p>
 						</div>
-						<div className="rounded-[2rem] bg-muted px-4 py-10 sm:px-12 sm:py-16">{chapter.piece}</div>
+						<div className="min-w-0 rounded-[2rem] bg-muted px-4 py-10 sm:px-12 sm:py-16">{chapter.piece}</div>
 					</div>
 				))}
 			</section>
