@@ -98,6 +98,13 @@ describe('serializeTranscriptExport', () => {
 		expect(serializeTranscriptExport('normal', edited, undefined, options)).toContain('Second line\n\nThird line')
 	})
 
+	it('keeps text that WebVTT would read as markup or timing', () => {
+		const text = 'x < 5, <b> R&D a ---> b'
+		const vtt = serializeTranscriptExport('vtt', [{ start: 0, stop: 100, text }], undefined, options)
+		expect(vtt).toBe('WEBVTT\n\n00:00.000 --> 00:01.000\nx &lt; 5, &lt;b> R&amp;D a --&gt; b')
+		expect(serializeTranscriptExport('srt', [{ start: 0, stop: 100, text: 'x < 5 R&D' }], undefined, options)).toContain('\nx < 5 R&D')
+	})
+
 	it('escapes HTML data and applies direction without mounting DOM', () => {
 		const html = serialize('html', { content: 'both', direction: 'rtl', theme: 'dark' }, 'Summary <script>alert(1)</script>')
 		expect(html).toContain('<!doctype html>')

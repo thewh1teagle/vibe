@@ -35,6 +35,8 @@ export const CONFIG_KEYS = {
 	unloadTimeoutMinutes: 'model.unloadTimeoutMinutes',
 	// Which build of the engine's CPU backend to run: auto, avx2, baseline, or sse. Read by Rust at spawn.
 	cpuVariant: 'server.cpuVariant',
+	// The lower build Rust moved to after crashes, `{ version, from, to }`. Undone when the version changes.
+	cpuVariantFallback: 'server.cpuVariantFallback',
 	modelPromptDismissed: 'model.downloadPromptDismissed',
 
 	// Transcription

@@ -102,9 +102,14 @@ function serializeSrt(segments: Segment[], summary: string, options: TranscriptE
 	return [cues, summaryBlock].filter(Boolean).join('\n\n')
 }
 
+/** WebVTT reads "<" as a tag and "&" as an entity, so a player would drop that text; "-->" ends the cue. */
+function escapeVtt(value: string) {
+	return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/-->/g, '--&gt;')
+}
+
 function serializeVtt(segments: Segment[], summary: string, options: TranscriptExportOptions) {
 	const cues = includesTranscript(options.content)
-		? segments.map((segment) => `${timestamp(segment.start, segment.stop)}\n${subtitleText(segment, options)}`).join('\n\n')
+		? segments.map((segment) => `${timestamp(segment.start, segment.stop)}\n${escapeVtt(subtitleText(segment, options))}`).join('\n\n')
 		: ''
 	const summaryBlock = includesSummary(options.content) ? `NOTE Summary\n${subtitleBlock(summary)}` : ''
 	return `WEBVTT\n\n${[cues, summaryBlock].filter(Boolean).join('\n\n')}`

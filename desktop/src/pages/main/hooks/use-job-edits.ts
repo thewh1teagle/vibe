@@ -25,6 +25,21 @@ interface JobEditsDeps {
  */
 export function useJobEdits({ jobsRef, commit, patch, serializeProjectOperation }: JobEditsDeps) {
 	/**
+	 * Writes one change to the job's saved project, after any write or rename already under way: each
+	 * one rewrites the whole file, so two at once could leave the older text on disk. A project still
+	 * being created has no path yet; the change then follows once it has.
+	 */
+	const save = useCallback(
+		(job: Job, write: (path: string) => Promise<boolean>) => {
+			void serializeProjectOperation(job.id, async () => {
+				const path = jobsRef.current.find((candidate) => candidate.id === job.id)?.savedPath ?? job.savedPath
+				if (path) await write(path)
+			})
+		},
+		[jobsRef, serializeProjectOperation],
+	)
+
+	/**
 	 * Replace a job's lines after an edit. The write back to the store is fire-and-forget for the same
 	 * reason `persist` is: an unwritable file must not cost the user their edit on screen.
 	 */
@@ -33,9 +48,9 @@ export function useJobEdits({ jobsRef, commit, patch, serializeProjectOperation 
 			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
 			if (!job || job.segments === segments) return
 			commit(jobsRef.current.map((candidate) => (candidate.id === jobId ? { ...candidate, segments } : candidate)))
-			if (job.savedPath) void updateTranscriptSegments(job.savedPath, segments)
+			save(job, (path) => updateTranscriptSegments(path, segments))
 		},
-		[commit, jobsRef],
+		[commit, jobsRef, save],
 	)
 
 	const renameJob = useCallback(
@@ -72,9 +87,9 @@ export function useJobEdits({ jobsRef, commit, patch, serializeProjectOperation 
 			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
 			if (!job || job.summary === summary) return
 			commit(jobsRef.current.map((candidate) => (candidate.id === jobId ? { ...candidate, summary } : candidate)))
-			if (job.savedPath) void updateTranscriptSummary(job.savedPath, summary)
+			save(job, (path) => updateTranscriptSummary(path, summary))
 		},
-		[commit, jobsRef],
+		[commit, jobsRef, save],
 	)
 
 	const setJobThread = useCallback(
@@ -82,9 +97,9 @@ export function useJobEdits({ jobsRef, commit, patch, serializeProjectOperation 
 			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
 			if (!job) return
 			commit(jobsRef.current.map((candidate) => (candidate.id === jobId ? { ...candidate, thread } : candidate)))
-			if (job.savedPath) void updateTranscriptThread(job.savedPath, thread)
+			save(job, (path) => updateTranscriptThread(path, thread))
 		},
-		[commit, jobsRef],
+		[commit, jobsRef, save],
 	)
 
 	const setSpeakerName = useCallback(
@@ -97,9 +112,9 @@ export function useJobEdits({ jobsRef, commit, patch, serializeProjectOperation 
 			else delete speakerNames[speaker]
 			if ((job.speakerNames?.[speaker] ?? '') === next) return
 			commit(jobsRef.current.map((candidate) => (candidate.id === jobId ? { ...candidate, speakerNames } : candidate)))
-			if (job.savedPath) void updateTranscriptSpeakerNames(job.savedPath, speakerNames)
+			save(job, (path) => updateTranscriptSpeakerNames(path, speakerNames))
 		},
-		[commit, jobsRef],
+		[commit, jobsRef, save],
 	)
 
 	return { setSegments, renameJob, previewJobName, setJobSummary, setJobThread, setSpeakerName }

@@ -155,11 +155,11 @@ export function viewModel() {
 					if (state.select === false) {
 						// An unverified file from a link is kept, but never made the active model behind the user's back.
 						toast.success(m.downloadComplete())
-						navigate('/#settings', { replace: true })
+						navigate('/#settings/models', { replace: true })
 						return
 					}
 					if (!(await selectDownloadedModel(path))) {
-						navigate('/#settings', { replace: true })
+						navigate('/#settings/models', { replace: true })
 						return
 					}
 					navigate('/', { replace: true, state: { disableBack: true } })
@@ -198,10 +198,10 @@ export function viewModel() {
 	}
 
 	async function cancelSetup() {
-		// Cancel and go to settings
+		// Cancel and go to the models, where the download can be picked up again
 		preference.setSkippedSetup(true)
 		emit('abort_download')
-		navigate('/#settings', { replace: true, state: { disableBack: true } })
+		navigate('/#settings/models', { replace: true, state: { disableBack: true } })
 	}
 
 	useEffect(() => {
