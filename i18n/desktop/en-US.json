@@ -40,6 +40,7 @@
 	"copied": "Copied!",
 	"copy": "Copy",
 	"copyAgentSkill": "Copy Agent Skill instructions",
+	"copyFailed": "Could not copy to the clipboard",
 	"agentPromptHint": "Ask Codex or Claude: “Summarize my last Vibe meeting.”",
 	"copyLogs": "Copy Logs",
 	"crashedRecently": "Since the app is crashed recently, the GPU is disabled. you can enable it in the settings.",

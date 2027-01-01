@@ -40,6 +40,7 @@
 	"copied": "Copié !",
 	"copy": "Copier",
 	"copyAgentSkill": "Copier les instructions Agent Skill",
+	"copyFailed": "Impossible de copier dans le presse-papiers",
 	"agentPromptHint": "Demandez à Codex ou Claude : « Résume ma dernière réunion Vibe. »",
 	"copyLogs": "Copier les journaux",
 	"crashedRecently": "Étant donné que l'application est écrasée récemment, le GPU est désactivé. \nVous pouvez l'activer dans les paramètres.",

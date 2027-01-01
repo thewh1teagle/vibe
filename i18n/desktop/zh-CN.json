@@ -40,6 +40,7 @@
 	"copied": "已复制！",
 	"copy": "复制",
 	"copyAgentSkill": "复制 Agent Skill 说明",
+	"copyFailed": "无法复制到剪贴板",
 	"agentPromptHint": "向 Codex 或 Claude 提问：“总结我最近一次 Vibe 会议。”",
 	"copyLogs": "复制日志",
 	"crashedRecently": "由于该应用程序最近崩溃了，因此GPU被禁用。\n您可以在设置中启用它。",
