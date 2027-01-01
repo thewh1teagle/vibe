@@ -507,6 +507,25 @@ describe('continuing a stopped file', () => {
 			})
 		})
 
+		it('ends with one project when the file is left before its first write is done', async () => {
+			let finishSave!: (value: unknown) => void
+			mocks.save.mockImplementationOnce(() => new Promise((resolve) => (finishSave = resolve)))
+			const result = await start('a')
+			write(line('one', 0))
+			await saveDue('first', 1)
+			await settle(() => mocks.calls[0].resolve({ segments: [line('one', 0), line('two', 100)] }))
+			await waitFor(() => expect(result.current.running).toBe(false))
+			await settle(() => result.current.reset())
+			expect(result.current.jobs).toEqual([])
+			await settle(() => finishSave(saved))
+			await waitFor(() => expect(mocks.changed).toHaveBeenCalled())
+			expect(mocks.save).toHaveBeenCalledTimes(1)
+			expect(mocks.update).toHaveBeenCalledExactlyOnceWith(
+				saved.recordPath,
+				expect.objectContaining({ segments: [line('one', 0), line('two', 100)], resume: undefined }),
+			)
+		})
+
 		it('leaves downloaded media to the run, and removes it at the end', async () => {
 			const { result } = renderHook(() => useTranscribeQueue())
 			await waitFor(() => expect(mocks.listeners.has('transcribe_restart')).toBe(true))
