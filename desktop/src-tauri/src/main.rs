@@ -10,6 +10,8 @@ mod crash;
 mod diagnostics;
 mod dictation_indicator;
 mod disk_space;
+#[cfg(all(feature = "e2e", target_os = "macos"))]
+mod e2e_background;
 mod error;
 mod ffmpeg;
 #[cfg(test)]
@@ -123,6 +125,10 @@ async fn main() -> Result<()> {
     {
         builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
     }
+    #[cfg(all(feature = "e2e", target_os = "macos"))]
+    {
+        builder = builder.plugin(e2e_background::init());
+    }
 
     let app = builder
         .invoke_handler(tauri::generate_handler![
@@ -220,6 +226,13 @@ async fn main() -> Result<()> {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
+
+    #[cfg(all(feature = "e2e", target_os = "macos"))]
+    let app = {
+        let mut app = app;
+        e2e_background::forbid_activation(&mut app);
+        app
+    };
 
     app.run(|app, event| match event {
         // Clicking the dock icon while the window is hidden in the tray has to bring it back;
