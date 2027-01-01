@@ -21,11 +21,12 @@ function renderingFrom(preference: AutoExportPreference): ExportRendering {
 
 /**
  * Auto-export one finished transcript with the user's settings, wherever it was transcribed: the
- * queue or a paired phone. Null when auto-export is off or there is nothing to write; never throws.
+ * queue or a paired phone. A summary is written only when the user asked for it. Null when auto-export is off or there is nothing to write; never throws.
  */
 export async function autoExportTranscript(input: ExportInput, preference: AutoExportPreference): Promise<AutoExportResult | null> {
 	if (!preference.autoExport.enabled || input.segments.length === 0) return null
-	return exportTranscript(input, preference.autoExport, renderingFrom(preference), tauriExportIo(preference.projectsPath), {
+	const content = preference.autoExport.summary ? input : { ...input, summary: undefined }
+	return exportTranscript(content, preference.autoExport, renderingFrom(preference), tauriExportIo(preference.projectsPath), {
 		skipped: (names) => m.autoExportSkipped({ names }),
 		fallback: m.autoExportFallback(),
 	})

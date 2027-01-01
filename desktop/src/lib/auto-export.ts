@@ -50,6 +50,18 @@ export interface AutoExportResult {
 	folder: string
 	/** What was skipped or why the destination changed, for the row and the details list. */
 	detail?: string
+	/** Names this export, so a later rewrite can tell its own files from ones another export replaced. */
+	id?: symbol
+}
+
+/** The export that wrote each path last. */
+const lastWriters = new Map<string, symbol>()
+/** Windows and macOS see one file whatever the case, and macOS whatever the Unicode form. */
+const writerKey = (path: string) => path.normalize('NFC').toLowerCase()
+
+/** SRT holds numbered cues and nothing else, so a summary has no place in it. */
+export function canCarrySummary(format: TextFormat) {
+	return format !== 'srt'
 }
 
 /** What a job hands over to be exported: no React, no queue types. */
@@ -98,7 +110,8 @@ export function tauriExportIo(projectsPath: string | null): ExportIo {
 }
 
 /** The bytes or text one format produces; the same renderers the export dialog uses. */
-export async function renderExport(format: TextFormat, input: ExportInput, rendering: ExportRendering): Promise<string | Uint8Array> {
+export async function renderExport(format: TextFormat, source: ExportInput, rendering: ExportRendering): Promise<string | Uint8Array> {
+	const input = canCarrySummary(format) ? source : { ...source, summary: undefined }
 	const options: TranscriptExportOptions = {
 		content: input.summary ? 'both' : 'transcript',
 		showTimestamps: rendering.showTimestamps,
@@ -157,6 +170,7 @@ export async function exportTranscript(
 	messages: { skipped: (names: string) => string; fallback: string },
 ): Promise<AutoExportResult> {
 	const formats = settings.formats.length > 0 ? settings.formats : DEFAULT_AUTO_EXPORT.formats
+	const id = Symbol('export')
 	const attempt = async (destination: AutoExportDestination): Promise<AutoExportResult> => {
 		const written: string[] = []
 		const writtenFormats: TextFormat[] = []
@@ -171,6 +185,7 @@ export async function exportTranscript(
 			}
 			await io.mkdir(folder)
 			const rendered = await renderExport(format, input, rendering)
+			lastWriters.set(writerKey(target), id)
 			if (typeof rendered === 'string') await io.writeText(target, rendered)
 			else await io.writeBytes(target, rendered)
 			written.push(target)
@@ -179,7 +194,7 @@ export async function exportTranscript(
 		if (written.length === 0 && kept.length > 0) {
 			return { status: 'skipped', paths: [], formats: [], folder, detail: messages.skipped(kept.join(', ')) }
 		}
-		return { status: 'exported', paths: written, formats: writtenFormats, folder, detail: kept.length ? messages.skipped(kept.join(', ')) : undefined }
+		return { status: 'exported', paths: written, formats: writtenFormats, folder, detail: kept.length ? messages.skipped(kept.join(', ')) : undefined, id }
 	}
 
 	try {
@@ -199,12 +214,15 @@ export async function exportTranscript(
 
 /**
  * Write a job's exported files again, now that it has a summary. Only files this export wrote and
- * that are still where it put them: one the user moved or deleted does not come back.
+ * that are still where it put them: one the user moved or deleted does not come back, and one that a
+ * same-named recording replaced since then keeps that recording's text.
  */
 export async function rewriteExport(input: ExportInput, exported: AutoExportResult, rendering: ExportRendering, io: ExportIo): Promise<void> {
 	for (const [index, path] of exported.paths.entries()) {
-		if (!(await io.exists(path))) continue
-		const rendered = await renderExport(exported.formats[index], input, rendering)
+		const format = exported.formats[index]
+		if (!canCarrySummary(format) || !(await io.exists(path))) continue
+		const rendered = await renderExport(format, input, rendering)
+		if (lastWriters.get(writerKey(path)) !== exported.id) continue
 		if (typeof rendered === 'string') await io.writeText(path, rendered)
 		else await io.writeBytes(path, rendered)
 	}

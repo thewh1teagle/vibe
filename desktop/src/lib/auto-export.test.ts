@@ -116,26 +116,55 @@ describe('exportTranscript', () => {
 })
 
 describe('rewriteExport', () => {
-	it('adds the summary to the files the export wrote, and only to those still there', async () => {
-		const { io } = fakeIo(['/rec/interview-02.md', '/rec/other.md'])
+	const settings = { ...DEFAULT_AUTO_EXPORT, destination: 'folder' as const, folder: '/out', replace: true }
+	const withSummary = { ...input, summary: 'They said hello.' }
+
+	/** A disk that keeps what was written. */
+	function disk() {
+		const { io } = fakeIo()
 		const texts = new Map<string, string>()
 		io.writeText = async (path, text) => void texts.set(path, text)
-		const exported = {
-			status: 'exported' as const,
-			paths: ['/rec/interview-02.md', '/rec/interview-02.txt'],
-			formats: ['md' as const, 'normal' as const],
-			folder: '/rec',
-		}
-		await rewriteExport({ ...input, summary: 'They said hello.' }, exported, rendering, io)
-		expect([...texts.keys()]).toEqual(['/rec/interview-02.md'])
-		expect(texts.get('/rec/interview-02.md')).toContain('Hello there')
-		expect(texts.get('/rec/interview-02.md')).toContain('They said hello.')
+		io.exists = async (path) => texts.has(path)
+		return { io, texts }
+	}
+
+	it('adds the summary to the files the export wrote, and only to those still there', async () => {
+		const { io, texts } = disk()
+		const exported = await exportTranscript(input, { ...settings, formats: ['md', 'normal'] }, rendering, io, messages)
+		texts.delete('/out/interview-02.txt')
+		await rewriteExport(withSummary, exported, rendering, io)
+		expect([...texts.keys()]).toEqual(['/out/interview-02.md'])
+		expect(texts.get('/out/interview-02.md')).toContain('Hello there')
+		expect(texts.get('/out/interview-02.md')).toContain('They said hello.')
 	})
 
 	it('leaves a file the export skipped alone', async () => {
-		const { io, writes } = fakeIo(['/rec/interview-02.md'])
-		await rewriteExport({ ...input, summary: 'x' }, { status: 'skipped', paths: [], formats: [], folder: '/rec' }, rendering, io)
-		expect(writes).toEqual([])
+		const { io, texts } = disk()
+		texts.set('/out/interview-02.md', 'mine')
+		const skipped = await exportTranscript(input, { ...settings, formats: ['md'], replace: false }, rendering, io, messages)
+		await rewriteExport(withSummary, skipped, rendering, io)
+		expect(texts.get('/out/interview-02.md')).toBe('mine')
+	})
+
+	it('keeps the text of a same-named recording that replaced the file', async () => {
+		const { io, texts } = disk()
+		const first = await exportTranscript(input, { ...settings, formats: ['md'] }, rendering, io, messages)
+		const other = { ...input, segments: [{ start: 0, stop: 100, text: 'Another talk' }] }
+		const second = await exportTranscript(other, { ...settings, formats: ['md'] }, rendering, io, messages)
+		await rewriteExport(withSummary, first, rendering, io)
+		expect(texts.get('/out/interview-02.md')).toContain('Another talk')
+		expect(texts.get('/out/interview-02.md')).not.toContain('They said hello.')
+
+		await rewriteExport({ ...other, summary: 'Second summary.' }, second, rendering, io)
+		expect(texts.get('/out/interview-02.md')).toContain('Second summary.')
+	})
+
+	it('never puts a summary into SRT', async () => {
+		const { io, texts } = disk()
+		const exported = await exportTranscript(withSummary, { ...settings, formats: ['srt', 'vtt'] }, rendering, io, messages)
+		await rewriteExport(withSummary, exported, rendering, io)
+		expect(texts.get('/out/interview-02.srt')).not.toContain('They said hello.')
+		expect(texts.get('/out/interview-02.vtt')).toContain('They said hello.')
 	})
 })
 
