@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { issueTitleFrom } from './app'
+import { issueTitleFrom, settingsFromHash } from './app'
+
+describe('settingsFromHash', () => {
+	it('opens settings on the section named in the address', () => {
+		expect(settingsFromHash('#settings/models')).toEqual({ section: 'models' })
+		expect(settingsFromHash('#settings')).toEqual({ section: undefined })
+	})
+
+	it('ignores every other hash', () => {
+		expect(settingsFromHash('')).toBeNull()
+		expect(settingsFromHash('#settingsfoo')).toBeNull()
+	})
+})
 
 describe('issueTitleFrom', () => {
 	it('takes the message out of a tracing json line', () => {

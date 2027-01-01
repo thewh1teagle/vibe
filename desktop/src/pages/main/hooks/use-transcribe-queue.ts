@@ -40,7 +40,7 @@ import { ErrorModalContext } from '~/providers/error-modal'
 import { useModelGates } from '~/providers/model-gates'
 import { downloadErrorMessage, withoutUnsupportedOptions } from '~/lib/model'
 import { usePreferenceProvider } from '~/providers/preference'
-import { buildSharedOptions, classifyRunFailure, errorParts, reloadModel } from './queue-engine'
+import { buildSharedOptions, classifyRunFailure, errorParts, missingFiles, reloadModel } from './queue-engine'
 import type { BatchProgress, BatchSummary, EnqueueItem, Job, JobStage, QueuePause, TranscribeQueue } from './queue-types'
 import { useJobEdits } from './use-job-edits'
 
@@ -255,6 +255,20 @@ export function useTranscribeQueue(): TranscribeQueue {
 		setIsAborting(false)
 		startKeepAwake(KEEP_AWAKE.queue)
 		let completedAny = false
+		let missingCount = 0
+		/** Skip the files that are not found: one message with the count, not a failure each. */
+		const skipMissing = async (ids: string[]) => {
+			// Renaming a project moves its media: let one in progress finish, then read the new path.
+			await Promise.allSettled(ids.map((id) => projectOperationsRef.current.get(id)))
+			const gone = new Set(await missingFiles(jobsRef.current.filter((job) => ids.includes(job.id)).map((job) => job.path)))
+			const isGone = (job: Job) => job.status === 'queued' && gone.has(job.path)
+			const count = jobsRef.current.filter(isGone).length
+			if (count === 0) return
+			missingCount += count
+			commit(jobsRef.current.map((job) => (isGone(job) ? { ...job, status: 'error', error: m.fileMissing() } : job)))
+			toast.error(m.filesMissingSkipped({ count: String(missingCount) }), { id: 'files-missing', position: 'bottom-center' })
+		}
+		await skipMissing(jobsRef.current.filter((job) => job.status === 'queued').map((job) => job.id))
 		const runStartedAt = Date.now()
 		const runTotal = jobsRef.current.filter((job) => job.status === 'queued').length
 		const runIds = new Set(jobsRef.current.filter((job) => job.status === 'queued').map((job) => job.id))
@@ -267,6 +281,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 		}
 
 		try {
+			if (runTotal === 0) return
 			const current = preferenceRef.current
 			if (!current.modelPath) {
 				failPending(m.noModelSelected())
@@ -319,8 +334,12 @@ export function useTranscribeQueue(): TranscribeQueue {
 			}
 
 			while (!abortAllRef.current) {
-				const next = jobsRef.current.find((job) => job.status === 'queued')
-				if (!next) break
+				const waiting = jobsRef.current.find((job) => job.status === 'queued')
+				if (!waiting) break
+				// Again at its turn: a long queue leaves time for a file to go.
+				await skipMissing([waiting.id])
+				const next = jobsRef.current.find((job) => job.id === waiting.id && job.status === 'queued')
+				if (!next) continue
 
 				activeIdRef.current = next.id
 				setActiveId(next.id)

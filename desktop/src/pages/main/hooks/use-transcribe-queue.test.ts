@@ -4,9 +4,11 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
+import { trackTranscribeFailed } from '~/lib/analytics'
 import { reportEngineMissing } from '~/lib/engine'
 import { rememberGpuOutOfMemory } from '~/lib/gpu-memory'
 import { ErrorModalContext } from '~/providers/error-modal'
+import { renameTranscript, type TranscriptEntry } from '~/lib/transcripts-store'
 import { reconcileProjectName, useTranscribeQueue } from './use-transcribe-queue'
 
 const tauri = vi.hoisted(() => ({
@@ -17,10 +19,12 @@ const tauri = vi.hoisted(() => ({
 	failTranscribe: null as ((error: unknown) => void) | null,
 	loadModelError: null as unknown,
 	loadModelCalls: [] as Record<string, unknown>[],
+	missing: [] as string[],
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({
 	invoke: vi.fn(async (command: string, args: Record<string, unknown>) => {
+		if (command === 'missing_files') return (args.paths as string[]).filter((path) => tauri.missing.includes(path))
 		if (command === 'load_model') {
 			tauri.loadModelCalls.push(args)
 			if (tauri.loadModelError) throw tauri.loadModelError
@@ -53,6 +57,10 @@ vi.mock('~/lib/analytics', () => ({
 	trackTranscribeFailed: vi.fn(),
 	trackTranscribeStarted: vi.fn(),
 	trackTranscribeSucceeded: vi.fn(),
+}))
+vi.mock('~/lib/transcripts-store', async (original) => ({
+	...(await original<typeof import('~/lib/transcripts-store')>()),
+	renameTranscript: vi.fn(async () => null),
 }))
 vi.mock('~/lib/keep-awake', () => ({ KEEP_AWAKE: { queue: 'queue' }, startKeepAwake: vi.fn(), stopKeepAwake: vi.fn() }))
 vi.mock('~/lib/notify', () => ({ notify: vi.fn() }))
@@ -338,5 +346,77 @@ describe('errors that stop the run', () => {
 		expect(setErrorModal).not.toHaveBeenCalled()
 		expect(tauri.transcribeCalls).toHaveLength(0)
 		tauri.loadModelError = null
+	})
+})
+
+describe('files that are gone', () => {
+	const files = ['a', 'b', 'c', 'd'].map((name) => ({ name: `${name}.wav`, path: `/media/${name}.wav` }))
+	const paths = () => tauri.transcribeCalls.map((call) => (call.options as { path: string }).path)
+
+	async function start(missing: string[]) {
+		tauri.listeners.clear()
+		tauri.transcribeCalls.length = 0
+		tauri.loadModelCalls.length = 0
+		tauri.missing = missing
+		vi.mocked(toast.error).mockClear()
+		vi.mocked(trackTranscribeFailed).mockClear()
+		const { result } = renderHook(() => useTranscribeQueue())
+		await waitFor(() => expect(tauri.listeners.has('transcribe_restart')).toBe(true))
+		act(() => result.current.enqueue(files))
+		return result
+	}
+
+	it('skips them before the run with one message, and transcribes the rest', async () => {
+		const result = await start(['/media/a.wav', '/media/c.wav'])
+		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(1))
+		expect(result.current.jobs.map((job) => job.status)).toEqual(['error', 'running', 'error', 'queued'])
+		expect(result.current.jobs[0].error).toBe('File not found. It was moved or deleted, or its drive is not connected.')
+		expect(result.current.batch?.total).toBe(2)
+		expect(toast.error).toHaveBeenCalledTimes(1)
+		expect(toast.error).toHaveBeenLastCalledWith('Skipped files that were not found: 2', expect.anything())
+
+		// One more goes while the queue works: the same message counts it.
+		tauri.missing = ['/media/d.wav']
+		await act(async () => tauri.finishTranscribe?.({ segments: [segment('b')] }))
+		await waitFor(() => expect(result.current.running).toBe(false))
+		expect(result.current.jobs.map((job) => job.status)).toEqual(['error', 'done', 'error', 'error'])
+		expect(paths()).toEqual(['/media/b.wav'])
+		expect(toast.error).toHaveBeenLastCalledWith('Skipped files that were not found: 3', expect.objectContaining({ id: 'files-missing' }))
+		expect(trackTranscribeFailed).not.toHaveBeenCalled()
+	})
+
+	it('does not load the model when nothing is left to transcribe', async () => {
+		const result = await start(files.map((file) => file.path))
+		await waitFor(() => expect(result.current.running).toBe(false))
+		expect(result.current.jobs.every((job) => job.status === 'error')).toBe(true)
+		expect(tauri.loadModelCalls).toHaveLength(0)
+		expect(toast.error).toHaveBeenCalledTimes(1)
+		tauri.missing = []
+	})
+
+	it('follows a queued recording whose project is being renamed when its turn comes', async () => {
+		const result = await start([])
+		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(1))
+		const old = '/projects/Record-a'
+		const record = { version: 1, name: 'Record-a', sourcePath: `${old}/audio.wav`, createdAt: '', segments: [] }
+		let id: string | null = null
+		act(() => {
+			id = result.current.hydrate(record, `${old}/transcript.vibe.json`, `${old}/audio.wav`, 'record')
+		})
+		act(() => result.current.transcribeJob(id as unknown as string))
+
+		let finishRename = (_entry: TranscriptEntry) => {}
+		vi.mocked(renameTranscript).mockReturnValueOnce(new Promise((resolve) => (finishRename = resolve)))
+		let renamed: Promise<boolean> | undefined
+		act(() => void (renamed = result.current.renameJob(id as unknown as string, 'Standup')))
+		// The folder has moved, the job does not know yet, and its turn comes.
+		tauri.missing = [`${old}/audio.wav`, ...files.slice(1).map((file) => file.path)]
+		await act(async () => tauri.finishTranscribe?.({ segments: [segment('a')] }))
+		await act(async () => {
+			finishRename({ path: '/projects/Standup/transcript.vibe.json', mediaPath: '/projects/Standup/audio.wav', name: 'Standup', createdAt: new Date(0) })
+			await renamed
+		})
+		await waitFor(() => expect(paths()).toEqual(['/media/a.wav', '/projects/Standup/audio.wav']))
+		tauri.missing = []
 	})
 })
