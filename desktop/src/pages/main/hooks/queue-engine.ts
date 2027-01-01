@@ -7,6 +7,17 @@ import type { QueuePause } from './queue-types'
 
 /** What a queue run asks of the engine, and how it reads the engine's failures. */
 
+/** Which of `paths` are gone from disk. A failed check blocks nothing: each file still fails on its own. */
+export async function missingFiles(paths: string[]): Promise<string[]> {
+	if (paths.length === 0) return []
+	try {
+		return (await invoke<string[] | null>('missing_files', { paths })) ?? []
+	} catch (error) {
+		console.error('could not check the queued files:', error)
+		return []
+	}
+}
+
 /** Options shared by every file of a run (diarize / vad model paths). */
 export async function buildSharedOptions(preference: Preference) {
 	const requiresVad = preference.modelMetadata?.capabilities.requires_vad ?? false
