@@ -16,7 +16,7 @@ use super::app::get_models_folder;
 use super::download_transfer::{
     discard_partial, meta_path, transfer, DiskFull, RetryPolicy, Transfer, TransferEnd, TransferError,
 };
-use super::model_paths::resolve_model_destination;
+use super::model_paths::{is_model_path, resolve_model_destination};
 use super::ui::set_progress_bar;
 use super::CommandError;
 use crate::error::CommandResult;
@@ -25,6 +25,8 @@ use crate::error::CommandResult;
 /// disk read `lmgg`. GGUF weights (`.gguf`) spell their magic out.
 const GGML_MAGIC: &[u8; 4] = b"lmgg";
 const GGUF_MAGIC: &[u8; 4] = b"GGUF";
+/// TinyASR's `.tzf.gz`: gzip, compressed with deflate. The fourth byte holds flags.
+const GZIP_MAGIC: &[u8; 3] = &[0x1f, 0x8b, 0x08];
 
 /// The smallest model Vibe downloads is the Silero VAD at ~865 KiB. Anything below this is a
 /// truncated stream or an HTML error page saved under a model name, never a model.
@@ -218,18 +220,6 @@ pub(super) fn remove_if_exists(path: &Path) -> Result<()> {
     }
 }
 
-/// Only `.bin` and `.gguf` downloads are model weights. Everything else that goes through this
-/// module (yt-dlp, the legacy ONNX embedding/segmentation models) has no magic we can rely on.
-fn is_model_path(path: &Path) -> bool {
-    matches!(
-        path.extension()
-            .and_then(|extension| extension.to_str())
-            .map(str::to_ascii_lowercase)
-            .as_deref(),
-        Some("bin") | Some("gguf")
-    )
-}
-
 fn read_magic(path: &Path) -> Result<[u8; 4]> {
     let mut file = std::fs::File::open(path).context(format!("Failed to open {}", path.display()))?;
     let mut magic = [0u8; 4];
@@ -258,7 +248,7 @@ pub(super) fn sha256_file(path: &Path) -> Result<String> {
     }))
 }
 
-/// Minimum size plus GGML/GGUF magic. This is what stands between a truncated download (or an HTML
+/// Minimum size plus GGML/GGUF/gzip magic. This is what stands between a truncated download (or an HTML
 /// error page) and a file the app hands to server as if it were a model.
 pub fn validate_model_file(path: &Path) -> Result<()> {
     let size = std::fs::metadata(path)
@@ -272,9 +262,9 @@ pub fn validate_model_file(path: &Path) -> Result<()> {
         );
     }
     let magic = read_magic(path)?;
-    if &magic != GGML_MAGIC && &magic != GGUF_MAGIC {
+    if &magic != GGML_MAGIC && &magic != GGUF_MAGIC && !magic.starts_with(GZIP_MAGIC) {
         bail!(
-            "The model file {} does not start with the GGML or GGUF magic ({:02x?}), so it is corrupt or not a model",
+            "The model file {} does not start with the GGML, GGUF or gzip magic ({:02x?}), so it is corrupt or not a model",
             path.display(),
             magic
         );
@@ -297,6 +287,8 @@ fn verify_finished_download(partial: &Path, destination: &Path, integrity: &Down
             bail!("Incomplete download: expected {} bytes, the file holds {}", expected, size);
         }
     }
+    // Everything else that goes through this module (yt-dlp, the legacy ONNX models) has no magic
+    // we can rely on.
     if is_model_path(destination) {
         validate_model_file(partial)?;
     }

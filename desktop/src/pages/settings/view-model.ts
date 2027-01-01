@@ -229,17 +229,18 @@ export function viewModel() {
 		}
 	}
 
-	function applyModelLanguage(metadata: ModelMetadata | null) {
+	function applyModelLanguage(metadata: ModelMetadata | null, likely: string) {
 		if (!metadata) return
-		const lang = languageForModel(preference.modelOptions.lang, metadata.capabilities)
+		const lang = languageForModel(preference.modelOptions.lang, metadata.capabilities, likely)
 		if (lang !== preference.modelOptions.lang) preference.setModelOptions({ ...preference.modelOptions, lang })
 	}
 
-	async function selectModel(modelPath: string) {
+	/** `likely` is the language to expect when the settings name none this model knows. */
+	async function selectModel(modelPath: string, likely: string = preference.displayLanguage) {
 		const metadata = await readModelMetadata(modelPath)
 		if (!(await ensureRequiredVad(metadata))) return
 		preference.setModelMetadata(metadata)
-		applyModelLanguage(metadata)
+		applyModelLanguage(metadata, likely)
 		preference.setModelPath(modelPath)
 	}
 

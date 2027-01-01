@@ -17,10 +17,11 @@ import { formatModelSize } from './model-catalog'
 import { downloadDiskFull, isDownloadInterrupted } from './server-errors'
 import { NamedPath } from './types'
 
-export const MODEL_EXTENSIONS = ['bin', 'gguf'] as const
+/** `tzf.gz` is how TinyASR publishes its models. Same list as `is_model_path` in `model_paths.rs`. */
+export const MODEL_EXTENSIONS = ['bin', 'gguf', 'tzf.gz'] as const
 export type ModelExtension = (typeof MODEL_EXTENSIONS)[number]
 
-const MODEL_EXTENSION_PATTERN = new RegExp(`\\.(${MODEL_EXTENSIONS.join('|')})$`, 'i')
+const MODEL_EXTENSION_PATTERN = new RegExp(`\\.(${MODEL_EXTENSIONS.join('|').replace('.', '\\.')})$`, 'i')
 
 type DownloadModelResult = { status: 'completed'; path: string } | { status: 'cancelled' }
 
@@ -235,10 +236,15 @@ export function supportedLanguage(lang: string, { languages }: ModelCapabilities
 	return languages.find((code) => primary(code) === primary(lang)) ?? null
 }
 
-/** The language to keep in the settings when this model is selected: the same one if the model knows it. */
-export function languageForModel(lang: string, capabilities: ModelCapabilities): string {
+/**
+ * The language to keep in the settings when this model is selected: the same one if the model knows it.
+ * A model that cannot detect the language needs one; `likely` is tried before its first.
+ */
+export function languageForModel(lang: string, capabilities: ModelCapabilities, likely?: string): string {
 	const known = lang === 'auto' && !capabilities.language_detection ? null : supportedLanguage(lang, capabilities)
-	return known ?? (capabilities.language_detection ? 'auto' : (capabilities.languages[0] ?? 'en'))
+	if (known) return known
+	if (capabilities.language_detection) return 'auto'
+	return (likely && supportedLanguage(likely, capabilities)) || (capabilities.languages[0] ?? 'en')
 }
 
 /**

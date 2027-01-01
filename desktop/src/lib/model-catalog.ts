@@ -244,7 +244,8 @@ export function toIsoLanguage(value: string | null | undefined): string | null {
 	if (!raw || raw === 'auto') return null
 	const base = raw.replace(/\s*\([^)]*\)$/, '').split(/[-_]/)[0]
 	if (/^[a-z]{2}$/.test(base)) return LANGUAGE_ALIASES[base] ?? base
-	return codeForEnglishName(base)
+	// A few languages only have a three-letter code, such as `yue`; `lao` is a name.
+	return codeForEnglishName(base) ?? (/^[a-z]{3}$/.test(base) ? base : null)
 }
 
 /** Languages that have a model of their own, which is what the picker offers besides "any". */

@@ -59,6 +59,14 @@ describe('languageForModel', () => {
 		expect(languageForModel('auto', hebrew)).toBe('he')
 		expect(languageForModel('en', hebrew)).toBe('he')
 	})
+
+	it('prefers the likely language where the model cannot detect one', () => {
+		const three = { ...nemotron, languages: ['en', 'ru', 'uk'], language_detection: false }
+		expect(languageForModel('auto', three, 'uk')).toBe('uk')
+		expect(languageForModel('ru', three, 'uk')).toBe('ru')
+		expect(languageForModel('auto', three, 'he-IL')).toBe('en')
+		expect(languageForModel('auto', nemotron, 'zh')).toBe('auto')
+	})
 })
 
 describe('downloadErrorMessage', () => {

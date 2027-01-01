@@ -93,6 +93,10 @@ export function viewModel() {
 		const metadata = await readModelMetadata(modelPath)
 		if (!(await ensureRequiredVad(metadata))) return false
 		preference.setModelMetadata(metadata)
+		if (metadata) {
+			const lang = utils.languageForModel(preference.modelOptions.lang, metadata.capabilities, preference.displayLanguage)
+			if (lang !== preference.modelOptions.lang) preference.setModelOptions({ ...preference.modelOptions, lang })
+		}
 		preference.setModelPath(modelPath)
 		return true
 	}

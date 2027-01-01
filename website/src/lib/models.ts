@@ -74,14 +74,15 @@ export interface ModelGroups {
 /**
  * For a language: its recommended model leads (the language's own, else the multilingual one),
  * then the language's other models, then the remaining multilingual ones under the divider.
- * For "any language": the multilingual models with the recommended one leading, then every
- * language-limited model under the divider. Within a group the catalog's order is kept.
+ * For "any language": the multilingual models with the recommended one leading, then the
+ * language-limited models under the divider, without TinyASR's dozens of files: each is one
+ * language or a few, and choosing the language finds it. Within a group the catalog's order is kept.
  */
 export function modelsFor(language: string): ModelGroups {
 	const multilingual = recommendedFirst(models.filter(isMultilingual))
 	if (language === ANY_LANGUAGE) {
 		const top = multilingual.find((model) => model.tags.includes('recommended'))
-		return { top, first: multilingual, rest: models.filter((model) => !isMultilingual(model)), divider: 'specific' }
+		return { top, first: multilingual, rest: models.filter((model) => !isMultilingual(model) && !model.id.startsWith('tinyasr-')), divider: 'specific' }
 	}
 	const specific = recommendedFirst(models.filter((model) => model.languages.includes(language)))
 	const top =
