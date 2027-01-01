@@ -12,6 +12,7 @@ import {
 } from '~/lib/model-catalog'
 import { bundledCatalog, fetchCatalog } from '~/lib/model-catalog-source'
 import { cancelInstall, installCatalogModel, useInstallCompleted, useInstallState } from '~/lib/model-install'
+import { downloadStoppedMessage } from '~/lib/model'
 import { ErrorModalContext } from '~/providers/error-modal'
 import type { SettingsViewModel } from './sections/shared'
 
@@ -65,6 +66,11 @@ export function useModelCatalog(vm: SettingsViewModel) {
 			toast.success(m.modelCatalogInstalledToast({ name: model.name }))
 		} catch (error) {
 			console.error('[models] install failed:', error)
+			const stopped = downloadStoppedMessage(error)
+			if (stopped) {
+				toast.error(stopped, { duration: 15000 })
+				return
+			}
 			setErrorModal?.({ open: true, log: String(error) })
 		}
 	}

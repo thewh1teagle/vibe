@@ -46,14 +46,21 @@ fn system_audio_is_recorded_through_the_default_sinks_monitor() {
         Some(&system.id)
     );
 
-    let opened = capture::open(&host, system).unwrap();
+    let clock = Arc::new(RealClock::new());
+    let (tx, rx) = mpsc::channel();
+    let sink = capture::Sink {
+        source: 0,
+        tx,
+        clock: clock.clone(),
+    };
+    let opened = capture::open(&host, system, &sink).unwrap();
+    drop(sink);
     println!("opened {:?}", opened.spec);
     assert_eq!(opened.spec.format.sample_format, SampleFormat::F32);
     assert_eq!(opened.spec.device_name, system.name);
     assert!(opened.spec.device_id.ends_with(".monitor"), "{}", opened.spec.device_id);
 
     let root = std::env::temp_dir().join(format!("vibe-linux-live-{}", crate::ffmpeg::random_string(12)));
-    let clock = Arc::new(RealClock::new());
     let fs = Arc::new(RealFs);
     let engine = Engine::new(
         fs.clone(),
@@ -65,8 +72,8 @@ fn system_audio_is_recorded_through_the_default_sinks_monitor() {
     );
     engine.reserve().unwrap();
     let (info, mut writer) = engine.begin(None, false, std::slice::from_ref(&opened.spec)).unwrap();
-    let (tx, rx) = mpsc::channel();
-    let stream = capture::start_stream(&opened, 0, tx, clock.clone()).unwrap();
+    let stream = opened.stream;
+    stream.play().unwrap();
     // Opening can take a couple of seconds on PulseAudio; the three seconds count from here.
     let opened_ns = clock.now_ns();
     println!("stream opened after {} ms", opened_ns / 1_000_000);

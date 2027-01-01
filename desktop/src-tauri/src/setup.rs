@@ -63,10 +63,15 @@ pub fn setup(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Mutex::new(ServerState { process: None }));
     app.manage(crate::dictation_indicator::DictationIndicatorRuntime::default());
 
+    // Linux only in effect: older releases read the settings from the data folder (#1809). Logging
+    // is not up yet: it needs the store this runs before.
+    if let Err(error) = crate::cmd::config_migration::move_config_from_data_dir(&app_config_dir, &app.path().app_data_dir()?) {
+        eprintln!("could not move the settings to {}: {error:#}", app_config_dir.display());
+    }
     // Before the store reads the file: a save cut short by a crash is put right first.
     crate::cmd::config::recover_config_file(&app_config_dir);
     // Opened here first, with the plugin's own (truncating) autosave off; every later
-    // `app.store(...)` and the webview's `load` get this instance.
+    // `config_store(...)` and the webview's `load` get this instance.
     let store = crate::cmd::config::open_store(app.handle())?;
     crate::cmd::config::start_autosave(app.handle());
 

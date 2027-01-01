@@ -1,0 +1,30 @@
+alloc: survive a compute buffer that could not be allocated
+
+ggml_gallocr_reserve_n_impl writes down where every tensor of the graph goes and
+then allocates the buffers. When an allocation fails it returns false, but the
+placement stays. The next ggml_gallocr_alloc_graph for the same graph finds it
+still fits, skips the reserve and places the tensors in a buffer that is NULL: a
+segfault, 0xC0000005 on Windows. That next call comes at once, because
+ggml_backend_sched_alloc_splits ignores the result of its reserve. On vibe 3.4.0
+6 installs reported "ggml_gallocr_reserve_n_impl: failed to allocate CPU buffer"
+as the last line before an access violation.
+
+This patch forgets the placement when the allocation fails, so the next call
+reserves again and returns false, which the engines already report as
+an out-of-memory or backend error. A smaller graph afterwards works.
+
+Not upstream as of ggml v0.22.0. Independent of 0001-0006.
+
+diff --git a/src/ggml-alloc.c b/src/ggml-alloc.c
+--- a/src/ggml-alloc.c
++++ b/src/ggml-alloc.c
+@@ -939,6 +939,9 @@
+                 galloc->buffers[i] = ggml_vbuffer_alloc(galloc->bufts[i], galloc->buf_tallocs[i], GGML_BACKEND_BUFFER_USAGE_COMPUTE);
+                 if (galloc->buffers[i] == NULL) {
+                     GGML_LOG_ERROR("%s: failed to allocate %s buffer of size %zu\n", __func__, ggml_backend_buft_name(galloc->bufts[i]), new_size);
++                    // the assignments above have no memory behind them: make the next graph reserve again
++                    galloc->n_nodes = 0;
++                    galloc->n_leafs = 0;
+                     return false;
+                 }
+             }

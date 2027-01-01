@@ -177,6 +177,17 @@ struct Run {
 }
 
 async fn run(urls: &[String], partial: &Path, expected_size: Option<u64>, hash_checked: bool) -> Run {
+    run_on(|_| None, urls, partial, expected_size, hash_checked).await
+}
+
+/// `run` on a drive with this much free space.
+async fn run_on(
+    free_space: fn(&Path) -> Option<u64>,
+    urls: &[String],
+    partial: &Path,
+    expected_size: Option<u64>,
+    hash_checked: bool,
+) -> Run {
     let abort = AtomicBool::new(false);
     let mut progress = Vec::new();
     let job = Transfer {
@@ -185,6 +196,7 @@ async fn run(urls: &[String], partial: &Path, expected_size: Option<u64>, hash_c
         expected_size,
         hash_checked,
         from_zero: false,
+        free_space,
     };
     let end = transfer(&reqwest::Client::new(), &job, &fast(), &abort, &mut |done, total| {
         progress.push((done, total))
@@ -461,6 +473,7 @@ async fn a_cancel_stops_a_stalled_transfer() {
         expected_size: None,
         hash_checked: true,
         from_zero: false,
+        free_space: |_| None,
     };
     let started = std::time::Instant::now();
     let end = transfer(&reqwest::Client::new(), &job, &fast(), &abort, &mut |_, _| {}).await;
@@ -485,6 +498,7 @@ async fn starting_from_zero_ignores_the_part_on_disk() {
         expected_size: Some(file.len() as u64),
         hash_checked: true,
         from_zero: true,
+        free_space: |_| None,
     };
     let end = transfer(&reqwest::Client::new(), &job, &fast(), &abort, &mut |_, _| {}).await;
     assert_eq!(end.unwrap(), TransferEnd::Completed { resumed: false });
@@ -641,5 +655,46 @@ async fn a_resumed_file_that_fails_its_hash_is_downloaded_once_more_from_zero() 
     }
     assert!(!partial.exists());
     assert_eq!(server.seen().len(), 3, "one piece, so no second download");
+    cleanup(&partial);
+}
+
+#[tokio::test]
+async fn a_download_that_does_not_fit_is_refused_and_continues_once_it_does() {
+    let file = data(10_000, 1);
+    let server = Server::start(|_, request| Some(Reply::partial(&data(10_000, 1), request.range_start()?)));
+    let urls = [server.url.clone()];
+    let partial = part_path("no-space");
+    std::fs::write(&partial, &file[..4_000]).unwrap();
+
+    // Only the missing 6000 bytes count, not the whole file.
+    let refused = run_on(|_| Some(5_999), &urls, &partial, Some(10_000), true).await;
+    let error = format!("{:?}", refused.end.unwrap_err());
+    assert_eq!(error, "DiskFull(DiskFull { needed: Some(6000), available: 5999 })");
+    assert_eq!(std::fs::read(&partial).unwrap(), &file[..4_000]);
+    let done = run_on(|_| Some(6_000), &urls, &partial, Some(10_000), true).await;
+    assert_eq!(done.end.unwrap(), TransferEnd::Completed { resumed: true });
+    assert_eq!(std::fs::read(&partial).unwrap(), file);
+    cleanup(&partial);
+}
+
+/// Refusing a changed file must leave the old part with the validator of its own version, or the
+/// next resume would join the two.
+#[tokio::test]
+async fn refusing_a_changed_file_keeps_the_old_part_and_its_validator() {
+    let server = Server::start(|_, _| Some(Reply::full(&data(10_000, 2)).header("ETag", "\"new\"")));
+    let partial = part_path("no-space-changed");
+    std::fs::write(&partial, data(4_000, 1)).unwrap();
+    let old = PartMeta {
+        url: server.url.clone(),
+        etag: Some("\"old\"".into()),
+        last_modified: None,
+    };
+    write_meta(&partial, &old);
+    // The size comes from the server here, and the 4000 old bytes would be given back.
+    let refused = run_on(|_| Some(5_000), std::slice::from_ref(&server.url), &partial, None, false).await;
+    let error = format!("{:?}", refused.end.unwrap_err());
+    assert_eq!(error, "DiskFull(DiskFull { needed: Some(10000), available: 9000 })");
+    assert_eq!(std::fs::read(&partial).unwrap(), data(4_000, 1));
+    assert_eq!(read_meta(&partial), Some(old));
     cleanup(&partial);
 }

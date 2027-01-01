@@ -6,7 +6,6 @@
 
 use serde::Deserialize;
 use tauri::AppHandle;
-use tauri_plugin_store::StoreExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 const CHANNELS_URL: &str = "https://thewh1teagle.github.io/vibe/updater";
@@ -47,7 +46,7 @@ pub struct Settings {
 
 impl Settings {
     pub fn read(app: &AppHandle) -> Self {
-        let store = app.store(crate::config::STORE_FILENAME).ok();
+        let store = crate::cmd::config::config_store(app).ok();
         let get = |key: &str| store.as_ref().and_then(|store| store.get(key));
         Self {
             channel: get(CHANNEL_KEY)

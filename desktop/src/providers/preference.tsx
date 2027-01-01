@@ -1,11 +1,10 @@
 import { ReactNode, SetStateAction, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
-import { load } from '@tauri-apps/plugin-store'
 import * as config from '~/lib/config'
 import { DEFAULT_AUTO_EXPORT, type AutoExportSettings } from '~/lib/auto-export'
 import { CONFIG_KEYS } from '~/lib/config-keys'
 import { KEEP_AWAKE, startKeepAwake, stopKeepAwake } from '~/lib/keep-awake'
-import { deleteConfig, usePersisted, writeConfigNow } from '~/lib/config-store'
+import { deleteConfig, openConfigStore, usePersisted, writeConfigNow } from '~/lib/config-store'
 import { TextFormat } from '~/components/format-select'
 import { ModifyState } from '~/lib/types'
 import { supportedLanguages } from '~/lib/i18n'
@@ -40,12 +39,6 @@ export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
 	theme: 'light',
 	showTimestamps: false,
 	showSpeakers: true,
-}
-
-export interface AdvancedTranscribeOptions {
-	includeSubFolders: boolean
-	skipIfExists: boolean
-	saveNextToAudioFile: boolean
 }
 
 // Define the type of preference
@@ -98,9 +91,6 @@ export interface Preference {
 	setYtDlpLastUpdateCheck: ModifyState<number>
 	ytDlpDeclinedVersion: string | null
 	setYtDlpDeclinedVersion: ModifyState<string | null>
-
-	advancedTranscribeOptions: AdvancedTranscribeOptions
-	setAdvancedTranscribeOptions: ModifyState<AdvancedTranscribeOptions>
 
 	diarizeEnabled: boolean
 	setDiarizeEnabled: ModifyState<boolean>
@@ -245,11 +235,6 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	const [shouldCheckYtDlpVersion, setShouldCheckYtDlpVersion] = usePersisted<boolean>(CONFIG_KEYS.shouldCheckYtDlpVersion, true)
 	const [ytDlpLastUpdateCheck, setYtDlpLastUpdateCheck] = usePersisted<number>(CONFIG_KEYS.ytDlpLastUpdateCheck, 0)
 	const [ytDlpDeclinedVersion, setYtDlpDeclinedVersion] = usePersisted<string | null>(CONFIG_KEYS.ytDlpDeclinedVersion, null)
-	const [advancedTranscribeOptions, setAdvancedTranscribeOptions] = usePersisted<AdvancedTranscribeOptions>(CONFIG_KEYS.advancedOptions, {
-		includeSubFolders: false,
-		saveNextToAudioFile: true,
-		skipIfExists: true,
-	})
 
 	const [recentLanguages, setRecentLanguages] = usePersisted<{ code: string; ts: number }[]>(CONFIG_KEYS.recentLanguages, [])
 	const [diarizeEnabled, setDiarizeEnabled] = usePersisted<boolean>(CONFIG_KEYS.diarizeEnabled, false)
@@ -317,7 +302,7 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	}, [modelPath])
 
 	useEffect(() => {
-		load(config.storeFilename).then((store) => {
+		openConfigStore().then((store) => {
 			store.get<boolean>('analytics_enabled').then((val) => {
 				if (val !== null && val !== undefined) {
 					setAnalyticsEnabledLocal(val)
@@ -447,8 +432,6 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 		setYtDlpDeclinedVersion,
 		autoExport,
 		setAutoExport,
-		advancedTranscribeOptions,
-		setAdvancedTranscribeOptions,
 		recentLanguages,
 		setRecentLanguages,
 		diarizeEnabled,

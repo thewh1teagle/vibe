@@ -11,8 +11,10 @@ import {
 	type ModelIntegrity,
 } from './config'
 import { m } from '~/paraglide/messages.js'
+import { getLocale } from '~/paraglide/runtime.js'
 import { lsFiles } from './fs'
-import { isDownloadInterrupted } from './server-errors'
+import { formatModelSize } from './model-catalog'
+import { downloadDiskFull, isDownloadInterrupted } from './server-errors'
 import { NamedPath } from './types'
 
 export const MODEL_EXTENSIONS = ['bin', 'gguf'] as const
@@ -135,9 +137,34 @@ export async function downloadModel(source: string | ModelDownload, options: Dow
 	return result.status === 'completed' ? result.path : null
 }
 
-/** What to tell the user when a download failed: a lost connection is said plainly, the rest verbatim. */
-export function downloadErrorMessage(error: unknown): string {
+/** Rounded up to what is shown, so that freeing the amount in the message is always enough. */
+function roundUpSize(bytes: number) {
+	const step = bytes >= 1e9 ? 1e8 : 1e6
+	return Math.ceil(bytes / step) * step
+}
+
+/** What to do about a download that ended for a reason outside the app, or `null` for any other failure. */
+export function downloadStoppedMessage(error: unknown): string | null {
 	if (isDownloadInterrupted(error)) return m.downloadConnectionLost()
+	const full = downloadDiskFull(error)
+	if (!full) return null
+	// Without an amount when none would help: the size is unknown, or a write failed although the
+	// drive reports enough room (a quota, space macOS had not released yet).
+	if (full.needed === null || full.available >= full.needed) return m.queueDiskFullTitle()
+	// Isolated: sizes and paths read left to right inside a right-to-left sentence too.
+	const ltr = (text: string) => `\u2066${text}\u2069`
+	const size = (bytes: number) => ltr(formatModelSize(roundUpSize(bytes), getLocale()))
+	return m.downloadDiskFull({
+		needed: size(full.needed),
+		missing: size(full.needed - full.available),
+		folder: ltr(full.folder),
+	})
+}
+
+/** What to tell the user when a download failed: a known cause is said plainly, the rest verbatim. */
+export function downloadErrorMessage(error: unknown): string {
+	const stopped = downloadStoppedMessage(error)
+	if (stopped) return stopped
 	if (typeof error === 'object' && error !== null && typeof (error as { message?: unknown }).message === 'string')
 		return (error as { message: string }).message
 	return String(error)

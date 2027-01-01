@@ -154,6 +154,7 @@ pub async fn load_model(
 ) -> Result<String, CommandError> {
     // Absent means "use the GPU": the setting is opt-in, and older callers do not send it.
     let no_gpu = no_gpu.unwrap_or(false);
+    crate::analytics::run::model_loading(&model_path, !no_gpu);
     let server_state: State<'_, Mutex<ServerState>> = app_handle.state();
     let mut state_guard = server_state.lock().await;
 
@@ -217,14 +218,28 @@ pub async fn load_model(
                 error.message
             );
             track_cpu_build_step(&app_handle, from, next, "load");
+            crate::analytics::run::model_loading(&model_path, !next.no_gpu);
         },
     )
     .await
     .map_err(|report| {
         let error = command_error(report);
         tracing::warn!(code = %error.code, "model load failed: {}", error.message);
+        // The load is over and failed. An engine that would not start has its own event.
+        crate::analytics::track_event_handle_with_props(
+            &app_handle,
+            crate::analytics::events::MODEL_LOAD_FAILED,
+            Some(crate::analytics::run::model_load_failed_props(&error.code, &error.message)),
+        );
         error
     })?;
+    // After a fallback the server may have answered with the CPU copy it kept.
+    let on_gpu = state_guard
+        .process
+        .as_ref()
+        .and_then(|process| process.loaded_model())
+        .map(|model| model.gpu);
+    crate::analytics::run::model_loading(&model_path, on_gpu.unwrap_or(!loaded.setup.no_gpu));
 
     keep_cpu_variant(&app_handle, cpu_variant, loaded.setup.cpu_variant);
     if loaded.gpu_crashed {
@@ -285,6 +300,7 @@ pub(crate) async fn reload_loaded_model(app_handle: &tauri::AppHandle, setup: Se
     let process = state_guard.process.as_ref().context("no server process to reload")?;
     let model = process.loaded_model().cloned().context("no model was loaded")?;
     let unload_timeout_minutes = process.unload_timeout_minutes();
+    crate::analytics::run::model_loading(&model.path, !setup.no_gpu);
     // Dropping the old process kills it before the new one needs its memory.
     state_guard.process = None;
     let loaded = load_with_recovery(
@@ -293,7 +309,10 @@ pub(crate) async fn reload_loaded_model(app_handle: &tauri::AppHandle, setup: Se
         &model.path,
         model.gpu_device,
         |variant| spawn_server(app_handle, unload_timeout_minutes, variant),
-        |error, next| tracing::warn!("reloading the model failed, trying {}: {}", next.label(), error.message),
+        |error, next| {
+            tracing::warn!("reloading the model failed, trying {}: {}", next.label(), error.message);
+            crate::analytics::run::model_loading(&model.path, !next.no_gpu);
+        },
     )
     .await?;
     Ok(loaded.setup)
@@ -321,7 +340,9 @@ pub async fn get_model_metadata(app_handle: tauri::AppHandle, model_path: String
             cpu_variant,
         )?);
     }
-    Ok(state.process.as_ref().unwrap().model_metadata(&model_path).await?)
+    let metadata = state.process.as_ref().unwrap().model_metadata(&model_path).await?;
+    crate::analytics::run::remember_engine(&model_path, &metadata.capabilities.engine);
+    Ok(metadata)
 }
 
 #[tauri::command]

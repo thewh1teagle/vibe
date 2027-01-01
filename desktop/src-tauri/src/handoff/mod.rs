@@ -140,9 +140,7 @@ fn generate_token() -> String {
 /// did not come back with it, the phone would keep believing it is paired and dial
 /// an endpoint that no longer exists.
 pub fn set_enabled(app_handle: &tauri::AppHandle, enabled: bool) {
-    use tauri_plugin_store::StoreExt;
-
-    match app_handle.store(crate::config::STORE_FILENAME) {
+    match crate::cmd::config::config_store(app_handle) {
         Ok(store) => store.set(CONFIG_KEY_HANDOFF_ENABLED, serde_json::Value::Bool(enabled)),
         Err(error) => tracing::warn!("handoff could not persist the enabled flag: {:?}", error),
     }
@@ -151,10 +149,7 @@ pub fn set_enabled(app_handle: &tauri::AppHandle, enabled: bool) {
 /// Whether handoff was on when the app last closed. Defaults to off: this opens a
 /// network listener, so only a user who explicitly turned it on gets it back.
 pub fn is_enabled(app_handle: &tauri::AppHandle) -> bool {
-    use tauri_plugin_store::StoreExt;
-
-    app_handle
-        .store(crate::config::STORE_FILENAME)
+    crate::cmd::config::config_store(app_handle)
         .ok()
         .and_then(|store| store.get(CONFIG_KEY_HANDOFF_ENABLED))
         .and_then(|value| value.as_bool())
