@@ -8492,6 +8492,7 @@ dependencies = [
  "crash-handler",
  "enigo",
  "eyre",
+ "flate2",
  "fontdb",
  "fs4",
  "futures",
@@ -8558,6 +8559,7 @@ dependencies = [
  "window-vibrancy",
  "windows 0.62.2",
  "winreg 0.55.0",
+ "zip",
 ]
 
 [[package]]
@@ -10059,6 +10061,7 @@ checksum = "caa8cd6af31c3b31c6631b8f483848b91589021b28fffe50adada48d4f4d2ed1"
 dependencies = [
  "arbitrary",
  "crc32fast",
+ "flate2",
  "indexmap 2.13.0",
  "memchr",
 ]

@@ -6,6 +6,7 @@ let tempPathCounter = 0
 
 const YTDLP_TICKS = 20
 const YTDLP_TICK_MS = 100
+let jsRuntimeInstalled = false
 
 // Module-level mock state (survives across invokes for the lifetime of the page).
 let dictationIndicatorEnabled = false
@@ -109,9 +110,31 @@ export const mediaMiscHandlers: CommandHandlerMap = {
 	set_tray: async () => null,
 	set_settings_menu: async () => null,
 
+	prepare_js_runtime: async () => {
+		if (jsRuntimeInstalled) return true
+		let cancelled = false
+		const unsub = onMockEvent('ytdlp-cancel', () => {
+			cancelled = true
+		})
+		try {
+			for (let tick = 0; tick <= YTDLP_TICKS && !cancelled; tick += 1) {
+				emitMockEvent('js-runtime-progress', (tick / YTDLP_TICKS) * 100)
+				await sleep(YTDLP_TICK_MS)
+			}
+			jsRuntimeInstalled = !cancelled
+			return jsRuntimeInstalled
+		} finally {
+			unsub()
+		}
+	},
+
 	download_audio: async (args) => {
 		// A link with "fail" in it stands in for a site yt-dlp cannot fetch.
 		if (String(args?.url ?? '').includes('fail')) throw new Error(`[mock] yt-dlp could not download ${String(args?.url)}`)
+		// A YouTube link with "403" in it works only with the JavaScript runtime.
+		if (String(args?.url ?? '').includes('403') && !jsRuntimeInstalled) {
+			throw 'WARNING: [youtube] No supported JavaScript runtime could be found\nERROR: unable to download video data: HTTP Error 403: Forbidden'
+		}
 		const outPath = String(args?.outPath ?? `${APP_LOCAL_DATA}/tmp.m4a`)
 		let cancelled = false
 		const unsub = onMockEvent('ytdlp-cancel', () => {

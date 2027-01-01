@@ -4,6 +4,7 @@ import * as fs from '@tauri-apps/plugin-fs'
 import * as path from '@tauri-apps/api/path'
 import { m } from '~/paraglide/messages.js'
 import { ytDlpAssetNames } from './config'
+import { mayNeedJsRuntime } from './youtube-fallback'
 
 // Resolved on demand rather than at import time: `platform()` reads `window`, so touching
 // it at module scope makes this file unimportable outside a webview (tests included).
@@ -11,9 +12,14 @@ function getPlatformArch() {
 	return `${platform()}-${arch()}`
 }
 
+/** The name of the yt-dlp binary on this system, which is also how its download is cancelled. */
+export function getBinaryName() {
+	return ytDlpAssetNames[getPlatformArch()]
+}
+
 async function getBinaryPath() {
 	const localDataPath = await path.appLocalDataDir()
-	return await path.join(localDataPath, ytDlpAssetNames[getPlatformArch()])
+	return await path.join(localDataPath, getBinaryName())
 }
 
 export async function exists() {
@@ -30,9 +36,15 @@ export async function downloadYtDlp(version: string) {
 	await invoke('download_ytdlp', { version })
 }
 
-export async function downloadAudio(url: string) {
+/** Downloads the JavaScript runtime yt-dlp wants for YouTube, unless it is there. Resolves to whether it can be used. */
+export async function prepareJsRuntime(ytdlpVersion: string | null) {
+	return await invoke<boolean>('prepare_js_runtime', { ytdlpVersion })
+}
+
+/** An installed JavaScript runtime is used when `ytdlpVersion` knows how to. */
+export async function downloadAudio(url: string, ytdlpVersion: string | null, skipVisionos = false) {
 	const outPath = await invoke<string>('get_temp_path', { ext: 'm4a' })
-	await invoke<string>('download_audio', { url, outPath })
+	await invoke<string>('download_audio', { url, outPath, ytdlpVersion, skipVisionos })
 	return outPath
 }
 
@@ -87,7 +99,11 @@ export function linkFailureLine(error: unknown): string {
  * A short explanation of a failed download, or `null` when it is not a known failure. Only what
  * follows `ERROR:` counts: yt-dlp also warns about problems it then gets around.
  */
-export function linkFailureMessage(error: unknown): string | null {
+export function linkFailureMessage(error: unknown, url = ''): string | null {
+	// By now the runtime was tried, so this warning means that it could not be had.
+	if (/No supported JavaScript runtime/.test(String(error)) && mayNeedJsRuntime(url, error)) {
+		return `${m.linkErrorJsRuntime()}\n${linkFailureLine(error)}`
+	}
 	const reason = failureText(error)
 	return linkFailures.find(([pattern]) => pattern.test(reason))?.[1]() ?? null
 }

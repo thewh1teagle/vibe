@@ -199,6 +199,7 @@ async fn main() -> Result<()> {
             cmd::app::show_temp_path,
             cmd::files::get_ffmpeg_path,
             cmd::fonts::find_system_font,
+            cmd::js_runtime::prepare_js_runtime,
             cmd::ytdlp::download_audio,
             cmd::ytdlp::download_ytdlp,
             cmd::ytdlp::get_temp_path,
