@@ -497,6 +497,8 @@
 	"fromLink": "Da link",
 	"newSession": "Nuova",
 	"editLine": "Modifica riga",
+	"lineDeleted": "Riga eliminata",
+	"undo": "Annulla",
 	"noMatchingLines": "Nessuna riga corrispondente.",
 	"play": "Riproduci",
 	"pause": "Pausa",

@@ -497,6 +497,8 @@
 	"fromLink": "Z linku",
 	"newSession": "Nowa",
 	"editLine": "Edytuj wiersz",
+	"lineDeleted": "Wiersz usunięty",
+	"undo": "Cofnij",
 	"noMatchingLines": "Brak pasujących wierszy.",
 	"play": "Odtwórz",
 	"pause": "Wstrzymaj",

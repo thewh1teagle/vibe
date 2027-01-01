@@ -497,6 +497,8 @@
 	"fromLink": "Des d'un enllaç",
 	"newSession": "Nova",
 	"editLine": "Editar la línia",
+	"lineDeleted": "S'ha suprimit la línia",
+	"undo": "Desfés",
 	"noMatchingLines": "Cap línia coincident.",
 	"play": "Reproduir",
 	"pause": "Pausa",
