@@ -114,7 +114,7 @@ function accuracyLabel({ model, catalog, locale }: RowProps) {
 	if (!accuracy) return null
 	const count = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(accuracy.errors)
 	const errors = accuracy.unit === 'characters' ? m.modelAccuracyCharacters({ count }) : m.modelAccuracyWords({ count })
-	const speech = { natural: m.modelSpeechNatural, phone: m.modelSpeechPhone, read: m.modelSpeechRead }[accuracy.speech]()
+	const speech = { natural: m.modelSpeechNatural, mixed: m.modelSpeechNatural, phone: m.modelSpeechPhone, read: m.modelSpeechRead }[accuracy.speech]()
 	return `${errors} (${speech})`
 }
 
@@ -123,10 +123,23 @@ function AccuracyNote(props: RowProps) {
 	const accuracy = props.model.accuracy[props.catalog.language]
 	if (!accuracy) return null
 	const { name, url } = accuracy.source
+	// Isolated: the names are Latin and would be reordered inside a Hebrew sentence.
+	const tests = `\u2066${accuracy.tests.join(', ')}\u2069`
+	const tested =
+		accuracy.speech === 'mixed'
+			? m.modelAccuracyMixed({ tests })
+			: accuracy.ourAverage
+				? m.modelAccuracyAverage({ tests })
+				: m.modelAccuracyTests({ tests })
+	const compressed = /[-_]q\d/i.test(props.model.url)
 	return (
 		<div className="space-y-1 border-t border-border/50 pt-3 text-xs">
 			<p>{accuracyLabel(props)}</p>
-			<p className="leading-relaxed text-muted-foreground">{m.modelAccuracyNote()}</p>
+			<p className="leading-relaxed text-muted-foreground">{tested}</p>
+			<p className="leading-relaxed text-muted-foreground">
+				{m.modelAccuracyNote()}
+				{compressed && ` ${m.modelAccuracyCompressed()}`}
+			</p>
 			<button
 				type="button"
 				onClick={() => openUrl(url)}

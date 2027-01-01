@@ -28,14 +28,16 @@ export interface Model {
 	description: Record<string, string>
 	/**
 	 * Published error rates, shown by the desktop app (`model-accuracy.ts`). Every model of a language must come from the
-	 * same source and tests, and a model trained on a test gets no number for it. Read on 2027-01-01:
-	 * - ivrit.ai (CC BY 4.0), `natural`: mean of eval-d1, eval-whatsapp, huji_corpus and reversim.
-	 * - Open ASR v1.24.0, `natural`: English "Private (conversational)"; Hindi mean of its two Voice Arena sets and Vaani.
-	 * - Open ASR v1.24.0, `phone`: French mean of ESLO Telephony and Accueil UBS. `read`: FLEURS.
+	 * same source and `tests`, and a model trained on a test gets no number for it. Read on 2027-01-01 from the
+	 * ivrit.ai leaderboard (CC BY 4.0) and Open ASR v1.24.0.
 	 */
 	accuracy?: {
 		source: { name: string; url: string }
-		speech: 'natural' | 'phone' | 'read'
+		/** The test sets, by the names the source uses. */
+		tests: string[]
+		/** The numbers are our mean of `tests`; the source does not show them. */
+		ourAverage?: true
+		speech: 'natural' | 'mixed' | 'phone' | 'read'
 		unit: 'words' | 'characters'
 		/** Language code to errors per 100 words or characters. */
 		errors: Record<string, number>

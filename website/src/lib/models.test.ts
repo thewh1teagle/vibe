@@ -69,10 +69,10 @@ suite('models.json', () => {
 	it('takes the accuracy of every model in a language from the same tests', () => {
 		const seen = new Map<string, string>()
 		for (const model of models) {
-			for (const { source, speech, unit, errors } of model.accuracy ?? []) {
+			for (const { errors, ...measured } of model.accuracy ?? []) {
 				for (const code of Object.keys(errors)) {
 					expect(model.languages.includes('*') || model.languages.includes(code), `${model.id} does not list ${code}`).toBe(true)
-					const tests = [source.url, speech, unit].join(' ')
+					const tests = JSON.stringify(measured)
 					expect(seen.get(code) ?? tests, code).toBe(tests)
 					seen.set(code, tests)
 				}

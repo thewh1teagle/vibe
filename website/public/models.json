@@ -21,7 +21,14 @@
 						"name": "ivrit.ai leaderboard",
 						"url": "https://leaderboard.ivrit.ai"
 					},
-					"speech": "natural",
+					"tests": [
+						"eval-d1",
+						"Reversim",
+						"eval-whatsapp",
+						"HUJI"
+					],
+					"ourAverage": true,
+					"speech": "mixed",
 					"unit": "words",
 					"errors": {
 						"he": 19.8
@@ -32,10 +39,28 @@
 						"name": "Open ASR Leaderboard",
 						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
 					},
+					"tests": [
+						"Private (conversational)"
+					],
 					"speech": "natural",
 					"unit": "words",
 					"errors": {
-						"en": 15.95,
+						"en": 15.95
+					}
+				},
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"tests": [
+						"Voice Arena Monsoon",
+						"Voice Arena Private",
+						"Vaani"
+					],
+					"speech": "natural",
+					"unit": "words",
+					"errors": {
 						"hi": 39.5
 					}
 				},
@@ -44,6 +69,11 @@
 						"name": "Open ASR Leaderboard",
 						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
 					},
+					"tests": [
+						"ESLO Telephony",
+						"Accueil UBS"
+					],
+					"ourAverage": true,
 					"speech": "phone",
 					"unit": "words",
 					"errors": {
@@ -55,6 +85,9 @@
 						"name": "Open ASR Leaderboard",
 						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
 					},
+					"tests": [
+						"FLEURS"
+					],
 					"speech": "read",
 					"unit": "words",
 					"errors": {
@@ -73,6 +106,9 @@
 						"name": "Open ASR Leaderboard",
 						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
 					},
+					"tests": [
+						"FLEURS"
+					],
 					"speech": "read",
 					"unit": "characters",
 					"errors": {
@@ -177,7 +213,14 @@
 						"name": "ivrit.ai leaderboard",
 						"url": "https://leaderboard.ivrit.ai"
 					},
-					"speech": "natural",
+					"tests": [
+						"eval-d1",
+						"Reversim",
+						"eval-whatsapp",
+						"HUJI"
+					],
+					"ourAverage": true,
+					"speech": "mixed",
 					"unit": "words",
 					"errors": {
 						"he": 14.9
@@ -277,7 +320,14 @@
 						"name": "ivrit.ai leaderboard",
 						"url": "https://leaderboard.ivrit.ai"
 					},
-					"speech": "natural",
+					"tests": [
+						"eval-d1",
+						"Reversim",
+						"eval-whatsapp",
+						"HUJI"
+					],
+					"ourAverage": true,
+					"speech": "mixed",
 					"unit": "words",
 					"errors": {
 						"he": 16.2
@@ -568,6 +618,9 @@
 						"name": "Open ASR Leaderboard",
 						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
 					},
+					"tests": [
+						"Private (conversational)"
+					],
 					"speech": "natural",
 					"unit": "words",
 					"errors": {
@@ -579,6 +632,11 @@
 						"name": "Open ASR Leaderboard",
 						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
 					},
+					"tests": [
+						"ESLO Telephony",
+						"Accueil UBS"
+					],
+					"ourAverage": true,
 					"speech": "phone",
 					"unit": "words",
 					"errors": {
@@ -590,6 +648,9 @@
 						"name": "Open ASR Leaderboard",
 						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
 					},
+					"tests": [
+						"FLEURS"
+					],
 					"speech": "read",
 					"unit": "words",
 					"errors": {
@@ -754,10 +815,28 @@
 						"name": "Open ASR Leaderboard",
 						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
 					},
+					"tests": [
+						"Private (conversational)"
+					],
 					"speech": "natural",
 					"unit": "words",
 					"errors": {
-						"en": 18.44,
+						"en": 18.44
+					}
+				},
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"tests": [
+						"Voice Arena Monsoon",
+						"Voice Arena Private",
+						"Vaani"
+					],
+					"speech": "natural",
+					"unit": "words",
+					"errors": {
 						"hi": 14.82
 					}
 				},
@@ -766,6 +845,11 @@
 						"name": "Open ASR Leaderboard",
 						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
 					},
+					"tests": [
+						"ESLO Telephony",
+						"Accueil UBS"
+					],
+					"ourAverage": true,
 					"speech": "phone",
 					"unit": "words",
 					"errors": {
