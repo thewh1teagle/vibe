@@ -12,6 +12,8 @@ mod dictation_indicator;
 mod disk_space;
 mod error;
 mod ffmpeg;
+#[cfg(test)]
+mod fs_scope_tests;
 mod handoff;
 mod keepawake;
 mod logging;

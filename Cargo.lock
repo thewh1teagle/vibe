@@ -8427,6 +8427,7 @@ dependencies = [
  "glob",
  "hex",
  "hound",
+ "http",
  "iroh",
  "keepawake",
  "libc",
