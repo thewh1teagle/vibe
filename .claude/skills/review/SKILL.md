@@ -91,8 +91,9 @@ Run `check.py` and look at the screenshots before a card becomes `ready`.
 once. Clicks made meanwhile are kept.
 
 - `merge`: the user approved that PR at that commit, and nothing else.
-  `gh pr merge <pr> --squash --delete-branch --match-head-commit <sha>`. On a conflict, a failed check or a
-  newer commit do not merge: fix it, put the card back with `changed`. Approval never covers a release.
+  `gh pr merge <pr> --squash --delete-branch --match-head-commit <sha>`. An approval is given once: on a
+  conflict or a failed check, fix it, run the checks and merge, and say what was done on the card. Ask again only
+  when what the user gets changed beyond the card. Approval never covers a release.
 - `merge` with `when_ready`: approved ahead of its turn. Finish what it waits for (the PR below it, a conflict,
   a fix), then merge it without asking again, unless the behaviour changed beyond the card.
   An event with `after` is stacked: never merge it before that branch is in.
