@@ -14,6 +14,8 @@ export interface Model {
 	/** ISO 639-1 codes, or `['*']` for a multilingual model. */
 	languages: string[]
 	tags: Tag[]
+	/** Languages it is recommended for ahead of any model with the `recommended` tag, which covers all of a model's languages. */
+	recommendedFor?: string[]
 	publisher: { name: string; url: string }
 	license: string
 	/** The one file Install downloads. */
@@ -82,7 +84,8 @@ export function modelsFor(language: string): ModelGroups {
 		return { top, first: multilingual, rest: models.filter((model) => !isMultilingual(model)), divider: 'specific' }
 	}
 	const specific = recommendedFirst(models.filter((model) => model.languages.includes(language)))
-	const top = [...specific, ...multilingual].find((model) => model.tags.includes('recommended'))
+	const top =
+		specific.find((model) => model.recommendedFor?.includes(language)) ?? [...specific, ...multilingual].find((model) => model.tags.includes('recommended'))
 	const others = (list: Model[]) => list.filter((model) => model !== top)
 	return { top, first: [...(top ? [top] : []), ...others(specific)], rest: others(multilingual), divider: 'every' }
 }

@@ -797,6 +797,9 @@
 				"fast",
 				"dictation"
 			],
+			"recommendedFor": [
+				"hi"
+			],
 			"publisher": {
 				"name": "NVIDIA",
 				"url": "https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b"
