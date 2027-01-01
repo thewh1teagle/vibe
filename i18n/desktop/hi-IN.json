@@ -835,5 +835,11 @@
 	"rosettaNoticeTitle": "Vibe एक Apple silicon Mac पर Intel मोड में चल रहा है",
 	"rosettaNoticeBody": "Apple silicon वाला संस्करण काफ़ी तेज़ है।",
 	"rosettaNoticeDownload": "डाउनलोड करें",
-	"close": "बंद करें"
+	"close": "बंद करें",
+	"dictionary": "शब्दकोश",
+	"dictionaryInfo": "उन नामों और शब्दों को ठीक करता है जिन्हें मॉडल गलत लिखता है।",
+	"dictionaryNote": "नए प्रतिलेखों और डिक्टेशन में पूरे शब्द बदलता है। सहेजे गए प्रतिलेख नहीं बदलते।",
+	"dictionaryFrom": "सुनने में",
+	"dictionaryTo": "ऐसे लिखें",
+	"dictionaryAdd": "जोड़ें"
 }

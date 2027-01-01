@@ -8,6 +8,7 @@ import { errorCode, newAttemptId, trackTranscribeFailed, trackTranscribeStarted,
 import { AudioDevice, selectInputDevice, warnStartFallbacks, type StartRecordOutcome } from '~/lib/audio'
 import { CONFIG_KEYS } from '~/lib/config-keys'
 import { runsOnCpuHere } from '~/lib/gpu-memory'
+import { applyDictionaryToText } from '~/lib/dictionary'
 import { dictationSession } from '~/lib/dictation-session'
 import { discardRecording, parseRecordError, RECORD_EVENTS, recordingState, stopRecording, type RecordFinishEvent } from '~/lib/recorder'
 import { readConfig, usePersisted } from '~/lib/config-store'
@@ -260,7 +261,8 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 					durationSeconds: Math.round((performance.now() - startedAt) / 1000),
 					segmentsCount: res.segments.length,
 				})
-				let resultText = transcript.asText(res.segments, m.speakerPrefix())
+				// Before the AI clean-up, so it works on the right names.
+				let resultText = applyDictionaryToText(transcript.asText(res.segments, m.speakerPrefix()), preferenceRef.current.dictionary)
 
 				// The dictation clean-up task has its own prompt; the summary prompt never touches
 				// dictated text. When the model fails or answers nothing, the raw words still land.

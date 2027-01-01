@@ -63,7 +63,14 @@ vi.mock('~/lib/transcripts-store', () => ({
 }))
 vi.mock('~/lib/run-preflight', () => ({ preflight: vi.fn(async (preference: object) => ({ preference })) }))
 vi.mock('~/providers/preference', () => {
-	const preference = { modelPath: '/model.bin', modelOptions: { lang: 'en' }, autoExport: { enabled: true }, exportOptions: {}, saveTranscripts: true }
+	const preference = {
+		modelPath: '/model.bin',
+		modelOptions: { lang: 'en' },
+		autoExport: { enabled: true },
+		exportOptions: {},
+		dictionary: [],
+		saveTranscripts: true,
+	}
 	return { usePreferenceProvider: () => preference }
 })
 

@@ -835,5 +835,11 @@
 	"rosettaNoticeTitle": "Vibe körs i Intel-läge på en Mac med Apple silicon",
 	"rosettaNoticeBody": "Versionen för Apple silicon är mycket snabbare.",
 	"rosettaNoticeDownload": "Ladda ner",
-	"close": "Stäng"
+	"close": "Stäng",
+	"dictionary": "Ordlista",
+	"dictionaryInfo": "Rättar namn och termer som modellen skriver fel.",
+	"dictionaryNote": "Ersätter hela ord i nya transkriberingar och vid diktering. Sparade transkriberingar ändras inte.",
+	"dictionaryFrom": "Låter som",
+	"dictionaryTo": "Skriv som",
+	"dictionaryAdd": "Lägg till"
 }

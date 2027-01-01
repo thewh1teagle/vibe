@@ -87,6 +87,7 @@ vi.mock('~/providers/preference', () => {
 		modelMetadata: null,
 		modelOptions: { lang: 'en' },
 		autoExport: { enabled: false },
+		dictionary: [{ from: 'cooper netties', to: 'Kubernetes' }],
 		saveTranscripts: false,
 		soundOnFinish: false,
 		focusOnFinish: false,
@@ -139,6 +140,32 @@ describe('transcription identity', () => {
 		await act(async () => tauri.finishTranscribe?.({ segments: [segment('on the cpu')], processing_time_sec: 1 }))
 		await waitFor(() => expect(result.current.jobs[0].status).toBe('done'))
 		expect(result.current.jobs[0].segments.map((s) => s.text)).toEqual(['on the cpu'])
+	})
+
+	it('puts the dictionary on each line as it arrives and on the final text', async () => {
+		const { result } = await startOne()
+		const heard = {
+			...segment(' Cooper netties runs'),
+			speaker: 1,
+			words: [
+				{ start: 0, stop: 30, text: ' Cooper' },
+				{ start: 30, stop: 60, text: ' netties' },
+				{ start: 60, stop: 100, text: ' runs' },
+			],
+		}
+		const written = {
+			...segment(' Kubernetes runs'),
+			speaker: 1,
+			words: [
+				{ start: 0, stop: 60, text: ' Kubernetes' },
+				{ start: 60, stop: 100, text: ' runs' },
+			],
+		}
+		deliver('new_segment', heard)
+		expect(result.current.jobs[0].segments).toEqual([written])
+		await act(async () => tauri.finishTranscribe?.({ segments: [heard] }))
+		await waitFor(() => expect(result.current.jobs[0].status).toBe('done'))
+		expect(result.current.jobs[0].segments).toEqual([written])
 	})
 
 	it('starting anew while a file runs keeps it running and queues the next behind it (#1477)', async () => {

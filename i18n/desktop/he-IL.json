@@ -835,5 +835,11 @@
 	"rosettaNoticeTitle": "Vibe פועל במצב Intel על Mac עם Apple silicon",
 	"rosettaNoticeBody": "הגרסה ל-Apple silicon מהירה בהרבה.",
 	"rosettaNoticeDownload": "הורדה",
-	"close": "סגירה"
+	"close": "סגירה",
+	"dictionary": "מילון",
+	"dictionaryInfo": "תיקון שמות ומונחים שהמודל טועה בהם.",
+	"dictionaryNote": "מחליף מילים שלמות בתמלולים חדשים ובהכתבה. תמלולים שמורים לא משתנים.",
+	"dictionaryFrom": "נשמע כמו",
+	"dictionaryTo": "לכתוב כך",
+	"dictionaryAdd": "הוספה"
 }

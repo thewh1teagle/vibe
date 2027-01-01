@@ -25,6 +25,7 @@ const tauri = vi.hoisted(() => ({
 	outputMode: undefined as string | undefined,
 	/** Where the dictated text went, in order. */
 	outputs: [] as string[],
+	heard: 'hello',
 	indicatorEnabled: true,
 }))
 
@@ -36,7 +37,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 		if (command === 'start_record') return tauri.startRecord ? tauri.startRecord() : { deviceFallbacks: [] }
 		if (command === 'type_text') tauri.outputs.push(`type:${args?.text}`)
 		if (command === 'discard_recording') tauri.discarded.push(args?.sessionId)
-		if (command === 'transcribe') return { segments: [{ start: 0, stop: 100, text: 'hello' }] }
+		if (command === 'transcribe') return { segments: [{ start: 0, stop: 100, text: tauri.heard }] }
 		return null
 	}),
 }))
@@ -93,6 +94,7 @@ vi.mock('~/providers/preference', () => {
 		modelMetadata: null,
 		modelOptions: {},
 		projectsPath: null,
+		dictionary: [{ from: 'cooper netties', to: 'Kubernetes' }],
 		saveTranscripts: true,
 		ai: { connection: {}, tasks: { dictation: { enabled: false, prompt: '' } } },
 	}
@@ -322,6 +324,13 @@ describe('dictated text goes where the output mode says', () => {
 		await dictate()
 		expect(tauri.outputs).toEqual(outputs)
 		expect(notify).toHaveBeenCalledTimes(notifications)
+	})
+
+	it('goes through the dictionary', async () => {
+		tauri.heard = 'deploy it to cooper netties.'
+		await dictate()
+		tauri.heard = 'hello'
+		expect(tauri.outputs).toEqual(['copy:deploy it to Kubernetes.'])
 	})
 
 	it('still types when the copy fails', async () => {

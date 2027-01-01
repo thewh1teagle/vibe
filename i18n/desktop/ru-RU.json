@@ -835,5 +835,11 @@
 	"rosettaNoticeTitle": "Vibe работает в режиме Intel на Mac с Apple silicon",
 	"rosettaNoticeBody": "Сборка для Apple silicon работает намного быстрее.",
 	"rosettaNoticeDownload": "Скачать",
-	"close": "Закрыть"
+	"close": "Закрыть",
+	"dictionary": "Словарь",
+	"dictionaryInfo": "Исправляет имена и термины, в которых модель ошибается.",
+	"dictionaryNote": "Заменяет целые слова в новых расшифровках и при диктовке. Сохранённые расшифровки не меняются.",
+	"dictionaryFrom": "Звучит как",
+	"dictionaryTo": "Писать как",
+	"dictionaryAdd": "Добавить"
 }

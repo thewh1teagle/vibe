@@ -835,5 +835,11 @@
 	"rosettaNoticeTitle": "Vibe is running in Intel mode on an Apple silicon Mac",
 	"rosettaNoticeBody": "The Apple silicon build is much faster.",
 	"rosettaNoticeDownload": "Download",
-	"close": "Close"
+	"close": "Close",
+	"dictionary": "Dictionary",
+	"dictionaryInfo": "Fix names and terms the model gets wrong.",
+	"dictionaryNote": "Replaces whole words in new transcripts and dictation. Saved transcripts do not change.",
+	"dictionaryFrom": "Sounds like",
+	"dictionaryTo": "Write as",
+	"dictionaryAdd": "Add"
 }

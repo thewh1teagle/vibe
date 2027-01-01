@@ -835,5 +835,11 @@
 	"rosettaNoticeTitle": "Apple silicon Mac에서 Vibe가 Intel 모드로 실행 중입니다",
 	"rosettaNoticeBody": "Apple silicon 빌드가 훨씬 빠릅니다.",
 	"rosettaNoticeDownload": "다운로드",
-	"close": "닫기"
+	"close": "닫기",
+	"dictionary": "사전",
+	"dictionaryInfo": "모델이 자주 틀리는 이름과 용어를 바로잡습니다.",
+	"dictionaryNote": "새 트랜스크립션과 받아쓰기에서 단어 전체를 바꿉니다. 저장된 트랜스크립션은 바뀌지 않습니다.",
+	"dictionaryFrom": "들리는 대로",
+	"dictionaryTo": "바꿔 쓸 표기",
+	"dictionaryAdd": "추가"
 }

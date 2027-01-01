@@ -18,6 +18,7 @@ import { KEEP_AWAKE, startKeepAwake, stopKeepAwake } from '~/lib/keep-awake'
 import { validPath } from '~/lib/media'
 import { sharedFolder, summarizeResults, type AutoExportResult } from '~/lib/auto-export'
 import { autoExportTranscript } from '~/lib/auto-export-run'
+import { applyDictionary } from '~/lib/dictionary'
 import { openPath } from '~/lib/app'
 import { notify } from '~/lib/notify'
 import { autoProjectName } from '~/lib/project-name'
@@ -119,7 +120,9 @@ export function useTranscribeQueue(): TranscribeQueue {
 			}),
 			listen<Segment>('new_segment', ({ payload }) => {
 				const id = activeIdRef.current
-				if (id) commit(jobsRef.current.map((job) => (job.id === id ? { ...job, segments: [...job.segments, payload] } : job)))
+				if (!id) return
+				const written = applyDictionary([payload], preferenceRef.current.dictionary)
+				commit(jobsRef.current.map((job) => (job.id === id ? { ...job, segments: [...job.segments, ...written] } : job)))
 			}),
 			// The backend runs this job again (on the CPU after a GPU failure): its lines arrive anew.
 			listen<string | null>('transcribe_restart', ({ payload }) => {
@@ -334,6 +337,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 							...(await checks.request(next.options ?? jobOptions(current), modelsFolder)),
 						},
 					})
+					result.segments = applyDictionary(result.segments, preferenceRef.current.dictionary)
 					// An abort resolves as a success carrying the partial segments, so only these flags tell them apart.
 					if (abortCurrentRef.current || abortAllRef.current) {
 						stop({ status: 'cancelled' }, result.segments)

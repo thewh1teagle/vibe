@@ -34,6 +34,7 @@ const preference = vi.hoisted(() => ({
 	modelMetadata: null as unknown,
 	modelOptions: { lang: 'en' } as Record<string, unknown>,
 	autoExport: { enabled: false },
+	dictionary: [],
 	saveTranscripts: false,
 }))
 
