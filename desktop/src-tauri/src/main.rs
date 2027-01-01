@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod analytics;
+mod app_menu;
 mod cli;
 mod cmd;
 mod config;
@@ -71,6 +72,7 @@ async fn main() -> Result<()> {
             tray::show_main_window(app);
             app.emit("single-instance", argv).map_err(|e| eyre!("{:?}", e)).log_error();
         }))
+        .on_menu_event(app_menu::on_event)
         .setup(|app| {
             // Before `setup`: it reports what the updater finds at launch (`update_applied`,
             // `update_failed`), and an event tracked before the client exists is dropped. `init`
@@ -129,6 +131,7 @@ async fn main() -> Result<()> {
             cmd::skill::install_agent_skill,
             cmd::skill::get_agent_paths,
             tray::set_tray,
+            app_menu::set_settings_menu,
             cmd::transcribe::transcribe,
             cmd::files::glob_files,
             cmd::files::pick_media_paths,

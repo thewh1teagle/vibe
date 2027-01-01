@@ -162,6 +162,8 @@ pub fn setup(app: &App) -> Result<(), Box<dyn std::error::Error>> {
             // Centered on the 56px titlebar row so the lights align with the sidebar toggle.
             .traffic_light_position(tauri::LogicalPosition::new(16.0, 28.0))
             .transparent(true);
+        #[cfg(not(target_os = "macos"))]
+        let builder = builder.menu(crate::app_menu::build(app.handle())?);
         match builder.build() {
             Ok(_window) => {
                 // Glass sidebar: the window is transparent on macOS and an NSVisualEffectView

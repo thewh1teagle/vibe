@@ -5,8 +5,10 @@ import { useLocation } from 'react-router-dom'
 import { getTextDirection } from '~/paraglide/runtime.js'
 import { m } from '~/paraglide/messages.js'
 import { Button } from '~/components/ui/button'
+import { useSettingsMenu } from '~/lib/settings-menu'
 import { cn } from '~/lib/style'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
+import { usePreferenceProvider } from '~/providers/preference'
 import { UpdaterContext } from '~/providers/updater'
 import SettingsModal from './settings-modal'
 import PageTransition from './page-transition'
@@ -95,6 +97,7 @@ export default function Layout({ children, sidebar, bottomBar }: LayoutProps) {
 	const [settingsScrollTo, setSettingsScrollTo] = useState<string | undefined>(undefined)
 	// Only the main page renders a Recents sidebar, so only it gets the toggle.
 	const showSidebarToggle = useLocation().pathname === '/'
+	useSettingsMenu(usePreferenceProvider().displayLanguage)
 
 	function openSettings(scrollTo?: string) {
 		setSettingsScrollTo(scrollTo)
