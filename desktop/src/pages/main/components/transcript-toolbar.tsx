@@ -17,6 +17,7 @@ import type { LinesMode } from '~/lib/transcript-grouping'
 import type { TranscriptTab, TranscriptTextSize, TranscriptViewOptions } from '../hooks/use-transcript-view'
 import { useCopyTranscript } from '../hooks/use-copy-transcript'
 import { useTranscriptExport } from '../hooks/use-transcript-export'
+import { OPEN_EXPORT_EVENT } from './job-notices'
 import TranscriptExportDialog from './transcript-export-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
 import { useSession } from '../session'
@@ -141,7 +142,7 @@ function SummaryMenu({ job, tab, setTab }: { job: Job | null; tab: TranscriptTab
 	const summaryError = job ? summaries.errors[job.id] : undefined
 	const hasSummary = Boolean(job?.summary)
 	const hasText = (job?.segments.length ?? 0) > 0
-	const canSummarize = summaries.enabled && hasText && job?.status !== 'running'
+	const canSummarize = summaries.enabled && hasText && job?.status !== 'running' && job?.status !== 'queued'
 	const actionLabel =
 		!canSummarize && hasSummary
 			? m.summaryTab()
@@ -290,6 +291,11 @@ export default function TranscriptToolbar({
 		if (!job?.summary && exportOptions.content !== 'transcript') updateExport({ content: 'transcript' })
 		setExportOpen(true)
 	}
+
+	useEffect(() => {
+		window.addEventListener(OPEN_EXPORT_EVENT, openExport)
+		return () => window.removeEventListener(OPEN_EXPORT_EVENT, openExport)
+	})
 
 	function closeSearch() {
 		setSearching(false)
