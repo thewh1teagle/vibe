@@ -639,6 +639,8 @@
 	"autoExportChooseFolder": "Выбрать…",
 	"autoExportReplace": "Заменять уже существующие файлы",
 	"autoExportReplaceInfo": "Выключено: оставить существующий файл и отметить задачу как пропущенную",
+	"autoExportSummary": "Добавлять сводку ИИ",
+	"autoExportSummaryInfo": "Добавляется в экспортированные файлы, как только сводка готова",
 	"autoExportSummaryLine": "{formats} · {where}",
 	"autoExportChange": "Изменить…",
 	"autoExportRowExported": "экспортировано: {formats}",

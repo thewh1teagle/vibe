@@ -639,6 +639,8 @@
 	"autoExportChooseFolder": "Chọn…",
 	"autoExportReplace": "Thay thế các tệp đã tồn tại",
 	"autoExportReplaceInfo": "Tắt: giữ nguyên tệp hiện có và đánh dấu là đã bỏ qua",
+	"autoExportSummary": "Kèm bản tóm tắt AI",
+	"autoExportSummaryInfo": "Được thêm vào các tệp đã xuất khi bản tóm tắt sẵn sàng",
 	"autoExportSummaryLine": "{formats} · {where}",
 	"autoExportChange": "Đổi…",
 	"autoExportRowExported": "đã xuất {formats}",

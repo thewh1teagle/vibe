@@ -639,6 +639,8 @@
 	"autoExportChooseFolder": "Wybierz…",
 	"autoExportReplace": "Zastępuj pliki, które już istnieją",
 	"autoExportReplaceInfo": "Wyłączone: zachowuje istniejący plik i oznacza zadanie jako pominięte",
+	"autoExportSummary": "Dołącz podsumowanie AI",
+	"autoExportSummaryInfo": "Dodawane do wyeksportowanych plików, gdy podsumowanie jest gotowe",
 	"autoExportSummaryLine": "{formats} · {where}",
 	"autoExportChange": "Zmień…",
 	"autoExportRowExported": "wyeksportowano {formats}",

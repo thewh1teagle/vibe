@@ -639,6 +639,8 @@
 	"autoExportChooseFolder": "Seç…",
 	"autoExportReplace": "Zaten var olan dosyaların üzerine yaz",
 	"autoExportReplaceInfo": "Kapalı: mevcut dosyayı korur ve işi atlandı olarak işaretler",
+	"autoExportSummary": "Yapay zekâ özetini ekle",
+	"autoExportSummaryInfo": "Özet hazır olunca dışa aktarılan dosyalara eklenir",
 	"autoExportSummaryLine": "{formats} · {where}",
 	"autoExportChange": "Değiştir…",
 	"autoExportRowExported": "{formats} dışa aktarıldı",

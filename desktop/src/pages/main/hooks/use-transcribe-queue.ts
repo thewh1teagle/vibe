@@ -38,6 +38,7 @@ import type { BatchProgress, BatchSummary, EnqueueItem, Job, JobStage, QueuePaus
 import { useJobEdits } from './use-job-edits'
 import { useJobSaving } from './use-job-saving'
 import { useQueueView } from './use-queue-view'
+import { useSummaryExport } from './use-summary-export'
 
 export type { BatchProgress, BatchSummary, EnqueueItem, Job, JobStage, JobStatus, QueuePause, TranscribeQueue } from './queue-types'
 
@@ -155,22 +156,26 @@ export function useTranscribeQueue(): TranscribeQueue {
 		setBatch(batchProgress(runRef.current))
 	}, [])
 
+	const { trackExport, exportSummary } = useSummaryExport({ jobsRef, preferenceRef })
+
 	/**
 	 * Write a finished transcript in the auto-export formats. Never throws and never touches
 	 * the job's status: the transcription succeeded whatever happens to the files.
 	 */
 	const autoExportJob = useCallback(
 		async (job: Job, segments: Segment[]): Promise<AutoExportResult | null> => {
-			const result = await autoExportTranscript(
+			const exporting = autoExportTranscript(
 				{ name: job.name, path: job.path, segments, summary: job.summary, speakerNames: job.speakerNames },
 				preferenceRef.current,
 			)
+			trackExport(job.id, exporting)
+			const result = await exporting
 			if (!result) return null
 			patch(job.id, { exported: result })
 			runResultsRef.current.set(job.id, result)
 			return result
 		},
-		[patch],
+		[patch, trackExport],
 	)
 
 	const { saveJob, autoSaveJob } = useJobSaving({ jobsRef, preferenceRef, patch, serializeProjectOperation })
@@ -614,6 +619,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 		commit,
 		patch,
 		serializeProjectOperation,
+		onSummary: exportSummary,
 	})
 
 	const cancelCurrent = useCallback(() => {

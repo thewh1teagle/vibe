@@ -639,6 +639,8 @@
 	"autoExportChooseFolder": "选择…",
 	"autoExportReplace": "替换已存在的文件",
 	"autoExportReplaceInfo": "关闭时：保留现有文件，并将任务标记为已跳过",
+	"autoExportSummary": "包含 AI 摘要",
+	"autoExportSummaryInfo": "摘要生成后会添加到已导出的文件中",
 	"autoExportSummaryLine": "{formats} · {where}",
 	"autoExportChange": "更改…",
 	"autoExportRowExported": "已导出 {formats}",

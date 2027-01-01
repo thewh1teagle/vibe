@@ -639,6 +639,8 @@
 	"autoExportChooseFolder": "चुनें…",
 	"autoExportReplace": "पहले से मौजूद फ़ाइलों को बदलें",
 	"autoExportReplaceInfo": "बंद: मौजूदा फ़ाइल को रखें और जॉब को छोड़ा हुआ मानें",
+	"autoExportSummary": "AI सारांश शामिल करें",
+	"autoExportSummaryInfo": "सारांश तैयार होते ही निर्यात की गई फ़ाइलों में जोड़ दिया जाता है",
 	"autoExportSummaryLine": "{formats} · {where}",
 	"autoExportChange": "बदलें…",
 	"autoExportRowExported": "{formats} निर्यात किया गया",
