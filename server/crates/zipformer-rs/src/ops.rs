@@ -46,6 +46,10 @@ impl<'a> Builder<'a> {
         Ok(self.weights.f32(name)?.1)
     }
 
+    pub(crate) fn scalar(&self, name: &str) -> Result<f32> {
+        Ok(self.host(name)?[0])
+    }
+
     /// A tensor filled from the host before the graph runs. `data` is in GGML
     /// order, first dimension fastest.
     pub(crate) unsafe fn input(&mut self, ne: &[i64], data: Vec<f32>) -> Tensor {
@@ -64,7 +68,7 @@ impl<'a> Builder<'a> {
     /// `x * mean_c((x - bias)^2)^-0.5 * exp(log_scale)`: the bias only shapes the scale.
     pub(crate) unsafe fn bias_norm(&self, name: &str, x: Tensor) -> Result<Tensor> {
         let ctx = self.ctx;
-        let gain = self.host(&format!("{name}.log_scale"))?[0].exp();
+        let gain = self.scalar(&format!("{name}.log_scale"))?.exp();
         let centered = sys::ggml_sub(ctx, x, self.weight(&format!("{name}.bias"))?);
         let power = sys::ggml_mean(ctx, sys::ggml_sqr(ctx, centered));
         let y = sys::ggml_div(ctx, x, sys::ggml_sqrt(ctx, power));
@@ -87,19 +91,24 @@ impl<'a> Builder<'a> {
         let total = bias.iter().map(|value| (value - peak).exp()).sum::<f32>();
         let mix = bias.iter().map(|value| (value - peak).exp() / total).collect::<Vec<_>>();
 
-        let (channels, time) = ((*x).ne[0], (*x).ne[1]);
-        let out = (time + factor - 1) / factor;
-        let missing = out * factor - time;
-        let mut padded = x;
-        if missing > 0 {
-            let last = sys::ggml_view_2d(ctx, x, channels, 1, (*x).nb[1], (time - 1) as usize * (*x).nb[1]);
-            padded = sys::ggml_concat(ctx, x, sys::ggml_repeat_4d(ctx, last, channels, missing, 1, 1), 1);
-        }
+        let padded = pad_frames(ctx, x, factor);
+        let (channels, out) = ((*x).ne[0], (*padded).ne[1] / factor);
         let groups = sys::ggml_reshape_3d(ctx, padded, channels, factor, out);
         let groups = sys::ggml_cont(ctx, sys::ggml_permute(ctx, groups, 1, 0, 2, 3));
         let mix = self.input(&[factor, 1], mix);
         Ok(sys::ggml_reshape_2d(ctx, sys::ggml_mul_mat(ctx, mix, groups), channels, out))
     }
+}
+
+/// Repeats the last frame until the frames fill groups of `factor`.
+pub(crate) unsafe fn pad_frames(ctx: Context, x: Tensor, factor: i64) -> Tensor {
+    let (channels, time) = ((*x).ne[0], (*x).ne[1]);
+    let missing = (factor - time % factor) % factor;
+    if missing == 0 {
+        return x;
+    }
+    let last = sys::ggml_view_2d(ctx, x, channels, 1, (*x).nb[1], (time - 1) as usize * (*x).nb[1]);
+    sys::ggml_concat(ctx, x, sys::ggml_repeat_4d(ctx, last, channels, missing, 1, 1), 1)
 }
 
 /// `ln(1 + e^(x - 4)) - 0.08 x - 0.035`
@@ -110,6 +119,13 @@ pub(crate) unsafe fn swoosh_l(ctx: Context, x: Tensor) -> Tensor {
 /// `ln(1 + e^(x - 1)) - 0.08 x - 0.313261687`
 pub(crate) unsafe fn swoosh_r(ctx: Context, x: Tensor) -> Tensor {
     swoosh(ctx, x, 1.0, 0.313_261_7)
+}
+
+/// Zapformer's: `ln(1 + e^(4 x - 1)) / 4 - 0.08 x - 0.07831542`
+pub(crate) unsafe fn swash(ctx: Context, x: Tensor) -> Tensor {
+    let soft = sys::ggml_softplus(ctx, sys::ggml_scale_bias(ctx, x, 4.0, -1.0));
+    let linear = sys::ggml_scale_bias(ctx, x, -0.08, -0.078_315_42);
+    sys::ggml_add(ctx, sys::ggml_scale(ctx, soft, 0.25), linear)
 }
 
 unsafe fn swoosh(ctx: Context, x: Tensor, shift: f32, offset: f32) -> Tensor {

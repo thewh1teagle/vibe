@@ -17,6 +17,7 @@ mod segment;
 mod tinyasr;
 mod tokenizer;
 mod tzf;
+mod zapformer;
 
 pub use ggml_rs_sys as sys;
 pub use model::{LongFormTranscription, Model, ModelInfo, Transcription};

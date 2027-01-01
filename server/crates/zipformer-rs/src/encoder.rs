@@ -8,10 +8,13 @@ use std::sync::Arc;
 use crate::fbank::Features;
 use crate::layer::{layer, LayerShape};
 use crate::load::{DeviceWeights, Weights};
-use crate::ops::{channels, conv_2d, resize_channels, swoosh_l, swoosh_r, upsample, Builder, Inputs, Tensor};
+use crate::ops::{channels, conv_2d, resize_channels, swash, swoosh_l, swoosh_r, upsample, Builder, Inputs, Tensor};
 use crate::runtime::{Graph, Runtime};
-use crate::{sys, Error, Result};
+use crate::{sys, zapformer, Error, Result};
 
+/// Names the encoder when it is not a Zipformer2.
+pub(crate) const KIND: &str = "stt.zipformer.encoder.kind";
+pub(crate) const ZAPFORMER: &str = "zapformer";
 const EMBED_MIN_FRAMES: usize = 9;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -30,10 +33,10 @@ pub(crate) struct EncoderStages {
     pub output: EncoderOutput,
 }
 
-struct Stack {
-    layers: usize,
-    downsample: i64,
-    shape: LayerShape,
+pub(crate) struct Stack {
+    pub layers: usize,
+    pub downsample: i64,
+    pub shape: LayerShape,
 }
 
 pub(crate) struct Encoder {
@@ -41,6 +44,7 @@ pub(crate) struct Encoder {
     device: Option<DeviceWeights>,
     runtime: Runtime,
     stacks: Vec<Stack>,
+    zapformer: bool,
     pos_dim: usize,
     output_downsample: i64,
     bins: usize,
@@ -66,6 +70,7 @@ impl Encoder {
             None => Runtime::cpu()?,
         };
         Ok(Self {
+            zapformer: weights.meta_str(KIND).is_ok_and(|kind| kind == ZAPFORMER),
             pos_dim: weights.meta_u32("stt.zipformer.encoder.pos_dim")? as usize,
             output_downsample: weights.meta_u32("stt.zipformer.encoder.output_downsampling_factor")? as i64,
             bins: weights.meta_u32("stt.frontend.num_mels")? as usize,
@@ -132,8 +137,7 @@ impl Encoder {
             1,
             1,
         );
-        let embed = embed(&mut b, input)?;
-        let time = (*embed).ne[1];
+        let embed = embed(&mut b, input, self.zapformer)?;
 
         let mut x = embed;
         if let Some(language) = language {
@@ -143,6 +147,32 @@ impl Encoder {
             let language = b.input(&[language.len() as i64], language.to_vec());
             x = sys::ggml_add(ctx, x, language);
         }
+        let (outputs, output) = if self.zapformer {
+            zapformer::encode(&mut b, x, &self.stacks, self.output_downsample)?
+        } else {
+            self.zipformer(&mut b, x)?
+        };
+
+        if keep_stages {
+            graph.output(embed);
+            for &stack in &outputs {
+                graph.output(stack);
+            }
+        }
+        graph.output(output);
+        let built = Built {
+            features: input,
+            embed,
+            stacks: if keep_stages { outputs } else { Vec::new() },
+            output,
+        };
+        Ok((graph, built, b.inputs))
+    }
+
+    /// What every stack returns, and the encoder's output.
+    unsafe fn zipformer(&self, b: &mut Builder, mut x: Tensor) -> Result<(Vec<Tensor>, Tensor)> {
+        let ctx = b.ctx;
+        let time = (*x).ne[1];
         let mut outputs = Vec::with_capacity(self.stacks.len());
         for (index, stack) in self.stacks.iter().enumerate() {
             x = resize_channels(ctx, x, stack.shape.dim);
@@ -156,7 +186,7 @@ impl Encoder {
                 positional_encoding(frames as usize, self.pos_dim),
             );
             for layer_index in 0..stack.layers {
-                x = layer(&mut b, &format!("enc.{index}.{layer_index}"), x, positions, &stack.shape)?;
+                x = layer(b, &format!("enc.{index}.{layer_index}"), x, positions, &stack.shape)?;
             }
             if stack.downsample > 1 {
                 x = upsample(ctx, x, stack.downsample, time);
@@ -176,21 +206,7 @@ impl Encoder {
             }
         }
         let output = b.downsample("enc.downsample_output.bias", combined, self.output_downsample)?;
-
-        if keep_stages {
-            graph.output(embed);
-            for &stack in &outputs {
-                graph.output(stack);
-            }
-        }
-        graph.output(output);
-        let built = Built {
-            features: input,
-            embed,
-            stacks: if keep_stages { outputs } else { Vec::new() },
-            output,
-        };
-        Ok((graph, built, b.inputs))
+        Ok((outputs, output))
     }
 }
 
@@ -215,7 +231,9 @@ fn read_stacks(weights: &Weights) -> Result<Vec<Stack>> {
     let count = weights.meta_u32(COUNT)? as usize;
     let list = |key: &'static str| -> Result<Vec<i64>> {
         let values = weights.meta_i32s(key)?;
-        if values.len() != count || values.iter().any(|&value| value <= 0) {
+        // A Zapformer stack may have no convolutions.
+        let least = if key.ends_with("kernel") { 0 } else { 1 };
+        if values.len() != count || values.iter().any(|&value| value < least) {
             return Err(Error::InvalidMetadata {
                 key,
                 message: format!("expected {count} positive values, found {values:?}"),
@@ -252,15 +270,18 @@ fn read_stacks(weights: &Weights) -> Result<Vec<Stack>> {
 /// Activations are kept channels-first (`[C, W * H]`, W the frequency axis
 /// and H time) so biases broadcast along rows; each convolution gets its
 /// `[W, H, C]` input from one transposed copy.
-unsafe fn embed(b: &mut Builder, features: Tensor) -> Result<Tensor> {
+///
+/// Zapformer's front end has the same shape, another activation and no norm.
+unsafe fn embed(b: &mut Builder, features: Tensor, zapformer: bool) -> Result<Tensor> {
     let ctx = b.ctx;
+    let activation = if zapformer { swash } else { swoosh_r };
     let mut x = features;
     let mut flat = features;
     let mut size = (0, 0);
     for (index, stride, pad) in [(0, (1, 1), (1, 0)), (4, (2, 2), (0, 0)), (7, (2, 1), (0, 0))] {
         let name = format!("embed.conv.{index}");
         let (y, width, height) = conv_2d(ctx, b.weight(&format!("{name}.weight"))?, x, stride, pad);
-        flat = swoosh_r(ctx, sys::ggml_add(ctx, y, b.weight(&format!("{name}.bias"))?));
+        flat = activation(ctx, sys::ggml_add(ctx, y, b.weight(&format!("{name}.bias"))?));
         size = (width, height);
         let planes = sys::ggml_cont(ctx, sys::ggml_transpose(ctx, flat));
         x = sys::ggml_reshape_4d(ctx, planes, width, height, (*flat).ne[0], 1);
@@ -278,7 +299,8 @@ unsafe fn embed(b: &mut Builder, features: Tensor) -> Result<Tensor> {
     let expand_bias = folded_bias(b, next, filters as usize)?;
     let expand_bias = b.input(&[hidden], expand_bias);
     let mut y = sys::ggml_mul_mat(ctx, sys::ggml_reshape_2d(ctx, expand, filters, hidden), depthwise);
-    y = swoosh_l(ctx, sys::ggml_add(ctx, y, expand_bias));
+    y = sys::ggml_add(ctx, y, expand_bias);
+    y = if zapformer { swash(ctx, y) } else { swoosh_l(ctx, y) };
     let project = b.weight(&format!("{next}.pointwise_conv2.weight"))?;
     y = sys::ggml_mul_mat(ctx, sys::ggml_reshape_2d(ctx, project, hidden, filters), y);
     y = sys::ggml_add(ctx, y, b.weight(&format!("{next}.pointwise_conv2.bias"))?);
@@ -287,7 +309,12 @@ unsafe fn embed(b: &mut Builder, features: Tensor) -> Result<Tensor> {
     let y = sys::ggml_reshape_3d(ctx, y, filters, width, height);
     let y = sys::ggml_cont(ctx, sys::ggml_permute(ctx, y, 1, 0, 2, 3));
     let y = sys::ggml_reshape_2d(ctx, y, width * filters, height);
-    b.bias_norm("embed.out_norm", b.linear("embed.out", y)?)
+    let y = b.linear("embed.out", y)?;
+    if zapformer {
+        Ok(sys::ggml_scale(ctx, y, 0.15))
+    } else {
+        b.bias_norm("embed.out_norm", y)
+    }
 }
 
 /// The depthwise bias carried through the first pointwise convolution:

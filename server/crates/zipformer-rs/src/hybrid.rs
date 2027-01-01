@@ -123,6 +123,18 @@ pub(crate) struct Lstm {
     pub inputs: Mutex<HashMap<u32, Arc<[f32]>>>,
 }
 
+/// A branch over the first convolution's outputs of the last few steps, added through a gate.
+pub(crate) struct SecondConv {
+    pub kernel: usize,
+    /// Depthwise, `[dim][kernel]`.
+    pub weight: Vec<f32>,
+    pub bias: Vec<f32>,
+    /// Values, then as many gates.
+    pub input: Linear,
+    pub output: Linear,
+    pub gate: f32,
+}
+
 pub(crate) struct Language {
     pub code: String,
     /// Added to the encoder's front end.
@@ -135,9 +147,11 @@ pub(crate) struct Language {
 
 pub(crate) struct Hybrid {
     pub embedding: Matrix,
-    /// Grouped convolution `[dim][CONV_GROUP][context]` over the last tokens.
+    /// Grouped convolution `[dim][CONV_GROUP][kernel]` over the last tokens; `kernel` is
+    /// `context` unless a second convolution follows.
     pub conv: Vec<f32>,
     pub context: usize,
+    pub second_conv: Option<SecondConv>,
     pub lstm: Option<Lstm>,
     pub encoder_proj: Linear,
     pub decoder_proj: Linear,
@@ -200,13 +214,41 @@ impl Hybrid {
                 self.embedding.row(*token as usize, row);
             }
         }
+        let Some(second) = &self.second_conv else {
+            return self.first_conv(&embedded);
+        };
+        let kernel = self.context + 1 - second.kernel;
+        let steps = embedded
+            .windows(kernel * dim)
+            .step_by(dim)
+            .map(|window| self.first_conv(window));
+        let mut steps = steps.collect::<Vec<_>>();
+        let mixed = second.weight.chunks_exact(second.kernel).zip(&second.bias).enumerate();
+        let mixed = mixed
+            .map(|(channel, (taps, bias))| bias + taps.iter().zip(&steps).map(|(tap, step)| tap * step[channel]).sum::<f32>());
+        let mut values = second.input.apply(&mixed.collect::<Vec<_>>());
+        let gates = values.split_off(dim / 2);
+        for (value, gate) in values.iter_mut().zip(gates) {
+            *value *= gate * sigmoid(gate);
+        }
+        let mut output = steps.pop().unwrap_or_default();
+        for (value, added) in output.iter_mut().zip(second.output.apply(&values)) {
+            *value += second.gate * added;
+        }
+        output
+    }
+
+    /// `embedded` is as many rows as the kernel is long.
+    fn first_conv(&self, embedded: &[f32]) -> Vec<f32> {
+        let dim = self.embedding.cols;
+        let kernel_size = embedded.len() / dim;
         self.conv
-            .chunks_exact(CONV_GROUP * self.context)
+            .chunks_exact(CONV_GROUP * kernel_size)
             .enumerate()
             .map(|(output, kernel)| {
                 let first = output / CONV_GROUP * CONV_GROUP;
                 let mut sum = 0.0f32;
-                for (input, taps) in kernel.chunks_exact(self.context).enumerate() {
+                for (input, taps) in kernel.chunks_exact(kernel_size).enumerate() {
                     for (time, tap) in taps.iter().enumerate() {
                         sum += tap * embedded[time * dim + first + input];
                     }
@@ -237,6 +279,10 @@ impl Hybrid {
     }
 }
 
+fn sigmoid(value: f32) -> f32 {
+    1.0 / (1.0 + (-value).exp())
+}
+
 impl Lstm {
     fn input_of(&self, token: u32, embedding: &Matrix) -> Arc<[f32]> {
         let inputs = || self.inputs.lock().unwrap_or_else(PoisonError::into_inner);
@@ -261,7 +307,6 @@ impl Lstm {
         for (gate, input) in gates.iter_mut().zip(input) {
             *gate += input;
         }
-        let sigmoid = |value: f32| 1.0 / (1.0 + (-value).exp());
         for index in 0..size {
             let [input, forget, cell, output] = [0, 1, 2, 3].map(|gate| gates[gate * size + index]);
             state.cell[index] = sigmoid(forget) * state.cell[index] + sigmoid(input) * cell.tanh();

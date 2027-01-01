@@ -668,9 +668,9 @@ mod tests {
     fn a_tinyasr_model_is_recognized_by_its_contents() {
         let file = tempfile::NamedTempFile::new().unwrap();
         let path = file.path().to_str().unwrap();
-        std::fs::write(path, b"TZF7\x00\x00\x00\x00\x01\x00\x00\x00\x04\x00arch\x09\x00zapformer").unwrap();
+        std::fs::write(path, b"TZF7\x00\x00\x00\x00\x01\x00\x00\x00\x04\x00arch\x09\x00conformer").unwrap();
         assert!(is_native_model(path) && !is_gguf(path));
         let error = probe_gguf(path).unwrap_err();
-        assert!(format!("{error:#}").contains("zapformer"), "{error:#}");
+        assert!(format!("{error:#}").contains("conformer"), "{error:#}");
     }
 }

@@ -113,6 +113,96 @@ fn shapes() -> Vec<(String, Vec<usize>)> {
     list
 }
 
+/// The same small model with a Zapformer: no sizes among the settings, a stack without
+/// convolutions, and a second convolution in the decoder instead of the LSTM.
+fn zapformer_settings() -> Vec<(String, i32)> {
+    let mut list = settings();
+    list.retain(|(key, _)| !["pos_dim", "vocab", "decoder_dim", "joiner_dim"].contains(&key.as_str()));
+    for (key, value) in &mut list {
+        match key.as_str() {
+            "cnn_module_kernel.1" => *value = 0,
+            "context" => *value = 3,
+            _ => {}
+        }
+    }
+    list.extend([("dec_conv2_k".to_owned(), 2), ("output_downsampling_factor".to_owned(), 2)]);
+    list
+}
+
+fn zapformer_shapes() -> Vec<(String, Vec<usize>)> {
+    let replaced = [
+        "encoder.",
+        "encoder_embed.out_norm",
+        "encoder_embed.conv.",
+        "decoder.lstm",
+        "joiner.encoder_proj",
+    ];
+    let mut list = shapes();
+    list.retain(|(name, _)| !replaced.iter().any(|prefix| name.starts_with(prefix)));
+    let mut layer = |name: &str, shape: &[usize]| {
+        list.push((format!("{name}.weight"), shape.to_vec()));
+        list.push((format!("{name}.bias"), vec![shape[0]]));
+    };
+    layer("encoder_embed.conv.0", &[16, 1, 3, 3]);
+    layer("encoder_embed.conv.3", &[64, 16, 3, 3]);
+    layer("encoder_embed.conv.5", &[128, 64, 3, 3]);
+    layer("decoder.conv2_in", &[8, 8]);
+    layer("joiner.encoder_proj", &[8, 2 * DIM]);
+    for (base, convolves) in [("encoder.encoders.0.layers.0", true), ("encoder.encoders.1.layers.0", false)] {
+        layer(&format!("{base}.self_attn.qkp_in_proj"), &[24, DIM]);
+        layer(&format!("{base}.self_attn.vg_in_proj"), &[24, DIM]);
+        layer(&format!("{base}.self_attn.out_proj"), &[DIM, 8]);
+        layer(&format!("{base}.feed_forward1.in_proj"), &[6, DIM]);
+        layer(&format!("{base}.feed_forward1.out_proj"), &[DIM, 6]);
+        if convolves {
+            layer(&format!("{base}.feed_forward2.in_proj"), &[6, DIM]);
+            layer(&format!("{base}.feed_forward2.out_proj"), &[DIM, 6]);
+            layer(&format!("{base}.conv_module.in_proj"), &[2 * DIM, DIM]);
+            layer(&format!("{base}.conv_module.out_proj"), &[DIM, DIM]);
+        }
+    }
+    let mut plain = |name: &str, shape: &[usize]| list.push((name.to_owned(), shape.to_vec()));
+    plain("encoder.encoders.0.layers.0.conv_module.depthwise_conv.weight", &[DIM, 1, 5]);
+    plain("encoder.encoders.0.layers.0.conv_module.weighted_mean.weights", &[DIM]);
+    for (stack, group) in [(0, DIM), (1, 2 * DIM)] {
+        let base = format!("encoder.encoders.{stack}");
+        plain(&format!("{base}.proj.weight"), &[DIM, group]);
+        plain(&format!("{base}.input_scale"), &[1]);
+        plain(&format!("{base}.residual_scales"), &[2]);
+        plain(&format!("{base}.layers.0.self_attn.rel_pos.weight"), &[2, 4, 128]);
+        plain(&format!("{base}.layers.0.self_attn.weighted_mean.weights"), &[8]);
+        for name in ["self_attn.in_norm.scale", "self_attn.in_norm.eps"] {
+            plain(&format!("{base}.layers.0.{name}"), &[1]);
+        }
+        for name in ["scale", "offset", "ballast_rms", "ballast_frames"] {
+            plain(&format!("{base}.layers.0.norm.{name}"), &[1]);
+        }
+    }
+    plain("encoder.out_norm.scale", &[1]);
+    plain("encoder.out_norm.eps", &[1]);
+    plain("decoder.conv2_dw.weight", &[8, 1, 2]);
+    plain("decoder.conv2_dw.bias", &[8]);
+    plain("decoder.conv2_out.weight", &[8, 4]);
+    plain("decoder.conv2_gate.g", &[1]);
+    list
+}
+
+const ZAPFORMER_TEXT: [(&str, &str); 1] = [("arch", "zapformer")];
+
+type Description = (
+    Vec<(String, i32)>,
+    Vec<(String, Vec<usize>)>,
+    &'static [(&'static str, &'static str)],
+);
+
+/// A complete model of each kind.
+fn kinds() -> [Description; 2] {
+    [
+        (settings(), shapes(), &[]),
+        (zapformer_settings(), zapformer_shapes(), &ZAPFORMER_TEXT),
+    ]
+}
+
 fn model(settings: &[(String, i32)], shapes: &[(String, Vec<usize>)], texts: &[(&str, &str)]) -> Result<(Weights, Head)> {
     let mut writer = Writer(b"TZF7".to_vec());
     writer.u32(settings.len());
@@ -145,13 +235,19 @@ fn model(settings: &[(String, i32)], shapes: &[(String, Vec<usize>)], texts: &[(
 
 #[test]
 fn a_complete_file_runs_from_features_to_tokens() {
-    let (weights, head) = model(&settings(), &shapes(), &[]).unwrap();
+    for (kind, width) in kinds().iter().zip([DIM, 2 * DIM]) {
+        runs_from_features_to_tokens(kind, width);
+    }
+}
+
+fn runs_from_features_to_tokens((settings, shapes, texts): &Description, width: usize) {
+    let (weights, head) = model(settings, shapes, texts).unwrap();
     let samples = (0..16_000).map(|n| (n as f32 * 0.05).sin() * 0.1).collect::<Vec<_>>();
     let features = Fbank::new().compute(&samples);
     let mut encoder = Runner::new(Arc::new(weights), false).unwrap();
     let languages = &head.hybrid.languages;
     let output = encoder.forward(&features, Some(&languages[0].encoder)).unwrap();
-    assert_eq!((output.frames, output.dim), (23, DIM));
+    assert_eq!((output.frames, output.dim), (23, width));
     assert!(output.data.iter().all(|value| value.is_finite()));
     let other = encoder.forward(&features, Some(&languages[1].encoder)).unwrap();
     assert_ne!(output, other, "the language reaches the encoder");
@@ -163,44 +259,58 @@ fn a_complete_file_runs_from_features_to_tokens() {
 
 #[test]
 fn every_missing_or_misshapen_tensor_is_an_error() {
-    let complete = shapes();
+    for (settings, complete, texts) in kinds() {
+        check_every_tensor(&settings, &complete, texts);
+    }
+}
+
+fn check_every_tensor(settings: &[(String, i32)], complete: &[(String, Vec<usize>)], texts: &[(&str, &str)]) {
     for index in 0..complete.len() {
         let name = &complete[index].0;
         let optional = ["decoder.lstm.weight_ih_l0", "joiner.duration_linear.weight"].contains(&name.as_str());
-        let mut missing = complete.clone();
+        let mut missing = complete.to_vec();
         missing.remove(index);
-        assert!(optional || model(&settings(), &missing, &[]).is_err(), "without {name}");
+        assert!(optional || model(settings, &missing, texts).is_err(), "without {name}");
 
-        let mut wrong = complete.clone();
+        let mut wrong = complete.to_vec();
         wrong[index].1.push(2);
-        assert!(model(&settings(), &wrong, &[]).is_err(), "{name} with another dimension");
+        assert!(model(settings, &wrong, texts).is_err(), "{name} with another dimension");
         for axis in 0..complete[index].1.len() {
             // These may have any number of rows.
             if axis == 0 && ["lang_embed.weight"].contains(&name.as_str()) {
                 continue;
             }
-            let mut wrong = complete.clone();
+            let mut wrong = complete.to_vec();
             wrong[index].1[axis] += 1;
-            assert!(model(&settings(), &wrong, &[]).is_err(), "{name} wider along {axis}");
+            assert!(model(settings, &wrong, texts).is_err(), "{name} wider along {axis}");
         }
     }
 }
 
 #[test]
 fn rejects_settings_that_do_not_describe_the_model() {
-    for index in 0..settings().len() {
+    for (settings, shapes, texts) in kinds() {
+        check_every_setting(&settings, &shapes, texts);
+    }
+    let other = model(&settings(), &shapes(), &[("arch", "conformer")]);
+    assert!(matches!(other, Err(Error::UnsupportedArchitecture(name)) if name == "conformer"));
+}
+
+fn check_every_setting(settings: &[(String, i32)], shapes: &[(String, Vec<usize>)], texts: &[(&str, &str)]) {
+    for index in 0..settings.len() {
         for value in [-1, 0, i32::MAX] {
-            let mut changed = settings();
+            let mut changed = settings.to_vec();
             changed[index].1 = value;
             // Either part of the vocabulary may be empty.
-            if ["shared", "lang_size"].contains(&changed[index].0.as_str()) && value == 0 {
+            let may_be_none = ["shared", "lang_size"].contains(&changed[index].0.as_str());
+            // So may a Zapformer stack's convolutions.
+            let may_be_none = may_be_none || !texts.is_empty() && changed[index].0.starts_with("cnn_module_kernel");
+            if value == 0 && may_be_none {
                 continue;
             }
-            assert!(model(&changed, &shapes(), &[]).is_err(), "{} = {value}", changed[index].0);
+            assert!(model(&changed, shapes, texts).is_err(), "{} = {value}", changed[index].0);
         }
     }
-    let zapformer = model(&settings(), &shapes(), &[("arch", "zapformer")]);
-    assert!(matches!(zapformer, Err(Error::UnsupportedArchitecture(name)) if name == "zapformer"));
 }
 
 #[test]
