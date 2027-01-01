@@ -54,7 +54,12 @@ export function useJobSaving({ jobsRef, preferenceRef, patch, serializeProjectOp
 			const atCall = live()
 			return serializeProjectOperation(jobId, async () => {
 				const job = live() ?? atCall
-				if (!job || job.segments.length === 0) return
+				if (!job) return
+				if (job.segments.length === 0) {
+					// Every line was deleted since the save failed: nothing is left to lose.
+					if (job.saveFailed) patch(jobId, { saveFailed: undefined })
+					return
+				}
 				if (job.savedPath && (await updateTranscriptText(job.savedPath, job.segments, job.summary))) {
 					patch(jobId, { saveFailed: undefined })
 					notifyTranscriptsChanged()

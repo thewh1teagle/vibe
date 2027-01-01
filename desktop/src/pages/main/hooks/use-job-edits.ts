@@ -26,11 +26,11 @@ interface JobEditsDeps {
 export function useJobEdits({ jobsRef, commit, patch, serializeProjectOperation }: JobEditsDeps) {
 	/**
 	 * Writes one change to the job's saved project, after any write or rename already under way: each
-	 * one rewrites the whole file, so two at once could leave the older text on disk.
+	 * one rewrites the whole file, so two at once could leave the older text on disk. A project still
+	 * being created has no path yet; the change then follows once it has.
 	 */
 	const save = useCallback(
 		(job: Job, write: (path: string) => Promise<boolean>) => {
-			if (!job.savedPath) return
 			void serializeProjectOperation(job.id, async () => {
 				const path = jobsRef.current.find((candidate) => candidate.id === job.id)?.savedPath ?? job.savedPath
 				if (path) await write(path)

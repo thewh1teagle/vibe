@@ -57,9 +57,9 @@ export function ranOutOfMemory(code: string | undefined, message: string) {
 	return code === serverErrorCodes.OUT_OF_MEMORY || isGpuOutOfMemory(code, message)
 }
 
-/** A run that stopped early never replaces more text than it wrote. */
+/** A run that stopped early replaces the text only when it wrote more: the old one may hold edits. */
 export function longerText(written: Segment[], before: Segment[]) {
-	return before.length > written.length ? before : written
+	return before.length >= written.length ? before : written
 }
 
 /** Closing now would lose this job's text: saving is off, or it failed. */

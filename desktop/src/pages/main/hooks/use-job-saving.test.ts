@@ -13,12 +13,16 @@ const mocks = vi.hoisted(() => ({
 	calls: [] as { path: string; resolve: (value: unknown) => void; reject: (error: unknown) => void }[],
 	save: vi.fn(),
 	update: vi.fn(),
+	updateSegments: vi.fn(async () => true),
+	reload: null as Promise<unknown> | null,
 	exported: vi.fn(async (_input: { summary?: string }) => ({ status: 'exported', paths: [], formats: [], folder: '' })),
 	loadError: null as unknown,
 }))
 vi.mock('@tauri-apps/api/core', () => ({
 	invoke: vi.fn(async (command: string, args: { options: { path: string } }) => {
 		if (command === 'load_model' && mocks.loadError) throw mocks.loadError
+		if (command === 'load_model' && mocks.reload && mocks.calls.length > 0) return mocks.reload
+		if (command === 'missing_files') return []
 		if (command !== 'transcribe') return 'ok'
 		return new Promise((resolve, reject) => mocks.calls.push({ path: args.options.path, resolve, reject }))
 	}),
@@ -53,6 +57,7 @@ vi.mock('~/lib/transcripts-store', () => ({
 	renameTranscript: vi.fn(async () => null),
 	saveTranscript: mocks.save,
 	updateTranscriptText: mocks.update,
+	updateTranscriptSegments: mocks.updateSegments,
 	updateTranscriptSummary: vi.fn(async () => true),
 }))
 vi.mock('~/providers/preference', () => {
@@ -76,6 +81,7 @@ beforeEach(() => {
 	vi.clearAllMocks()
 	mocks.calls.length = 0
 	mocks.loadError = null
+	mocks.reload = null
 	mocks.save.mockResolvedValue(saved)
 	mocks.update.mockResolvedValue(true)
 })
@@ -162,6 +168,59 @@ describe('running a stopped file again', () => {
 		expect(texts(mocks.save.mock.calls[0][0].segments)).toEqual(['one', 'two'])
 	})
 
+	it('keeps the lines of an attempt the backend started over when the next one is cancelled early', async () => {
+		const result = await start('a')
+		const { id } = result.current.jobs[0]
+		act(() => lines('one', 'two').forEach((payload) => mocks.listeners.get('new_segment')?.({ payload })))
+		act(() => mocks.listeners.get('transcribe_restart')?.({ payload: id }))
+		act(() => result.current.cancelCurrent())
+		await settle(() => mocks.calls[0].resolve({ segments: [] }))
+		expect(result.current.jobs[0].status).toBe('cancelled')
+		expect(texts(result.current.jobs[0].segments)).toEqual(['one', 'two'])
+		expect(mocks.save).toHaveBeenCalledTimes(1)
+	})
+
+	it('keeps edited text when a stopped retry wrote no more lines than it had', async () => {
+		const result = await start('a')
+		act(() => result.current.cancelCurrent())
+		await settle(() => mocks.calls[0].resolve({ segments: lines('one') }))
+		const { id } = result.current.jobs[0]
+		await settle(() => result.current.setSegments(id, lines('One, edited')))
+		await settle(() => result.current.retryJob(id))
+		act(() => result.current.cancelCurrent())
+		await settle(() => mocks.calls[1].resolve({ segments: lines('one') }))
+		expect(texts(result.current.jobs[0].segments)).toEqual(['One, edited'])
+		expect(mocks.update).not.toHaveBeenCalled()
+	})
+
+	it('cancels a file that is still waiting for its own save', async () => {
+		let finishSave!: (value: unknown) => void
+		mocks.save.mockImplementation(() => new Promise((resolve) => (finishSave = resolve)))
+		const result = await start('a')
+		act(() => result.current.cancelCurrent())
+		await settle(() => mocks.calls[0].resolve({ segments: lines('one') }))
+		await settle(() => result.current.retryJob(result.current.jobs[0].id))
+		act(() => result.current.cancelAll())
+		expect(result.current.jobs[0].status).toBe('cancelled')
+		await settle(() => finishSave(saved))
+		await waitFor(() => expect(result.current.running).toBe(false))
+		expect(result.current.jobs[0]).toMatchObject({ status: 'cancelled', segments: lines('one') })
+		expect(result.current.isAborting).toBe(false)
+		expect(mocks.calls).toHaveLength(1)
+	})
+
+	it('cancels a file while the model is reloaded on the CPU', async () => {
+		let finishReload!: (value: unknown) => void
+		mocks.reload = new Promise((resolve) => (finishReload = resolve))
+		const result = await start('a')
+		await settle(() => mocks.calls[0].reject({ code: 'gpu_out_of_memory', message: '' }))
+		act(() => result.current.cancelCurrent())
+		await settle(() => finishReload('ok'))
+		await waitFor(() => expect(result.current.running).toBe(false))
+		expect(result.current.jobs[0].status).toBe('cancelled')
+		expect(mocks.calls).toHaveLength(1)
+	})
+
 	it('retries a failed file, and marks the ones that ran out of memory', async () => {
 		const result = await start('a', 'b')
 		await settle(() => mocks.calls[0].reject({ code: 'out_of_memory', message: 'failed to allocate' }))
@@ -206,6 +265,27 @@ describe('a transcript that could not be saved', () => {
 		await act(() => result.current.saveJob(id))
 		expect(mocks.save).toHaveBeenLastCalledWith(expect.objectContaining({ segments: lines('one'), speakerNames: { 0: 'Dana' } }))
 		expect(result.current.jobs[0]).toMatchObject({ saveFailed: undefined, savedPath: saved.recordPath })
+	})
+
+	it('writes an edit made while the project is still being created', async () => {
+		let finishSave!: (value: unknown) => void
+		mocks.save.mockImplementation(() => new Promise((resolve) => (finishSave = resolve)))
+		const result = await start('a')
+		await settle(() => mocks.calls[0].resolve({ segments: lines('one') }))
+		await settle(() => result.current.setSegments(result.current.jobs[0].id, lines('edited')))
+		expect(mocks.updateSegments).not.toHaveBeenCalled()
+		await settle(() => finishSave(saved))
+		await waitFor(() => expect(mocks.updateSegments).toHaveBeenCalledExactlyOnceWith(saved.recordPath, lines('edited')))
+	})
+
+	it('stops warning once every line of it was deleted', async () => {
+		mocks.save.mockResolvedValueOnce(null)
+		const result = await start('a')
+		await settle(() => mocks.calls[0].resolve({ segments: lines('one') }))
+		const { id } = result.current.jobs[0]
+		await settle(() => result.current.setSegments(id, []))
+		await act(() => result.current.saveJob(id))
+		expect(result.current.jobs[0].saveFailed).toBeUndefined()
 	})
 
 	it('saves a new project when the old one can no longer be written, without moving its media', async () => {
