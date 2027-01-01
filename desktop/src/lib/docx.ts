@@ -48,7 +48,10 @@ export async function toDocx(title: string, segments: Segment[], direction: 'rtl
 			alignment,
 			bidirectional: isRtl,
 			spacing: { line: LINE, after: PARAGRAPH_GAP },
-			children: [new TextRun({ text, size: BODY_SIZE, color: INK, rightToLeft: isRtl })],
+			// Word shows a newline inside a run as a space, so each line needs a break of its own.
+			children: text
+				.split(/\r\n|\r|\n/)
+				.map((line, index) => new TextRun({ text: line, break: index > 0 ? 1 : undefined, size: BODY_SIZE, color: INK, rightToLeft: isRtl })),
 		})
 
 	const heading = (text: string) =>

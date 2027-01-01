@@ -20,6 +20,7 @@ import type { TranscriptTab, TranscriptTextSize, TranscriptViewOptions } from '.
 import { useCopyTranscript } from '../hooks/use-copy-transcript'
 import type { TranscriptSearch } from '../hooks/use-transcript-search'
 import { useTranscriptExport } from '../hooks/use-transcript-export'
+import { OPEN_EXPORT_EVENT } from './job-notices'
 import TranscriptExportDialog from './transcript-export-dialog'
 import { TranscriptSearchField } from './transcript-search-field'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
@@ -145,7 +146,7 @@ function SummaryMenu({ job, tab, setTab }: { job: Job | null; tab: TranscriptTab
 	const summaryError = job ? summaries.errors[job.id] : undefined
 	const hasSummary = Boolean(job?.summary)
 	const hasText = (job?.segments.length ?? 0) > 0
-	const canSummarize = summaries.enabled && hasText && job?.status !== 'running'
+	const canSummarize = summaries.enabled && hasText && job?.status !== 'running' && job?.status !== 'queued'
 	const actionLabel =
 		!canSummarize && hasSummary
 			? m.summaryTab()
@@ -297,8 +298,19 @@ export default function TranscriptToolbar({
 		// The search runs over the transcript, so it cannot start from the summary.
 		setTab('transcript')
 		setSearching(true)
-		searchRef.current?.select()
+		if (searching) {
+			searchRef.current?.focus()
+			searchRef.current?.select()
+		} else if (document.activeElement instanceof HTMLElement) {
+			// The field appears only after the buttons fade out; until then, typing must not land in an open line.
+			document.activeElement.blur()
+		}
 	}
+
+	useEffect(() => {
+		window.addEventListener(OPEN_EXPORT_EVENT, openExport)
+		return () => window.removeEventListener(OPEN_EXPORT_EVENT, openExport)
+	})
 
 	function closeSearch() {
 		setSearching(false)

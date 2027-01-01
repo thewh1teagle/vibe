@@ -92,7 +92,7 @@ function RecordPanel() {
 				disabled={!preference.modelPath || recording.phase === 'starting' || (!recording.inputDevice && !recording.outputDevice)}
 				className="h-10 w-full rounded-xl disabled:opacity-40">
 				{recording.phase === 'starting' ? <Spinner className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-				{m.startRecord()}
+				{preference.autoTranscribeAfterRecording ? m.startRecord() : m.startRecording()}
 			</Button>
 		</div>
 	)

@@ -15,6 +15,7 @@ import { useSpaceToPlay } from '../hooks/use-space-to-play'
 import type { Job } from '../hooks/use-transcribe-queue'
 import type { SearchMatch } from '../hooks/use-transcript-search'
 import type { TranscriptTab, TranscriptViewOptions } from '../hooks/use-transcript-view'
+import { StoppedNotice } from './job-notices'
 import { PLAYER_TIME_EVENT, type PlayerTimeDetail } from './player-bar'
 import PreparingState, { isPreparing } from './preparing-state'
 import { ProjectNameEditor } from './project-name-editor'
@@ -57,7 +58,7 @@ export default function TranscriptView({
 	const scrollRef = useRef<HTMLDivElement>(null)
 	const listRef = useRef<HTMLDivElement>(null)
 	const running = job.status === 'running'
-	const editable = !running && (job.status === 'done' || job.hydrated === true)
+	const editable = !running && (job.status === 'done' || job.status === 'cancelled' || job.hydrated === true)
 
 	const [editing, setEditing] = useState<EditTarget | null>(null)
 	const editSession = useRef(0)
@@ -374,7 +375,7 @@ export default function TranscriptView({
 						onRename={(name) => queue.renameJob(job.id, name)}
 					/>
 
-					{job.status === 'error' && <p className="mb-8 text-sm text-destructive">{job.error}</p>}
+					<StoppedNotice job={job} dir={interfaceDirection} canRetry={!canTranscribeSaved} />
 
 					{canTranscribeSaved && !query ? (
 						<div className="flex min-h-[46vh] items-center justify-center py-10">
@@ -407,7 +408,7 @@ export default function TranscriptView({
 						<PreparingState job={job} />
 					) : visible.length === 0 ? (
 						<p className="text-sm text-muted-foreground">
-							{query ? m.noMatchingLines() : running ? m.transcriptWillDisplayedShortly() : job.status === 'queued' ? m.loading() : ''}
+							{query ? m.noMatchingLines() : running ? m.transcriptWillDisplayedShortly() : job.status === 'queued' ? m.queued() : ''}
 						</p>
 					) : null}
 

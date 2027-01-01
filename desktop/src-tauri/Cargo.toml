@@ -44,6 +44,8 @@ tokio-util = { version = "0.7", features = ["codec", "io"] }
 bytes = "1"
 # Verify downloaded models against the catalog hash
 sha2 = "0.10"
+# Free space on the drive a model is downloaded to
+fs4 = "0.13"
 once_cell = "1.21.3"
 serde = { version = "^1.0.228", features = ["derive"] }
 url = "2.5.8"
@@ -114,7 +116,7 @@ libc-stdhandle = "=0.1.0"
 objc2 = "0.6.4"
 objc2-app-kit = { version = "0.3.2", features = ["NSApplication", "NSWindow", "NSOpenPanel", "NSSavePanel", "NSPanel"] }
 objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "AVCaptureDevice", "AVMediaFormat", "block2"] }
-objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSString", "NSURL"] }
+objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSError", "NSString", "NSURL", "NSValue"] }
 tauri-nspanel = "2.1.1"
 block2 = "0.6.2"
 # The private TCC framework, for the System Audio Recording permission (system_audio.rs)

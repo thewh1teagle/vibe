@@ -12,7 +12,9 @@ const CONTROLS = 'button, a[href], summary, [role="button"], [role="switch"]'
 export function useSpaceToPlay() {
 	useEffect(() => {
 		// Whether the mouse, rather than the keyboard, moved the focus last.
-		let pointerLed = false
+		// The click that opened this transcript came before the listeners below, so its leftover focus is read here.
+		const focused = document.activeElement?.closest(CONTROLS)
+		let pointerLed = Boolean(focused && !focused.matches(':focus-visible'))
 
 		function onPointerDown() {
 			pointerLed = true
