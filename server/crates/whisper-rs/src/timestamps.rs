@@ -109,7 +109,7 @@ pub(crate) fn compute_token_level_timestamps(
                 // whisper.cpp starts at `t_last` alone. After a pause that puts the
                 // segment's first words in the silence, or at the end of the previous
                 // turn, and diarization then gives them to the previous speaker.
-                tokens[0].t0 = ts.t_last.max(t0);
+                tokens[0].t0 = ts.t_last.min(t1).max(t0);
             }
         }
 
@@ -239,6 +239,16 @@ pub(crate) fn compute_token_level_timestamps(
             }
         }
     }
+
+    // Voice activity can carry the last word past the segment, and a segment that starts
+    // after the audio ends has its words pulled back to that end. Wrapped lines take
+    // their times from these, so either one could end a line before it starts.
+    let mut from = t0;
+    for token in tokens.iter_mut() {
+        token.t0 = token.t0.min(t1).max(from);
+        token.t1 = token.t1.min(t1).max(token.t0);
+        from = token.t1;
+    }
 }
 
 /// Characters in a token's bytes, counted by lead byte as whisper.cpp does: a token can
@@ -275,11 +285,22 @@ fn opens_cjk_line(c: char) -> bool {
 /// Whether a line can end after `line` and the next one open with `rest`.
 fn should_split_on_word(line: &[u8], rest: &[u8], split_on_word: bool) -> bool {
     let after_opening_bracket = || {
-        ["「", "『", "（", "【", "《", "〈"]
+        ["「", "『", "（", "【", "《", "〈", "“", "‘", "("]
             .iter()
             .any(|open| line.ends_with(open.as_bytes()))
     };
     !split_on_word || rest.first() == Some(&b' ') || (first_char(rest).is_some_and(opens_cjk_line) && !after_opening_bracket())
+}
+
+/// Whether a phrase likely opens with `rest`: kanji or katakana after hiragana or a
+/// comma or full stop. Breaking there keeps an ending on its stem (食べる) and a
+/// particle on its noun (先生に), which a break at any other character cuts off. お and
+/// ご are left out: before kanji they open the word (お礼).
+fn opens_cjk_phrase(line: &[u8], rest: &[u8]) -> bool {
+    let hiragana = |c: char| ('\u{3041}'..='\u{3096}').contains(&c);
+    let after = std::str::from_utf8(line).ok().and_then(|line| line.chars().next_back());
+    let after_phrase = after.is_some_and(|c| hiragana(c) && !matches!(c, 'お' | 'ご') || "、。，！？".contains(c));
+    after_phrase && first_char(rest).is_some_and(|c| opens_cjk_line(c) && !hiragana(c))
 }
 
 /// Port of `whisper_wrap_segment`: wrap the last segment in `result` to
@@ -290,6 +311,9 @@ pub(crate) fn wrap_segment(vocab: &Vocab, result: &mut Vec<FullSegment>, max_len
     let mut acc = 0i32;
     // Joined as bytes: a character can be split across two tokens.
     let mut text: Vec<u8> = Vec::new();
+    // The last phrase to open in the second half of the line: its token and where its
+    // text starts. A full Japanese line breaks there instead of inside a word.
+    let mut phrase: Option<(usize, usize)> = None;
 
     let mut i = 0usize;
     while i < segment.tokens.len() {
@@ -309,7 +333,19 @@ pub(crate) fn wrap_segment(vocab: &Vocab, result: &mut Vec<FullSegment>, max_len
                 .collect::<Vec<_>>()
         };
 
-        if acc + cur > max_len && i > 0 && should_split_on_word(&text, &rest(), split_on_word) {
+        if split_on_word && acc * 2 >= max_len && opens_cjk_phrase(&text, &rest()) {
+            phrase = Some((i, text.len()));
+        }
+
+        if acc + cur > max_len && !text.is_empty() && should_split_on_word(&text, &rest(), split_on_word) {
+            let token = match phrase.take() {
+                Some((at, length)) => {
+                    i = at;
+                    text.truncate(length);
+                    segment.tokens[at].clone()
+                }
+                None => token,
+            };
             {
                 let last = result.last_mut().unwrap();
                 last.text = String::from_utf8_lossy(&std::mem::take(&mut text)).into_owned();
@@ -353,6 +389,12 @@ mod tests {
     /// `t0` to `t1` and silent before. `anchors` are `(token, centiseconds)` pairs the
     /// model is sure of.
     fn word_times(t_last: i64, t0: i64, t1: i64, anchors: &[(usize, i64)]) -> Vec<(i64, i64)> {
+        let (_, segment) = timed_segment(t_last, t0, t1, anchors, t1 + 100);
+        segment.tokens[..4].iter().map(|token| (token.t0, token.t1)).collect()
+    }
+
+    /// The segment behind [`word_times`], over audio that ends at `audio_end`.
+    fn timed_segment(t_last: i64, t0: i64, t1: i64, anchors: &[(usize, i64)], audio_end: i64) -> (Vocab, FullSegment) {
         let vocab = Vocab::new([" And", " did", " they", " say"].map(|word| word.into()).to_vec(), 51_864);
         let timestamp = |t: i64| vocab.token_beg + (t / 2) as i32;
         let mut tokens = (0..4)
@@ -379,8 +421,10 @@ mod tests {
             tokens,
             speaker_turn_next: false,
         };
-        let mut energy = vec![0.0; 160 * (t1 as usize + 100)];
-        energy[160 * t0 as usize..160 * t1 as usize].fill(1.0);
+        let loud = t0..t1;
+        let energy = (0..160 * audio_end)
+            .map(|sample| if loud.contains(&(sample / 160)) { 1.0 } else { 0.0 })
+            .collect::<Vec<_>>();
         let mut state = TimestampState {
             t_beg: 0,
             t_last,
@@ -388,7 +432,59 @@ mod tests {
         };
         compute_token_level_timestamps(&vocab, &energy, &mut state, &mut segment, 0.01, 0.01);
         assert_eq!(state.t_last, t1);
-        segment.tokens[..4].iter().map(|token| (token.t0, token.t1)).collect()
+        (vocab, segment)
+    }
+
+    /// The lines of a segment wrapped at every word, as `(start, end)`.
+    fn line_times((vocab, segment): (Vocab, FullSegment)) -> Vec<(i64, i64)> {
+        let mut lines = vec![segment];
+        wrap_segment(&vocab, &mut lines, 1, true);
+        lines.iter().map(|line| (line.t0, line.t1)).collect()
+    }
+
+    #[test]
+    fn no_line_ends_before_it_starts() {
+        for (case, segment) in [
+            (
+                "anchor in the pause before",
+                timed_segment(5708, 5816, 5900, &[(1, 5744)], 6000),
+            ),
+            ("starts after the audio ends", timed_segment(476, 584, 784, &[], 500)),
+            ("has no length", timed_segment(476, 584, 584, &[], 700)),
+            ("ends before the last one did", timed_segment(900, 584, 784, &[], 1000)),
+        ] {
+            let times = line_times(segment);
+            assert_eq!(times.len(), 4, "{case}: {times:?}");
+            assert!(times.iter().all(|(start, end)| start <= end), "{case}: {times:?}");
+            assert!(times.windows(2).all(|pair| pair[0].1 == pair[1].0), "{case}: {times:?}");
+        }
+    }
+
+    #[test]
+    fn the_last_word_ends_with_its_segment() {
+        let vocab = Vocab::new(vec![b" And".to_vec(), b" did".to_vec()], 51_864);
+        let token = |id| TokenData {
+            id,
+            ..TokenData::empty()
+        };
+        let mut segment = FullSegment {
+            t0: 100,
+            t1: 200,
+            text: " And did".into(),
+            no_speech_prob: 0.0,
+            // No closing timestamp, and speech that goes on after the segment.
+            tokens: vec![token(0), token(1)],
+            speaker_turn_next: false,
+        };
+        let mut energy = vec![1.0; 160 * 400];
+        energy[160 * 300..].fill(0.0);
+        let mut state = TimestampState {
+            t_beg: 0,
+            t_last: 100,
+            tid_last: vocab.token_beg,
+        };
+        compute_token_level_timestamps(&vocab, &energy, &mut state, &mut segment, 0.01, 0.01);
+        assert_eq!((segment.tokens[0].t0, segment.tokens[1].t1), (100, 200));
     }
 
     #[test]
@@ -409,6 +505,7 @@ mod tests {
     fn a_segment_that_follows_without_a_pause_starts_where_the_last_ended() {
         assert_eq!(word_times(600, 584, 784, &[])[0].0, 600);
     }
+
     /// The lines `pieces`, one token each, wrap into.
     fn wrapped(pieces: &[&[u8]], max_len: i32) -> Vec<String> {
         let vocab = Vocab::new(pieces.iter().map(|piece| piece.to_vec()).collect(), 51_864);
@@ -465,7 +562,48 @@ mod tests {
     fn a_line_never_opens_with_what_belongs_to_the_one_before() {
         assert_eq!(wrapped_text(&["行く", "。", "ちょ", "っと"], 2), ["行く。", "ちょっと"]);
         assert_eq!(wrapped_text(&["コ", "ー", "ヒ", "ー"], 1), ["コー", "ヒー"]);
-        assert_eq!(wrapped_text(&["彼は", "「", "はい", "」", "と"], 3), ["彼は「はい」", "と"]);
+        assert_eq!(
+            wrapped_text(&["彼は", "「", "はい", "」", "と"], 3),
+            ["彼は", "「はい」", "と"]
+        );
+    }
+
+    #[test]
+    fn a_full_japanese_line_breaks_between_phrases() {
+        assert_eq!(
+            wrapped_text(&["料理", "を", "食", "べる", "こと"], 5),
+            ["料理を", "食べること"]
+        );
+        assert_eq!(
+            wrapped_text(&["今日", "に", "は", "会", "って", "お", "礼"], 8),
+            ["今日には", "会ってお礼"]
+        );
+        // Too early in the line to be worth it: the line fills up instead.
+        assert_eq!(
+            wrapped_text(&["木", "の", "図書", "館", "員", "達"], 5),
+            ["木の図書館", "員達"]
+        );
+    }
+
+    #[test]
+    fn a_first_word_longer_than_the_line_leaves_no_empty_line() {
+        let vocab = Vocab::new(vec![b" Hello".to_vec()], 51_864);
+        let token = |id| TokenData {
+            id,
+            t0: 0,
+            t1: 50,
+            ..TokenData::empty()
+        };
+        let mut result = vec![FullSegment {
+            t0: 0,
+            t1: 50,
+            text: " Hello".into(),
+            no_speech_prob: 0.0,
+            tokens: vec![token(vocab.token_beg), token(0)],
+            speaker_turn_next: false,
+        }];
+        assert_eq!(wrap_segment(&vocab, &mut result, 1, true), 1);
+        assert_eq!(result[0].text, " Hello");
     }
 
     #[test]
