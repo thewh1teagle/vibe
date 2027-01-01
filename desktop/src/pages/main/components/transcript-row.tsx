@@ -18,6 +18,8 @@ export const CENTISECONDS_PER_SECOND = 100
 export interface EditTarget {
 	id: number
 	caret: CaretIntent
+	/** New for every editor opened: deleting a line can hand its id to the one edited next. */
+	session: number
 }
 
 function seekTo(centiseconds: number) {
@@ -144,7 +146,7 @@ const TranscriptRow = memo(function TranscriptRow({
 					{row.sentences.map((sentence, position) =>
 						editing?.id === sentence.id ? (
 							<SegmentEditor
-								key={sentence.id}
+								key={`edit-${editing.session}`}
 								initialText={sentence.text}
 								caret={editing.caret}
 								textSizeClassName={textSizeClass[options.textSize]}

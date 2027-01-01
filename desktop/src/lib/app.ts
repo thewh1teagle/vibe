@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
+import { ask } from '@tauri-apps/plugin-dialog'
 import * as fsExt from '@tauri-apps/plugin-fs'
 import { load } from '@tauri-apps/plugin-store'
+import { m } from '~/paraglide/messages.js'
 import * as config from './config'
 import { NamedPath } from './types'
 
@@ -26,6 +28,11 @@ export async function resetApp() {
 		localStorage.clear()
 		location.href = '/setup'
 	}
+}
+
+/** The only way a button may reset the app: everything is erased, so the user confirms first. */
+export async function askAndResetApp() {
+	if (await ask(m.resetAskDialog(), { kind: 'info' })) await resetApp()
 }
 
 /** Longest title GitHub shows without truncating it in issue lists. */

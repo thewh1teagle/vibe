@@ -86,6 +86,15 @@ jobs:
             - name: Fetch the sidecars for ${{ matrix.target_triple }}
               run: chore setup ${{ matrix.target_triple }}
 
+            # The engine needs the VC++ runtime and its OpenMP library. Without them, or with copies
+            # older than its compiler, it cannot start or crashes, and the redistributable the
+            # installer runs is not always there afterwards. Microsoft allows shipping the DLLs beside
+            # the program, and Windows looks there first.
+            - name: Collect the VC++ runtime (Windows)
+              if: runner.os == 'Windows'
+              shell: pwsh
+              run: ./scripts/collect_vc_runtime.ps1 -Binary "desktop/src-tauri/binaries/vibe-server-${{ matrix.target_triple }}.exe" -Out desktop/src-tauri/vc-runtime
+
             - name: Setup macOS signing env
               if: matrix.platform == 'macos-latest' && inputs.sign-macos
               run: |
@@ -115,6 +124,6 @@ jobs:
                   releaseName: "v__VERSION__"
                   releaseBody: "Release notes: https://thewh1teagle.github.io/vibe/changelog/__VERSION__\n\nSigned and notarized on macOS and Windows."
                   prerelease: true
-                  args: ${{ matrix.args }} ${{ matrix.platform == 'windows-latest' && inputs.sign-windows && '--config src-tauri/tauri.windows.signing.conf.json' || '' }}
+                  args: ${{ matrix.args }} ${{ matrix.platform == 'windows-latest' && '--config src-tauri/tauri.windows.runtime.conf.json' || '' }} ${{ matrix.platform == 'windows-latest' && inputs.sign-windows && '--config src-tauri/tauri.windows.signing.conf.json' || '' }}
                   projectPath: "./desktop"
                   tauriScript: pnpm exec tauri

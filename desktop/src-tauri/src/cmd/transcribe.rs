@@ -5,7 +5,8 @@ use crate::transcript::{Segment, Transcript};
 use eyre::Result;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::io::ErrorKind;
+use std::path::Path;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -234,6 +235,26 @@ async fn loaded_model(server_state: &State<'_, Mutex<ServerState>>) -> Option<cr
     state.process.as_ref().and_then(|process| process.loaded_model()).cloned()
 }
 
+/// Refuses an input that cannot be read, naming the real reason. `Path::exists` is also false for a
+/// file behind a permission or a drive error, which used to be reported as a missing file.
+fn check_input_file(path: &Path) -> Result<(), CommandError> {
+    let refuse = |message: String| CommandError {
+        code: "invalid_request".to_string(),
+        message,
+    };
+    let unreadable = |error: std::io::Error| {
+        refuse(match error.kind() {
+            ErrorKind::NotFound => format!("Audio file not found: {}", path.display()),
+            ErrorKind::PermissionDenied => format!("No permission to read the file: {}", path.display()),
+            _ => format!("Could not read the file ({error}): {}", path.display()),
+        })
+    };
+    if !std::fs::metadata(path).map_err(unreadable)?.is_file() {
+        return Err(refuse(format!("Path is not a file: {}", path.display())));
+    }
+    std::fs::File::open(path).map(drop).map_err(unreadable)
+}
+
 #[tauri::command]
 pub async fn transcribe(
     app_handle: tauri::AppHandle,
@@ -242,20 +263,7 @@ pub async fn transcribe(
     transcription_id: Option<String>,
     server_state: State<'_, Mutex<ServerState>>,
 ) -> Result<Transcript, CommandError> {
-    // Validate file exists before attempting transcription
-    let audio_path = PathBuf::from(&options.path);
-    if !audio_path.exists() {
-        return Err(CommandError {
-            code: "invalid_request".to_string(),
-            message: format!("Audio file not found: {}", options.path),
-        });
-    }
-    if !audio_path.is_file() {
-        return Err(CommandError {
-            code: "invalid_request".to_string(),
-            message: format!("Path is not a file: {}", options.path),
-        });
-    }
+    check_input_file(Path::new(&options.path))?;
 
     let abort = Arc::new(AtomicBool::new(false));
     let _abort_listener = AbortListener::register(&app_handle, transcription_id.clone(), abort.clone());
@@ -525,8 +533,8 @@ async fn run_attempt(
 #[cfg(test)]
 mod tests {
     use super::{
-        abort_targets, next_unless_aborted, should_retry_cpu_crash, should_retry_on_cpu, unless_aborted, AttemptError,
-        CommandError, Failure, Recovery, Retries, Setup,
+        abort_targets, check_input_file, next_unless_aborted, should_retry_cpu_crash, should_retry_on_cpu, unless_aborted,
+        AttemptError, CommandError, Failure, Recovery, Retries, Setup,
     };
     use crate::cmd::config::CpuVariant;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -540,6 +548,29 @@ mod tests {
             code: code.to_string(),
             message: message.to_string(),
         }
+    }
+
+    #[test]
+    fn a_missing_file_and_a_folder_are_named_as_such() {
+        let folder = std::env::temp_dir();
+        let missing = check_input_file(&folder.join("vibe-no-such-file.wav")).unwrap_err();
+        assert_eq!(missing.code, "invalid_request");
+        assert!(missing.message.starts_with("Audio file not found"), "{}", missing.message);
+        let not_a_file = check_input_file(&folder).unwrap_err();
+        assert!(not_a_file.message.starts_with("Path is not a file"), "{}", not_a_file.message);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_may_not_be_read_is_not_reported_missing() {
+        use std::os::unix::fs::PermissionsExt;
+        let file = std::env::temp_dir().join(format!("vibe-locked-{}.wav", crate::ffmpeg::random_string(10)));
+        std::fs::write(&file, b"x").unwrap();
+        assert!(check_input_file(&file).is_ok());
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let locked = check_input_file(&file).unwrap_err();
+        std::fs::remove_file(&file).unwrap();
+        assert!(locked.message.starts_with("No permission to read"), "{}", locked.message);
     }
 
     #[test]
