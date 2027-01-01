@@ -35,12 +35,13 @@ export const CONFIG_KEYS = {
 	unloadTimeoutMinutes: 'model.unloadTimeoutMinutes',
 	// Which build of the engine's CPU backend to run: auto, avx2, baseline, or sse. Read by Rust at spawn.
 	cpuVariant: 'server.cpuVariant',
+	// The lower build Rust moved to after crashes, `{ version, from, to }`. Undone when the version changes.
+	cpuVariantFallback: 'server.cpuVariantFallback',
 	modelPromptDismissed: 'model.downloadPromptDismissed',
 
 	// Transcription
 	modelOptions: 'transcription.modelOptions',
 	ffmpegOptions: 'transcription.ffmpegOptions',
-	advancedOptions: 'transcription.advancedOptions',
 	recentLanguages: 'transcription.recentLanguages',
 	diarizeEnabled: 'transcription.recognizeSpeakers',
 	stableTimestampsEnabled: 'transcription.stableTimestamps',
@@ -76,6 +77,8 @@ export const CONFIG_KEYS = {
 	showSpeakers: 'transcript.showSpeakers',
 	transcriptLines: 'transcript.lines',
 	exportOptions: 'transcript.exportOptions',
+	/** Where the last export was saved; the next one is suggested there. */
+	exportFolder: 'transcript.exportFolder',
 	textFormatTranscript: 'transcript.exportFormat',
 	textFormatSummary: 'transcript.summaryExportFormat',
 	transcriptTab: 'transcript.tab',
@@ -133,7 +136,6 @@ export const LEGACY_LOCAL_STORAGE_KEYS: Record<string, ConfigKey> = {
 	'vibe:model-download-prompt-dismissed': CONFIG_KEYS.modelPromptDismissed,
 	prefs_modal_args: CONFIG_KEYS.modelOptions,
 	prefs_ffmpeg_options: CONFIG_KEYS.ffmpegOptions,
-	prefs_advanced_transcribe_options: CONFIG_KEYS.advancedOptions,
 	prefs_recent_languages: CONFIG_KEYS.recentLanguages,
 	prefs_diarize_enabled: CONFIG_KEYS.diarizeEnabled,
 	prefs_stable_timestamps_enabled: CONFIG_KEYS.stableTimestampsEnabled,

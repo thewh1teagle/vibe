@@ -38,6 +38,7 @@ function decimalsOf(step: number) {
  */
 export default function NumberField({ value, onChange, min, max, step = 1, suffix, format, className, ...rest }: NumberFieldProps) {
 	const [draft, setDraft] = useState<string | null>(null)
+	const cancelled = useRef(false)
 	const repeat = useRef<{ delay?: number; interval?: number }>({})
 
 	const decimals = decimalsOf(step)
@@ -69,7 +70,7 @@ export default function NumberField({ value, onChange, min, max, step = 1, suffi
 	useEffect(() => stopRepeating, [])
 
 	function commit() {
-		if (draft === null) return
+		if (draft === null || cancelled.current) return
 		const parsed = Number(draft.replace(',', '.'))
 		setDraft(null)
 		// Anything unreadable leaves the setting where it was rather than snapping it to zero.
@@ -101,6 +102,7 @@ export default function NumberField({ value, onChange, min, max, step = 1, suffi
 
 			<span className="flex min-w-0 flex-1 items-baseline justify-center gap-1">
 				<input
+					data-own-escape
 					inputMode="decimal"
 					autoComplete="off"
 					role="spinbutton"
@@ -110,6 +112,7 @@ export default function NumberField({ value, onChange, min, max, step = 1, suffi
 					aria-label={rest['aria-label']}
 					value={display}
 					onFocus={(event) => {
+						cancelled.current = false
 						setDraft(String(value))
 						event.currentTarget.select()
 					}}
@@ -122,6 +125,8 @@ export default function NumberField({ value, onChange, min, max, step = 1, suffi
 							event.currentTarget.blur()
 						} else if (event.key === 'Escape') {
 							event.preventDefault()
+							// The blur below would otherwise save the draft this key throws away.
+							cancelled.current = true
 							setDraft(null)
 							event.currentTarget.blur()
 						} else if (event.key === 'ArrowUp') {

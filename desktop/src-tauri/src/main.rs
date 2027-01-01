@@ -9,8 +9,11 @@ mod config_watcher;
 mod crash;
 mod diagnostics;
 mod dictation_indicator;
+mod disk_space;
 mod error;
 mod ffmpeg;
+#[cfg(test)]
+mod fs_scope_tests;
 mod handoff;
 mod keepawake;
 mod logging;
@@ -36,6 +39,9 @@ mod custom_protocol;
 // Compiled for tests everywhere, so its logic is checked on the machines that build it.
 #[cfg(any(target_os = "linux", test))]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod linux_graphics;
+#[cfg(any(target_os = "linux", test))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod linux_media;
 
 use eyre::{eyre, Result};
@@ -55,7 +61,10 @@ async fn main() -> Result<()> {
 
     // Before any window: WebKit's processes inherit the environment they are spawned with.
     #[cfg(target_os = "linux")]
-    linux_media::enable_asset_playback();
+    {
+        linux_graphics::avoid_nvidia_wayland_crash();
+        linux_media::enable_asset_playback();
+    }
 
     #[allow(unused_mut)]
     let mut builder = tauri::Builder::default()
@@ -77,14 +86,17 @@ async fn main() -> Result<()> {
             // needs only the package version and a handle.
             analytics::init(app);
             setup::setup(app)?;
-            analytics::track_event(app, analytics::events::APP_STARTED);
+            if !cli::is_cli_detected() {
+                analytics::track_event(app, analytics::events::APP_STARTED);
+            }
 
             Ok(())
         })
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(!StateFlags::VISIBLE)
-                .with_denylist(&["meeting-prompt"])
+                // The floating windows have one size and are placed each time they are shown.
+                .with_denylist(&["meeting-prompt", "dictation-indicator", "recording-indicator"])
                 .build(),
         )
         .plugin(tauri_plugin_store::Builder::default().build())
@@ -131,6 +143,8 @@ async fn main() -> Result<()> {
             tray::set_tray,
             cmd::transcribe::transcribe,
             cmd::files::glob_files,
+            cmd::files::is_folder_available,
+            cmd::files::missing_files,
             cmd::files::pick_media_paths,
             cmd::download::download_model,
             cmd::download::check_model_files,
@@ -232,7 +246,10 @@ fn on_exit(app: &tauri::AppHandle) {
         // before anything below can take time or the process goes away.
         recorder::flush_on_exit(app);
 
-        analytics::track_event_handle(app, analytics::events::APP_EXITED);
+        analytics::track_unfinished_transcriptions(app);
+        if !cli::is_cli_detected() {
+            analytics::track_event_handle(app, analytics::events::APP_EXITED);
+        }
         // Bounded: a slow or unreachable ingest host must not hold up quitting.
         analytics::flush_events_bounded(std::time::Duration::from_secs(2));
     }

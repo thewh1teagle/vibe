@@ -52,15 +52,15 @@ export const mediaMiscHandlers: CommandHandlerMap = {
 
 	// --- Paths / files ----------------------------------------------------------
 
+	missing_files: () => [] as string[],
+
 	glob_files: (args) => {
 		const folder = String(args?.folder ?? '')
 		const patterns = Array.isArray(args?.patterns) ? (args.patterns as unknown[]).map(String) : []
-		const recursive = Boolean(args?.recursive)
 		const prefix = folder.replace(/\/+$/, '')
 
 		return [...virtualFs.keys()].filter((path) => {
 			if (!path.startsWith(`${prefix}/`)) return false
-			if (!recursive && dirname(path) !== prefix) return false
 			if (patterns.length === 0) return true
 			return patterns.some((pattern) => {
 				const ext = pattern.replace(/^\*?\.?/, '').toLowerCase()
@@ -68,6 +68,8 @@ export const mediaMiscHandlers: CommandHandlerMap = {
 			})
 		})
 	},
+
+	is_folder_available: (args) => [...virtualFs.keys()].some((path) => path.startsWith(`${String(args?.path ?? '')}/`)),
 
 	get_save_path: (args) => {
 		const targetExt = String(args?.targetExt ?? 'txt')

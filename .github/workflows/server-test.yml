@@ -97,3 +97,20 @@ jobs:
         shell: pwsh
         run: |
           .\${{ matrix.binary }} transcribe models\ggml-tiny.bin samples\jfk.wav
+
+      # An x86_64 binary carries three CPU backends and picks one from CPUID, so the runs
+      # above only ever reach the AVX2 one. Force each of them, without the GPU.
+      - name: Run every CPU backend build (x86_64)
+        if: runner.arch == 'X64'
+        shell: bash
+        run: |
+          failed=""
+          for variant in avx2 baseline sse; do
+            echo "::group::${variant}"
+            code=0
+            VIBE_SERVER_CPU_VARIANT="${variant}" "./${BINARY}" transcribe --no-gpu models/ggml-tiny.bin samples/jfk.wav || code=$?
+            echo "exit code: ${code}"
+            echo "::endgroup::"
+            if [ "${code}" -ne 0 ]; then failed="${failed} ${variant}(${code})"; fi
+          done
+          if [ -n "${failed}" ]; then echo "::error::CPU backends that failed:${failed}"; exit 1; fi
