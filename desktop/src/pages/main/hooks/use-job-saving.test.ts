@@ -104,6 +104,9 @@ describe('running a stopped file again', () => {
 		expect(job().status).toBe('done')
 		expect(mocks.save).toHaveBeenCalledTimes(1)
 		expect(mocks.update).toHaveBeenCalledExactlyOnceWith(saved.recordPath, lines('one', 'two', 'three'), undefined)
+		// The partial text was not exported, and the finished one is, once.
+		expect(mocks.exported).toHaveBeenCalledTimes(1)
+		expect(mocks.exported.mock.calls[0][0]).toMatchObject({ segments: lines('one', 'two', 'three') })
 	})
 
 	it('a retry cancelled early brings back the longer text and leaves the saved file alone', async () => {
