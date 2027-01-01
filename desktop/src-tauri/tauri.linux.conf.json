@@ -3,12 +3,14 @@
 	"bundle": {
 		"linux": {
 			"deb": {
+				"desktopTemplate": "vibe.desktop.hbs",
 				"depends": ["ffmpeg", "libxdo-dev", "libgomp1"],
 				"files": {
 					"/usr/lib/vibe/gstreamer-1.0/libgsttauriasset.so": "gstreamer/libgsttauriasset.so"
 				}
 			},
 			"rpm": {
+				"desktopTemplate": "vibe.desktop.hbs",
 				"depends": ["libxdo.so.3()(64bit)", "libgomp.so.1()(64bit)"],
 				"files": {
 					"/usr/lib/vibe/gstreamer-1.0/libgsttauriasset.so": "gstreamer/libgsttauriasset.so"
