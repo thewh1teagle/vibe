@@ -6,8 +6,10 @@ import { m } from '~/paraglide/messages.js'
 import AudioDeviceInput from '~/components/audio-device-input'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
+import { ShortcutHint } from '~/components/shortcut-hint'
 import { Spinner } from '~/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
+import { ariaShortcut, type AppShortcut } from '~/lib/app-shortcut'
 import { cn } from '~/lib/style'
 import { parseMediaLinks } from '~/lib/ytdlp'
 import { useRecordingController } from '~/providers/recording'
@@ -16,7 +18,19 @@ import QuietRow from './quiet-row'
 import RecordLive from './record-live'
 
 /** One segment of the joined source switcher: icon-only keys, the active one reads as raised. */
-function Segment({ active, label, onClick, children }: { active?: boolean; label: string; onClick: () => void; children: React.ReactNode }) {
+function Segment({
+	active,
+	label,
+	shortcut,
+	onClick,
+	children,
+}: {
+	active?: boolean
+	label: string
+	shortcut?: AppShortcut
+	onClick: () => void
+	children: React.ReactNode
+}) {
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>
@@ -32,7 +46,10 @@ function Segment({ active, label, onClick, children }: { active?: boolean; label
 					{children}
 				</button>
 			</TooltipTrigger>
-			<TooltipContent side="bottom">{label}</TooltipContent>
+			<TooltipContent side="bottom">
+				{label}
+				{shortcut && <ShortcutHint name={shortcut} />}
+			</TooltipContent>
 		</Tooltip>
 	)
 }
@@ -75,7 +92,7 @@ function RecordPanel() {
 				disabled={!preference.modelPath || recording.phase === 'starting' || (!recording.inputDevice && !recording.outputDevice)}
 				className="h-10 w-full rounded-xl disabled:opacity-40">
 				{recording.phase === 'starting' ? <Spinner className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-				{m.startRecord()}
+				{preference.autoTranscribeAfterRecording ? m.startRecord() : m.startRecording()}
 			</Button>
 		</div>
 	)
@@ -267,7 +284,7 @@ export default function IdleHero() {
 		<div className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center gap-5 px-6 pt-4 pb-[30vh]">
 			{/* Joined source switcher: one control, three keys; the active source replaces the drop area. */}
 			<div className="mx-auto inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 p-1">
-				<Segment active={panel === 'none'} label={m.fromFile()} onClick={() => selectPanel('none')}>
+				<Segment active={panel === 'none'} label={m.fromFile()} shortcut="open" onClick={() => selectPanel('none')}>
 					<FolderOpen className="h-[18px] w-[18px]" />
 				</Segment>
 				<Segment active={panel === 'record'} label={m.record()} onClick={() => selectPanel('record')}>
@@ -285,6 +302,7 @@ export default function IdleHero() {
 						<motion.button
 							key="drop"
 							type="button"
+							aria-keyshortcuts={ariaShortcut('open')}
 							onClick={() => void browse()}
 							initial={{ opacity: 0, y: 6 }}
 							animate={{ opacity: 1, y: 0 }}

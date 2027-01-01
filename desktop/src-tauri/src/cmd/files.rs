@@ -1,34 +1,51 @@
 use crate::error::CommandResult;
-use eyre::{ContextCompat, Result};
+use eyre::ContextCompat;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
+/// Deeper than any real folder of recordings; only a broken or looping file system gets there.
+const MAX_FOLDER_DEPTH: usize = 64;
+
 #[tauri::command]
-pub async fn glob_files(folder: String, patterns: Vec<String>, recursive: bool) -> Vec<String> {
+pub async fn glob_files(folder: String, patterns: Vec<String>) -> CommandResult<Vec<String>> {
+    Ok(tokio::task::spawn_blocking(move || media_files_in(Path::new(&folder), &patterns)).await?)
+}
+
+/// Every matching file in the folder and its subfolders, sorted by path. Hidden files and folders
+/// are left out: they hold trash, caches and macOS' `._` companions, never something the user meant
+/// to pick. Links to folders are not followed: one pointing back up would list every file again.
+fn media_files_in(folder: &Path, patterns: &[String]) -> Vec<String> {
     let mut files = Vec::new();
+    let mut pending = vec![(folder.to_path_buf(), 0)];
 
-    let search_pattern = if recursive {
-        format!("{}/**/*", folder)
-    } else {
-        format!("{}/*", folder)
-    };
-
-    match glob::glob(&search_pattern) {
-        Ok(paths) => {
-            for entry in paths.filter_map(Result::ok) {
-                if entry.is_file() && has_matching_extension(&entry, &patterns) {
-                    if let Ok(path_str) = entry.into_os_string().into_string() {
-                        files.push(path_str);
-                    }
+    while let Some((current, depth)) = pending.pop() {
+        // A picked file lands here too when its type is not supported; it is no folder, so it adds nothing.
+        let Ok(entries) = std::fs::read_dir(&current) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            // The entry's own type, so a link counts as a link and not as the folder behind it.
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            let path = entry.path();
+            if file_type.is_dir() {
+                if depth < MAX_FOLDER_DEPTH {
+                    pending.push((path, depth + 1));
+                }
+            } else if has_matching_extension(&path, patterns) && path.is_file() {
+                if let Ok(path) = path.into_os_string().into_string() {
+                    files.push(path);
                 }
             }
         }
-        Err(e) => {
-            eprintln!("Failed to read pattern {}: {}", search_pattern, e);
-        }
     }
 
+    files.sort();
     files
 }
 
@@ -42,6 +59,18 @@ fn has_matching_extension(path: &Path, patterns: &[String]) -> bool {
     patterns
         .iter()
         .any(|pattern| pattern.trim_start_matches('.').eq_ignore_ascii_case(extension))
+}
+
+/// The given paths where nothing is found: moved, deleted, or on a drive that is not connected (the
+/// system answers the same for all three). A file Vibe may not read is not one of them: it fails
+/// later with its own error.
+#[tauri::command]
+pub async fn missing_files(paths: Vec<String>) -> Vec<String> {
+    paths.into_iter().filter(|path| is_missing(Path::new(path))).collect()
+}
+
+fn is_missing(path: &Path) -> bool {
+    matches!(std::fs::metadata(path), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
 }
 
 #[tauri::command]
@@ -175,8 +204,27 @@ fn macos_open_panel(extensions: &[String]) -> Option<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::has_matching_extension;
+    use super::{has_matching_extension, is_missing, media_files_in};
     use std::path::Path;
+
+    #[test]
+    fn finds_media_in_subfolders_and_skips_hidden_ones() {
+        let root = std::env::temp_dir().join(format!("vibe-folder-input-{}", std::process::id()));
+        // Brackets were once read as pattern syntax, which hid the whole folder.
+        let folder = root.join("Talks [2026]");
+        for file in ["top.mp3", "a/b/deep.MP3", "a/notes.txt", "a/._deep.mp3", ".cache/old.mp3"] {
+            let path = folder.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"").unwrap();
+        }
+        // A link back to the top must not list everything again.
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&folder, folder.join("a/up")).unwrap();
+        let found = media_files_in(&folder, &["mp3".to_string()]);
+        let expected = [folder.join("a/b/deep.MP3"), folder.join("top.mp3")];
+        assert_eq!(found, expected.map(|path| path.to_str().unwrap().to_string()));
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn matches_the_extension_whatever_its_case() {
@@ -191,5 +239,35 @@ mod tests {
         let patterns = vec!["mp3".to_string()];
         assert!(!has_matching_extension(Path::new("/tmp/notesmp3"), &patterns));
         assert!(!has_matching_extension(Path::new("/tmp/notes.pdf"), &patterns));
+    }
+
+    fn test_folder(name: &str) -> std::path::PathBuf {
+        let folder = std::env::temp_dir().join(format!("vibe-files-{name}-{}", crate::ffmpeg::random_string(10)));
+        std::fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    #[test]
+    fn only_a_file_that_is_gone_counts_as_missing() {
+        let folder = test_folder("missing");
+        let file = folder.join("a.wav");
+        assert!(is_missing(&file));
+        std::fs::write(&file, b"x").unwrap();
+        assert!(!is_missing(&file));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_behind_a_closed_folder_is_not_missing() {
+        use std::os::unix::fs::PermissionsExt;
+        let closed = test_folder("closed");
+        let file = closed.join("a.wav");
+        std::fs::write(&file, b"x").unwrap();
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let missing = is_missing(&file);
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::remove_dir_all(&closed).unwrap();
+        assert!(!missing);
     }
 }

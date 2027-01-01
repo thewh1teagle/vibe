@@ -34,7 +34,7 @@ export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>)
 	/** Links waiting under the box, added by pasting several at once or with the add button. */
 	const [queuedLinks, setQueuedLinks] = useState<string[]>([])
 	const cancelYtDlpRef = useRef(false)
-	const switchingToLinkRef = useRef(false)
+	const checkingYtDlpRef = useRef(false)
 
 	useEffect(() => {
 		const unlisten = listen<number>('ytdlp-progress', ({ payload }) => {
@@ -105,17 +105,12 @@ export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>)
 		})
 	}
 
-	async function switchToLinkTab() {
-		if (switchingToLinkRef.current) return
-		switchingToLinkRef.current = true
+	/** Makes sure yt-dlp is on disk, offering to install it when it is not. `null` when it still is not. */
+	async function ensureYtDlp(): Promise<'present' | 'installed' | null> {
+		if (checkingYtDlpRef.current) return null
+		checkingYtDlpRef.current = true
 		try {
-			// Only a missing binary may hold up the tab — the feature cannot work without it. An
-			// update is a background matter, so the tab opens first and the check runs behind it.
-			if (await ytDlp.exists()) {
-				preference.setHomeTab('link')
-				void offerYtDlpUpdate()
-				return
-			}
+			if (await ytDlp.exists()) return 'present'
 
 			const confirmed = await dialog.ask(m.askForInstallYtdlpMessage(), {
 				title: m.askForInstallYtdlpTitle(),
@@ -123,7 +118,7 @@ export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>)
 				cancelLabel: m.cancel(),
 				okLabel: m.installNow(),
 			})
-			if (!confirmed) return
+			if (!confirmed) return null
 
 			let latestVersion: string | null = null
 			try {
@@ -131,12 +126,20 @@ export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>)
 			} catch (error) {
 				console.error('Failed to fetch latest yt-dlp version', error)
 			}
-			if (await installYtDlp(latestVersion ?? preference.ytDlpVersion ?? FALLBACK_YTDLP_VERSION)) {
-				preference.setHomeTab('link')
-			}
+			const installed = await installYtDlp(latestVersion ?? preference.ytDlpVersion ?? FALLBACK_YTDLP_VERSION)
+			return installed ? 'installed' : null
 		} finally {
-			switchingToLinkRef.current = false
+			checkingYtDlpRef.current = false
 		}
+	}
+
+	async function switchToLinkTab() {
+		// Only a missing binary may hold up the tab — the feature cannot work without it. An
+		// update is a background matter, so the tab opens first and the check runs behind it.
+		const ytDlpState = await ensureYtDlp()
+		if (!ytDlpState) return
+		preference.setHomeTab('link')
+		if (ytDlpState === 'present') void offerYtDlpUpdate()
 	}
 
 	/**
@@ -165,9 +168,19 @@ export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>)
 	async function downloadAudio() {
 		const urls = pendingLinks
 		if (!urls.length) return
-		// Anything in the box that is not a link is left there rather than silently dropped.
-		setAudioUrl(ytDlp.splitMediaLinks(audioUrl).rest.join(' '))
-		setQueuedLinks([])
+		// The tab is remembered between runs, and the binary may be gone since it was opened
+		// (antivirus, a cleanup). The links stay where they are until it is back.
+		const ytDlpState = await ensureYtDlp()
+		if (!ytDlpState) return
+		// Anything in the box that is not one of these links is left there rather than silently
+		// dropped; installing takes a while, so more may have been typed by now.
+		setAudioUrl((current) =>
+			current
+				.split(/\s+/)
+				.filter((token) => !urls.includes(token))
+				.join(' '),
+		)
+		setQueuedLinks((current) => current.filter((link) => !urls.includes(link)))
 		cancelYtDlpRef.current = false
 		setDownloadingAudio(true)
 		const downloaded: string[] = []
@@ -205,15 +218,28 @@ export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>)
 		}
 
 		if (!failed.length) return
+		const reasons = failed.map(({ url, error }) => ({ url, error, reason: ytDlp.linkFailureMessage(error) }))
 		if (!downloaded.length) {
-			setErrorModal?.({ log: failed.map(({ url, error }) => `${url}\n${String(error)}`).join('\n\n'), open: true })
+			if (reasons.every(({ reason }) => reason !== null)) {
+				// The site or the link is the problem, so there is nothing to report as a bug.
+				const [only] = reasons
+				notify.error(reasons.length === 1 ? only.reason : m.linksSkipped({ count: String(failed.length), total: String(urls.length) }), {
+					description: reasons.length === 1 ? only.url : reasons.map(({ url, reason }) => `${url}\n${reason}`).join('\n'),
+					descriptionClassName: 'whitespace-pre-line break-words',
+					position: 'bottom-center',
+					duration: 15000,
+				})
+			} else {
+				setErrorModal?.({ log: failed.map(({ url, error }) => `${url}\n${String(error)}`).join('\n\n'), open: true })
+			}
 			// A site that stopped working is usually an extractor yt-dlp has already fixed, so this
 			// is the moment the update is worth interrupting for — throttle and "later" don't apply.
-			void offerYtDlpUpdate(true)
+			if (ytDlpState === 'present') void offerYtDlpUpdate(true)
 			return
 		}
 		notify.warning(m.linksSkipped({ count: String(failed.length), total: String(urls.length) }), {
-			description: failed.map(({ url }) => url).join('\n'),
+			description: reasons.map(({ url, error, reason }) => `${url}\n${reason ?? ytDlp.linkFailureLine(error)}`).join('\n'),
+			descriptionClassName: 'whitespace-pre-line break-words',
 			position: 'bottom-center',
 			duration: 10000,
 		})

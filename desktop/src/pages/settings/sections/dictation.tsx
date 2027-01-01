@@ -1,22 +1,14 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { Clipboard, TextCursorInput } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import ShortcutRecorder from '~/components/shortcut-recorder'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select'
 import { Switch } from '~/components/ui/switch'
 import { getDefaultHotkeyShortcut, useHotkeyProvider, type HotkeyActivationMode, type HotkeyOutputMode } from '~/providers/hotkey'
-import { SettingsGroup, SettingsNote, SettingsRow, type SettingsViewModel } from './shared'
+import { rowControlClass, SettingsGroup, SettingsNote, SettingsRow, type SettingsViewModel } from './shared'
 import { AiTaskLink } from './ai'
 import { getDictationIndicatorEnabled, setDictationIndicatorEnabled } from '~/lib/dictation-indicator'
 
-function SegmentedControl<T extends string>({
-	value,
-	options,
-	onChange,
-}: {
-	value: T
-	options: { value: T; label: string; icon?: ReactNode }[]
-	onChange: (v: T) => void
-}) {
+function SegmentedControl<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
 	return (
 		<div className="flex items-center gap-1 rounded-lg border border-border/65 bg-muted/40 p-0.5">
 			{options.map((option) => (
@@ -27,7 +19,6 @@ function SegmentedControl<T extends string>({
 					className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
 						value === option.value ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
 					}`}>
-					{option.icon}
 					{option.label}
 				</button>
 			))}
@@ -58,9 +49,10 @@ export function DictationSection({ vm, onOpenCleanup }: { vm: SettingsViewModel;
 		{ value: 'push-to-talk', label: m.hotkeyActivationPushToTalk() },
 		{ value: 'toggle', label: m.hotkeyActivationToggle() },
 	]
-	const outputOptions: { value: HotkeyOutputMode; label: string; icon: ReactNode }[] = [
-		{ value: 'clipboard', label: m.hotkeyOutputClipboard(), icon: <Clipboard aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /> },
-		{ value: 'type', label: m.hotkeyOutputType(), icon: <TextCursorInput aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /> },
+	const outputOptions: { value: HotkeyOutputMode; label: string }[] = [
+		{ value: 'clipboard', label: m.hotkeyOutputClipboard() },
+		{ value: 'type', label: m.hotkeyOutputType() },
+		{ value: 'both', label: m.hotkeyOutputBoth() },
 	]
 	return (
 		<div className="space-y-6">
@@ -103,7 +95,19 @@ export function DictationSection({ vm, onOpenCleanup }: { vm: SettingsViewModel;
 			{hotkey.hotkeyEnabled && (
 				<SettingsGroup title={m.settingsDictationOutput()}>
 					<SettingsRow label={m.hotkeyOutputMode()}>
-						<SegmentedControl value={hotkey.hotkeyOutputMode} options={outputOptions} onChange={hotkey.setHotkeyOutputMode} />
+						{/* A menu, not segments: three translated labels do not fit beside the row's label. */}
+						<Select value={hotkey.hotkeyOutputMode} onValueChange={(value: HotkeyOutputMode) => hotkey.setHotkeyOutputMode(value)}>
+							<SelectTrigger className={`w-56 ${rowControlClass}`}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{outputOptions.map((option) => (
+									<SelectItem key={option.value} value={option.value}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</SettingsRow>
 
 					<SettingsRow label={m.normalizeHotkeyOutput()} description={m.normalizeHotkeyOutputInfo()}>
