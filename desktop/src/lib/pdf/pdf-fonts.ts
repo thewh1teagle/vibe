@@ -48,9 +48,15 @@ const coverage = (Font: Store, family: string, fontWeight: number) => {
 
 let loads = 0
 
+interface ShapedGlyph {
+	codePoints: number[]
+	advanceWidth: number
+	_metrics?: object
+}
+
 interface ShapingFont {
 	_glyphs: object
-	getGlyph: (...args: unknown[]) => { codePoints: number[] }
+	getGlyph: (id: number, ...args: unknown[]) => ShapedGlyph | null
 	layout: (text: string, ...args: unknown[]) => { glyphs: { codePoints: number[] }[] }
 }
 
@@ -70,9 +76,16 @@ function correctShaping(Font: Store, fontFamily: string, fontWeight: number) {
 	if (corrected.has(data)) return
 	corrected.add(data)
 	const getGlyph = data.getGlyph.bind(data)
-	data.getGlyph = (...args) => {
+	const measured = new Map<number, ShapedGlyph>()
+	data.getGlyph = (id, ...args) => {
 		data._glyphs = {}
-		return getGlyph(...args)
+		const glyph = getGlyph(id, ...args)
+		const first = measured.get(id)
+		if (!glyph) return glyph
+		if (!first) measured.set(id, glyph)
+		// Measuring decodes the outline and keeps it, which adds up over a long transcript: once per glyph is enough.
+		else if (first.advanceWidth >= 0) glyph._metrics = first._metrics
+		return glyph
 	}
 	const layout = data.layout.bind(data)
 	data.layout = (text, ...args) => {

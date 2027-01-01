@@ -17,6 +17,11 @@ describe('line breaks', () => {
 		expect(pieces('слово, и ещё')).toEqual(['слово, ', 'и ', 'ещё'])
 	})
 
+	it('lets a long link or file name break, after a separator where it can', () => {
+		expect(pieces('Запись_совещания_отдела_продаж_2026 и')).toEqual(['Запись_совещания_отдела_', 'продаж_', '2026 ', 'и'])
+		expect(pieces('а'.repeat(60)).map((piece) => piece.length)).toEqual([24, 24, 12])
+	})
+
 	it('finds words in Thai', () => {
 		expect(pieces('สวัสดีชาวโลก').length).toBeGreaterThan(1)
 		expect(pieces('สวัสดีชาวโลก').join('')).toBe('สวัสดีชาวโลก')

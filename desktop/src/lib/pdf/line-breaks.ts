@@ -27,6 +27,10 @@ const IS_DICTIONARY = new RegExp(`^[${DICTIONARY}]`, 'u')
 const NOT_FIRST = /^[、。，．・：；？！）」』】〉》〕］｝〗〙〛ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ々ゝゞヽヾ’”…‥,.:;?!)\]}%]/u
 const NOT_LAST = /[（「『【〈《〔［｛〖〘〚‘“([{]$/u
 
+/** A link or a file name too long to trust to one line, and the parts it may fall into: after a separator if there is one. */
+const LONG = /[^\s]{25,}/gu
+const PART = /(?:[^\s]{1,23}[/_.?&=-]|[^\s]{1,24})\p{M}*/gu
+
 interface WordSegmenter {
 	segment: (text: string) => Iterable<{ segment: string }>
 }
@@ -44,7 +48,12 @@ export function markBreaks(text: string) {
 	let marked = ''
 	for (const piece of pieces) {
 		const breakable = marked !== '' && piece.trim() !== '' && !NOT_LAST.test(marked) && !(NOT_FIRST.test(piece) && !marked.endsWith(SPACE))
-		marked += (breakable ? BREAK : '') + piece.split(' ').join(SPACE)
+		marked +=
+			(breakable ? BREAK : '') +
+			piece
+				.replace(LONG, (run) => (run.match(PART) ?? []).join(BREAK))
+				.split(' ')
+				.join(SPACE)
 	}
 	return marked
 }
