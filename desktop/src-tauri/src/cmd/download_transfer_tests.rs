@@ -691,7 +691,7 @@ async fn refusing_a_changed_file_keeps_the_old_part_and_its_validator() {
     };
     write_meta(&partial, &old);
     // The size comes from the server here, and the 4000 old bytes would be given back.
-    let refused = run_on(|_| Some(5_000), &[server.url.clone()], &partial, None, false).await;
+    let refused = run_on(|_| Some(5_000), std::slice::from_ref(&server.url), &partial, None, false).await;
     let error = format!("{:?}", refused.end.unwrap_err());
     assert_eq!(error, "DiskFull(DiskFull { needed: Some(10000), available: 9000 })");
     assert_eq!(std::fs::read(&partial).unwrap(), data(4_000, 1));

@@ -148,13 +148,15 @@ export function downloadStoppedMessage(error: unknown): string | null {
 	if (isDownloadInterrupted(error)) return m.downloadConnectionLost()
 	const full = downloadDiskFull(error)
 	if (!full) return null
-	if (full.needed === null) return m.queueDiskFullTitle()
+	// Without an amount when none would help: the size is unknown, or a write failed although the
+	// drive reports enough room (a quota, space macOS had not released yet).
+	if (full.needed === null || full.available >= full.needed) return m.queueDiskFullTitle()
 	// Isolated: sizes and paths read left to right inside a right-to-left sentence too.
 	const ltr = (text: string) => `\u2066${text}\u2069`
 	const size = (bytes: number) => ltr(formatModelSize(roundUpSize(bytes), getLocale()))
 	return m.downloadDiskFull({
 		needed: size(full.needed),
-		missing: size(Math.max(0, full.needed - full.available)),
+		missing: size(full.needed - full.available),
 		folder: ltr(full.folder),
 	})
 }

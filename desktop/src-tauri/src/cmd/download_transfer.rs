@@ -415,8 +415,7 @@ async fn attempt(
     };
 
     // Before anything on disk is touched, so that what an earlier run left can still be continued.
-    let free_space = || partial.parent().and_then(job.free_space);
-    if let (Some(total), Some(free)) = (total, free_space()) {
+    if let (Some(total), Some(free)) = (total, partial.parent().and_then(job.free_space)) {
         // Starting over gives back the room the old bytes take.
         let reclaimed = if offset == 0 {
             std::fs::metadata(partial).map_or(0, |metadata| metadata.len())
@@ -437,7 +436,7 @@ async fn attempt(
         if is_disk_full(&error) {
             return Attempt::DiskFull(DiskFull {
                 needed: total.map(|total| total.saturating_sub(on_disk)),
-                available: free_space().unwrap_or(0),
+                available: partial.parent().and_then(crate::disk_space::free_now).unwrap_or(0),
             });
         }
         Attempt::Fatal(eyre::Report::new(error).wrap_err(format!("{what} {}", partial.display())))

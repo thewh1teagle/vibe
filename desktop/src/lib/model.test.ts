@@ -47,6 +47,10 @@ describe('downloadErrorMessage', () => {
 		expect(downloadErrorMessage({ ...full, needed: null, available: 0 })).toBe('Not enough disk space')
 	})
 
+	it('asks for no amount when the drive reports enough room for a write that failed', () => {
+		expect(downloadErrorMessage({ ...full, available: full.needed })).toBe('Not enough disk space')
+	})
+
 	it('leaves other failures to the error report', () => {
 		expect(downloadStoppedMessage({ code: 'download_interrupted', message: '' })).toBe('Connection lost.')
 		expect(downloadStoppedMessage('Corrupt download: expected sha256 aa, got bb')).toBeNull()
