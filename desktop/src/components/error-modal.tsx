@@ -2,7 +2,7 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 import { m } from '~/paraglide/messages.js'
 import { ReactComponent as CopyIcon } from '~/icons/copy.svg'
 import { ModifyState } from '~/lib/types'
-import { getIssueUrl, resetApp } from '~/lib/app'
+import { askAndResetApp, getIssueUrl } from '~/lib/app'
 import { ErrorModalState } from '~/providers/error-modal'
 import * as clipboard from '@tauri-apps/plugin-clipboard-manager'
 import { collectLogs } from '~/lib/logs'
@@ -16,10 +16,6 @@ interface ErrorModalProps {
 }
 
 export default function ErrorModal({ state, setState }: ErrorModalProps) {
-	async function clearLogAndReset() {
-		setState({ open: false, log: '' })
-		resetApp()
-	}
 	async function reportIssue() {
 		let info = ''
 		try {
@@ -42,18 +38,21 @@ export default function ErrorModal({ state, setState }: ErrorModalProps) {
 				</DialogHeader>
 				<div className="relative">
 					<Textarea readOnly className="w-full max-h-20" dir="ltr" value={state?.log} />
-					<CopyIcon
-						className="w-6 h-6 z-10 right-4 bottom-4 absolute opacity-50 cursor-pointer stroke-foreground"
-						onMouseDown={() => clipboard.writeText(state?.log ?? '')}
-					/>
+					<button
+						type="button"
+						aria-label={m.exportCopy()}
+						className="absolute right-4 bottom-4 z-10 cursor-pointer rounded-sm opacity-50 hover:opacity-100 focus-visible:opacity-100"
+						onClick={() => clipboard.writeText(state?.log ?? '')}>
+						<CopyIcon className="h-6 w-6 stroke-foreground" />
+					</button>
 				</div>
-				<div className="flex justify-center gap-3 mt-3">
-					<Button onClick={clearLogAndReset}>{m.resetApp()}</Button>
-					<Button variant="outline" onMouseDown={reportIssue}>
-						{m.reportIssue()}
+				<div className="flex justify-center mt-3">
+					<Button onClick={reportIssue}>{m.reportIssue()}</Button>
+				</div>
+				<DialogFooter className="sm:justify-between">
+					<Button variant="ghost" className="text-muted-foreground" onClick={askAndResetApp}>
+						{m.resetApp()}
 					</Button>
-				</div>
-				<DialogFooter>
 					<Button variant="secondary" onClick={() => setState?.({ log: '', open: false })}>
 						{m.modalClose()}
 					</Button>
