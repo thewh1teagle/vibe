@@ -55,10 +55,20 @@ if [ -f /etc/os-release ]; then
         echo "Detected Debian/Ubuntu. Downloading DEB package..."
         wget "$DEB_URL" -O vibe.deb
         sudo apt-get install -y ./vibe.deb
-    elif grep -iq "centos\|fedora\|rhel" /etc/os-release; then
-        echo "Detected CentOS/Fedora/RHEL. Downloading RPM package..."
+    elif grep -iq "centos\|fedora\|rhel\|suse" /etc/os-release; then
+        echo "Detected CentOS/Fedora/RHEL/SUSE. Downloading RPM package..."
         wget -q "$RPM_URL" -O vibe.rpm
-        sudo rpm -ivh vibe.rpm
+        # Through the package manager, which also installs the dependencies; rpm only reports them missing.
+        if command -v dnf >/dev/null 2>&1; then
+            sudo dnf install -y ./vibe.rpm
+        elif command -v zypper >/dev/null 2>&1; then
+            # The package carries no RPM signature, which zypper would otherwise stop to ask about.
+            sudo zypper --non-interactive install --allow-unsigned-rpm ./vibe.rpm
+        elif command -v yum >/dev/null 2>&1; then
+            sudo yum install -y ./vibe.rpm
+        else
+            sudo rpm -ivh vibe.rpm
+        fi
     elif grep -iq "arch" /etc/os-release; then
         # vibe-bin is in the AUR, not the official repos. Prompts read from the terminal,
         # since stdin is the script itself when piped from curl.

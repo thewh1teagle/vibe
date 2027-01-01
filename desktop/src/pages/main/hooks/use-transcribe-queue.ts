@@ -13,11 +13,10 @@ import {
 	trackTranscribeStarted,
 	trackTranscribeSucceeded,
 } from '~/lib/analytics'
-import { CONFIG_KEYS } from '~/lib/config-keys'
-import { readConfig } from '~/lib/config-store'
 import { KEEP_AWAKE, startKeepAwake, stopKeepAwake } from '~/lib/keep-awake'
 import { validPath } from '~/lib/media'
-import { exportTranscript, sharedFolder, summarizeResults, tauriExportIo, type AutoExportResult } from '~/lib/auto-export'
+import { sharedFolder, summarizeResults, type AutoExportResult } from '~/lib/auto-export'
+import { autoExportTranscript } from '~/lib/auto-export-run'
 import { openPath } from '~/lib/app'
 import { notify } from '~/lib/notify'
 import { autoProjectName } from '~/lib/project-name'
@@ -25,7 +24,6 @@ import { rememberGpuOutOfMemory, runsOnCpuHere } from '~/lib/gpu-memory'
 import { reportEngineMissing } from '~/lib/engine'
 import { isGpuOutOfMemory, serverErrorCodes } from '~/lib/server-errors'
 import type { Segment, Transcript } from '~/lib/transcript'
-import type { LinesMode } from '~/lib/transcript-grouping'
 import type { TranscriptRecord } from '~/lib/transcripts-store'
 import type { ProjectSource } from '~/lib/types'
 import { ErrorModalContext } from '~/providers/error-modal'
@@ -167,23 +165,11 @@ export function useTranscribeQueue(): TranscribeQueue {
 	 */
 	const autoExportJob = useCallback(
 		async (job: Job, segments: Segment[]): Promise<AutoExportResult | null> => {
-			const current = preferenceRef.current
-			if (!current.autoExport.enabled || segments.length === 0) return null
-			const result = await exportTranscript(
+			const result = await autoExportTranscript(
 				{ name: job.name, path: job.path, segments, summary: job.summary, speakerNames: job.speakerNames },
-				current.autoExport,
-				{
-					direction: current.textAreaDirection,
-					theme: current.exportOptions.theme,
-					showTimestamps: current.exportOptions.showTimestamps,
-					showSpeakers: current.exportOptions.showSpeakers,
-					speakerLabel: m.speakerPrefix(),
-					labels: { transcript: m.exportTranscript(), summary: m.exportSummary() },
-					lines: readConfig<LinesMode>(CONFIG_KEYS.transcriptLines, 'original'),
-				},
-				tauriExportIo(current.projectsPath),
-				{ skipped: (names) => m.autoExportSkipped({ names }), fallback: m.autoExportFallback() },
+				preferenceRef.current,
 			)
+			if (!result) return null
 			patch(job.id, { exported: result })
 			runResultsRef.current.set(job.id, result)
 			return result
