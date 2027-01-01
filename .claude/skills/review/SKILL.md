@@ -110,7 +110,7 @@ once. Clicks made meanwhile are kept.
 - `answer`: the choice for `ask`. Apply it.
 
 The user looks at the board, not at the session. Ask every question that matters there, with the answers as
-buttons: `board.py say "Split transcribe.rs?" "Split" "Leave it"`. It pops up over whatever is open.
+buttons: `board.py say "Split transcribe.rs?" "Split" "Leave it"`. It pops up over whatever is open; without answers it is a note, which only puts a dot on the button.
 
 Only the user clicks. Never post to the board's API or mark a card approved yourself. To try the board out,
 use `--dir <scratch>` and another `--port`.

@@ -89,11 +89,11 @@ pre mark { color: inherit; border-radius: 4px; padding: 2px 4px; background: col
 footer { padding: 12px 36px 24px; display: flex; gap: 10px; align-items: center; } footer:empty { display: none; }
 footer textarea { flex: 1; min-width: 80px; } footer textarea, #talk textarea { height: 44px; flex-shrink: 0; resize: none; font: inherit; color: inherit; background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 11px 16px; outline: 0 !important; } textarea:focus { border-color: var(--dim) !important; } textarea::placeholder { color: var(--dim); }
 footer button { height: 44px; padding: 0 18px; border-radius: 12px; color: var(--dim); } footer button:hover { background: var(--hover); color: var(--text); }
-#bubble { position: fixed; bottom: 24px; inset-inline-end: 24px; z-index: 20; display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 20px; border-radius: 23px; background: var(--ink); color: var(--paper); font-weight: 600; box-shadow: 0 10px 30px -8px #000a; } #bubble:hover { opacity: .9; } #bubble i { width: 9px; height: 9px; border-radius: 9px; background: var(--mark); } #bubble[hidden] { display: none; }
-#talk { position: fixed; bottom: 24px; inset-inline-end: 24px; z-index: 20; display: flex; flex-direction: column; width: min(400px, calc(100vw - 32px)); max-height: min(600px, calc(100vh - 48px)); border-radius: 20px; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 30px 80px -16px #000c; animation: in .18s ease-out; } #talk[hidden] { display: none; }
-#talk h3 { display: flex; align-items: center; margin: 0; padding: 14px 20px; font-size: 15px; font-weight: 600; border-bottom: 1px solid var(--line); } #talk h3 button { margin-inline-start: auto; width: 30px; height: 30px; margin-block: -5px; border-radius: 9px; text-align: center; color: var(--dim); } #talk h3 button:hover { background: var(--hover); }
-#talk .chat { flex: 1; max-height: none; border: 0; padding: 16px 20px; } #talk .chat p { max-width: 90%; } #talk .options { align-self: flex-end; display: flex; flex-wrap: wrap; gap: 6px; max-width: 90%; } #talk .options button { padding: 8px 14px; border-radius: 11px; box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; } #talk .options button:hover { background: var(--hover); } #talk .options button.on { background: var(--ink); color: var(--paper); } #talk .options button:disabled:not(.on) { opacity: .4; }
-#talk textarea { margin: 4px 16px 16px; }
+#bubble { position: fixed; bottom: 24px; inset-inline-end: 24px; z-index: 20; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 15px; font-size: 13.5px; border-radius: 18px; background: var(--ink); color: var(--paper); font-weight: 600; box-shadow: 0 10px 30px -8px #000a; } #bubble:hover { opacity: .9; } #bubble i { width: 9px; height: 9px; border-radius: 9px; background: var(--mark); } #bubble[hidden] { display: none; }
+#talk { position: fixed; bottom: 24px; inset-inline-end: 24px; z-index: 20; display: flex; flex-direction: column; width: min(300px, calc(100vw - 32px)); max-height: min(340px, calc(100vh - 48px)); font-size: 13.5px; border-radius: 16px; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 30px 80px -16px #000c; animation: in .18s ease-out; } #talk[hidden] { display: none; }
+#talk h3 { display: flex; align-items: center; margin: 0; padding: 9px 14px; font-size: 13.5px; font-weight: 600; border-bottom: 1px solid var(--line); } #talk h3 button { margin-inline-start: auto; width: 30px; height: 30px; margin-block: -5px; border-radius: 9px; text-align: center; color: var(--dim); } #talk h3 button:hover { background: var(--hover); }
+#talk .chat { flex: 1; max-height: none; border: 0; padding: 12px 14px; } #talk .chat p { padding: 7px 12px; border-radius: 13px; } #talk .chat p { max-width: 90%; } #talk .options { align-self: flex-end; display: flex; flex-wrap: wrap; gap: 6px; max-width: 90%; } #talk .options button { padding: 6px 11px; border-radius: 11px; box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; } #talk .options button:hover { background: var(--hover); } #talk .options button.on { background: var(--ink); color: var(--paper); } #talk .options button:disabled:not(.on) { opacity: .4; }
+#talk textarea { height: 38px; padding: 8px 12px; margin: 2px 12px 12px; }
 .bulk { display: flex; gap: 8px; max-width: 1240px; margin: 0 auto 18px; } .bulk button { height: 40px; padding: 0 18px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; } .bulk button:hover { background: var(--hover); } .bulk .yes, .bulk .yes:hover { background: var(--ink); color: var(--paper); font-weight: 600; } .grid .marked { box-shadow: 0 0 0 2px var(--good); }
 footer .check { color: var(--text); box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap; }
 footer .merge { background: var(--ink); color: var(--paper); font-weight: 600; padding: 0 30px; } footer .merge:hover { background: var(--ink); color: var(--paper); opacity: .88; } footer .merge:disabled { opacity: .3; cursor: default; }
@@ -398,16 +398,18 @@ function chat(item) {
 	box.replaceChildren(...lines.map((line) => el('p', { className: line.who, dir: way(line.text), textContent: line.text })), ...(waiting ? [el('p', { className: 'claude busy' }, el('i'), !listening && state.unsent.includes(item.id) ? T.queued : T.handling)] : []))
 	box.scrollTop = box.scrollHeight
 }
-/** The talk about the whole round. A new line from Claude opens it, over whatever is on screen. */
-let talking = false, heard = null
+/** The talk about the whole round. A question opens it over whatever is on screen; a note only marks the button. */
+let talking = false, unread = false, heard = null
 function talk() {
 	const box = $('talk'), lines = state.talk ?? [], open = lines.some((line) => line.options && !line.choice)
 	if (heard !== null && lines.length < heard) heard = 0
 	if (heard === null) { talking = open; heard = lines.length }
-	if (lines.slice(heard).some((line) => line.who === 'claude')) talking = true
+	const fresh = lines.slice(heard).filter((line) => line.who === 'claude')
+	if (fresh.some((line) => line.options)) talking = true
+	unread = !talking && (unread || fresh.length > 0)
 	heard = lines.length
 	box.hidden = !talking; $('bubble').hidden = talking
-	$('bubble').replaceChildren(...(open ? [el('i')] : []), 'Claude')
+	$('bubble').replaceChildren(...(open || unread ? [el('i')] : []), 'Claude')
 	const waiting = lines.at(-1)?.who === 'you', key = JSON.stringify([lines, waiting, listening, state.unsent.includes(null), state.lang])
 	if (box.dataset.key === key) return
 	box.dataset.key = key
