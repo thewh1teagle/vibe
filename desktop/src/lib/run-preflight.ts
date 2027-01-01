@@ -50,8 +50,8 @@ function languageName(code: string) {
 
 /**
  * Check the language and the VAD file against the selected model. Anything the run does differently
- * from the settings is told through `notice`; the saved settings are left as they are. Once `signal`
- * is aborted the answer means nothing: the caller ends the run.
+ * from the settings is told through `notice`; the saved settings are left as they are. Aborting
+ * `signal` ends a download in progress; what needed it counts as unavailable.
  */
 export async function preflight(preference: Preference, notice: (message: string) => void, signal?: AbortSignal): Promise<Preflight> {
 	// Right after launch the metadata may not have been read yet.
@@ -73,8 +73,8 @@ export async function preflight(preference: Preference, notice: (message: string
 
 	const requiresVad = capabilities?.requires_vad ?? false
 	if ((requiresVad || preference.stableTimestampsEnabled) && !(await ensureVadModel(notice, signal))) {
-		if (signal?.aborted) return { preference: ready }
 		if (requiresVad) return { stop: m.vadModelUnavailable() }
+		if (signal?.aborted) return { preference: ready }
 		notice(m.stableTimestampsSkipped())
 		ready = { ...ready, stableTimestampsEnabled: false }
 	}

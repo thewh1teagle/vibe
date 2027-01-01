@@ -13,9 +13,11 @@ import { discardRecording, parseRecordError, RECORD_EVENTS, recordingState, stop
 import { readConfig, usePersisted } from '~/lib/config-store'
 import { createClient, fillPrompt } from '~/lib/ai'
 import { withoutUnsupportedOptions } from '~/lib/model'
+import { saveRecordingProject } from '~/lib/recording-save'
 import { preflight } from '~/lib/run-preflight'
 import { isUserError } from '~/lib/server-errors'
 import * as transcript from '~/lib/transcript'
+import { notifyTranscriptsChanged } from '~/lib/transcripts-store'
 import { usePreferenceProvider } from '~/providers/preference'
 import { m } from '~/paraglide/messages.js'
 import { hideDictationIndicator, showDictationIndicator } from '~/lib/dictation-indicator'
@@ -67,6 +69,9 @@ function getErrorCode(error: unknown): string | undefined {
 	}
 	return undefined
 }
+
+/** Someone is waiting for the dictated text, so a missing support file gets this long. */
+const DOWNLOAD_LIMIT_MS = 10_000
 
 export function HotkeyProvider({ children }: { children: ReactNode }) {
 	const preference = usePreferenceProvider()
@@ -211,12 +216,18 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 			// Dictation is a transcription like any other: one start, one terminal event.
 			trackTranscribeStarted('hotkey', path)
 			let transcribed = false
+			let keepCapture = false
 			try {
 				const modelPath = preferenceRef.current.modelPath
 				if (!modelPath) {
 					throw new Error('No model selected')
 				}
-				const checked = await preflight({ ...preferenceRef.current, stableTimestampsEnabled: false }, (message) => void notify('Vibe', message))
+				const wanted = { ...preferenceRef.current, stableTimestampsEnabled: false }
+				// Not AbortSignal.timeout: older system webviews lack it.
+				const limit = new AbortController()
+				const timer = setTimeout(() => limit.abort(), DOWNLOAD_LIMIT_MS)
+				const checked = await preflight(wanted, (message) => void notify('Vibe', message), limit.signal)
+				clearTimeout(timer)
 				if ('stop' in checked) throw new Error(checked.stop)
 				const capabilities = checked.preference.modelMetadata?.capabilities
 
@@ -277,12 +288,22 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 					})
 				}
 				finishIndicator('error', { message })
-				await notify('Vibe', message)
+				// The words exist only in this capture: keep it as a recording to transcribe later, unless
+				// the user does not want Vibe to save anything.
+				let saved = false
+				if (!transcribed && preferenceRef.current.saveTranscripts) {
+					const { projectsPath, modelOptions, modelPath } = preferenceRef.current
+					saved = (await saveRecordingProject(event.payload, { projectsPath, modelPath, language: modelOptions.lang })) !== null
+					keepCapture = !saved
+					if (saved) notifyTranscriptsChanged()
+				}
+				await notify(saved ? m.recordingSavedTitle() : 'Vibe', message)
+				if (keepCapture) await notify(m.recordingSaveFailed(), m.recordingSaveFailedInfo({ path }))
 			} finally {
 				releaseDictation()
-				// Dictated audio is not a project: once the text is out, nothing of the session is kept,
+				// Once the text is out, or the audio is a project, nothing of the session is kept,
 				// so it can never come back later as an "interrupted recording".
-				void discardRecording(sessionId).catch((error) => console.error('could not discard the dictation capture:', error))
+				if (!keepCapture) void discardRecording(sessionId).catch((error) => console.error('could not discard the dictation capture:', error))
 			}
 		})
 

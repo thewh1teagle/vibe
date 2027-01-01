@@ -100,12 +100,20 @@ describe('preflight', () => {
 		expect((await pending).notices).toEqual(['Downloading VAD model...'])
 		expect(backend.emitted).toEqual(['abort_download'])
 
+		// A model that cannot work without the file gets the reason, so dictation can say it.
+		const needed = new AbortController()
+		const stopped = check({ modelMetadata: model({ requires_vad: true }) }, needed.signal)
+		await vi.waitFor(() => expect(backend.downloads).toHaveLength(2))
+		needed.abort()
+		expect((await stopped).result).toHaveProperty('stop')
+		backend.emitted.length = 0
+
 		// Once the file is here, cancelling the transcription leaves other downloads alone.
 		backend.downloadHangs = false
 		const later = new AbortController()
 		await check({ stableTimestampsEnabled: true }, later.signal)
 		later.abort()
-		expect(backend.emitted).toHaveLength(1)
+		expect(backend.emitted).toHaveLength(0)
 	})
 
 	it('reads the metadata when a run starts before it is known', async () => {

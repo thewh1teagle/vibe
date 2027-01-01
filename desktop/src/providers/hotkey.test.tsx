@@ -3,6 +3,9 @@
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dictationSession } from '~/lib/dictation-session'
+import { notify } from '~/lib/notify'
+import { saveRecordingProject } from '~/lib/recording-save'
+import { preflight } from '~/lib/run-preflight'
 import { HotkeyProvider } from './hotkey'
 
 type Listener = (event: { payload: unknown }) => unknown
@@ -48,6 +51,8 @@ vi.mock('~/lib/analytics', () => ({
 	trackTranscribeSucceeded: vi.fn(),
 }))
 vi.mock('~/lib/dictation-indicator', () => ({ hideDictationIndicator: vi.fn(), showDictationIndicator: vi.fn() }))
+vi.mock('~/lib/recording-save', () => ({ saveRecordingProject: vi.fn(async () => ({})) }))
+vi.mock('~/lib/run-preflight', () => ({ preflight: vi.fn(async (preference: object) => ({ preference })) }))
 vi.mock('~/lib/gpu-memory', () => ({ runsOnCpuHere: () => false }))
 vi.mock('~/lib/ai', () => ({ createClient: vi.fn(), fillPrompt: vi.fn() }))
 vi.mock('~/lib/config-store', () => ({
@@ -67,6 +72,8 @@ vi.mock('~/providers/preference', () => {
 		unloadTimeoutMinutes: 5,
 		modelMetadata: null,
 		modelOptions: {},
+		projectsPath: null,
+		saveTranscripts: true,
 		ai: { connection: {}, tasks: { dictation: { enabled: false, prompt: '' } } },
 	}
 	return { usePreferenceProvider: () => preference }
@@ -161,6 +168,51 @@ describe('dictation owns only its own recorder session', () => {
 		expect(count('transcribe')).toBe(1)
 		expect(dictationSession.isActive()).toBe(false)
 		expect(dictationSession.owns('d1')).toBe(true)
+	})
+
+	it('keeps the audio as a recording when it cannot be transcribed, and discards the capture only then', async () => {
+		vi.mocked(preflight).mockResolvedValueOnce({ stop: 'The file could not be downloaded' })
+		await mount()
+		await press()
+		await waitFor(() => expect(dictationSession.current()).toBe('d1'))
+		const finish = { path: '/r/d1/mixed.wav', name: 'd.wav', sessionId: 'd1', recovered: false }
+		await deliver('record_finish', finish)
+		await waitFor(() => expect(tauri.discarded).toEqual(['d1']))
+		expect(saveRecordingProject).toHaveBeenCalledExactlyOnceWith(finish, expect.anything())
+		expect(notify).toHaveBeenLastCalledWith('Recording saved', 'The file could not be downloaded')
+		expect(count('transcribe')).toBe(0)
+	})
+
+	it('leaves the capture on disk when it could not be saved either', async () => {
+		vi.mocked(preflight).mockResolvedValueOnce({ stop: 'The file could not be downloaded' })
+		vi.mocked(saveRecordingProject).mockResolvedValueOnce(null)
+		await mount()
+		await press()
+		await waitFor(() => expect(dictationSession.current()).toBe('d1'))
+		await deliver('record_finish', { path: '/r/d1/mixed.wav', name: 'd.wav', sessionId: 'd1', recovered: false })
+		await waitFor(() => expect(dictationSession.isActive()).toBe(false))
+		expect(tauri.discarded).toEqual([])
+		expect(notify).toHaveBeenLastCalledWith('The recording could not be saved as a project', 'The audio is still here: /r/d1/mixed.wav')
+	})
+
+	it('does not wait long for a download it cannot get', async () => {
+		vi.mocked(preflight).mockImplementationOnce(
+			(_preference, _notice, signal) =>
+				new Promise((resolve) => signal?.addEventListener('abort', () => resolve({ stop: 'The file could not be downloaded' }))),
+		)
+		await mount()
+		await press()
+		await waitFor(() => expect(dictationSession.current()).toBe('d1'))
+		vi.useFakeTimers()
+		try {
+			const finished = deliver('record_finish', { path: '/r/d1/mixed.wav', name: 'd.wav', sessionId: 'd1', recovered: false })
+			expect(dictationSession.isActive()).toBe(true)
+			await vi.advanceTimersByTimeAsync(10_000)
+			await finished
+			expect(dictationSession.isActive()).toBe(false)
+		} finally {
+			vi.useRealTimers()
+		}
 	})
 
 	it('ends on its own error and frees the recorder', async () => {
