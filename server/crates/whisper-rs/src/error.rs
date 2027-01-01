@@ -67,6 +67,9 @@ pub enum Error {
     UnknownLanguage(String),
     #[error("failed to auto-detect language")]
     LanguageDetection,
+    /// The checkpoint was made by another model, or for other audio.
+    #[error("the transcription cannot be continued from this checkpoint")]
+    Checkpoint,
     #[error("audio is too short to transcribe")]
     AudioTooShort,
 }

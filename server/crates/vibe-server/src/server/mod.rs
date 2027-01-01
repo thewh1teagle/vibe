@@ -1,6 +1,7 @@
 mod diarization;
 mod form;
 pub(crate) mod format;
+mod resume;
 mod routes;
 mod speakers;
 mod stream;
@@ -37,6 +38,8 @@ pub(super) struct ServerState {
     ctx: Option<Engine>,
     model_name: String,
     model_path: String,
+    /// What is in the file, read when it was loaded: one that replaces it later is another model.
+    model_hash: u64,
     gpu_device: i32,
     no_gpu: bool,
 }
@@ -47,6 +50,7 @@ impl ServerState {
             ctx: None,
             model_name: String::new(),
             model_path: String::new(),
+            model_hash: 0,
             gpu_device: -1,
             no_gpu: false,
         }
@@ -69,6 +73,7 @@ impl ServerState {
         })?;
         self.model_name = Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned();
         self.model_path = path.to_string();
+        self.model_hash = resume::file_hash(Path::new(path));
         self.gpu_device = gpu_device;
         self.no_gpu = no_gpu;
         self.ctx = Some(ctx);
@@ -79,6 +84,7 @@ impl ServerState {
         self.ctx = None;
         self.model_name.clear();
         self.model_path.clear();
+        self.model_hash = 0;
         self.gpu_device = -1;
         self.no_gpu = false;
     }

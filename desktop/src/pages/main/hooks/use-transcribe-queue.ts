@@ -18,7 +18,6 @@ import { KEEP_AWAKE, startKeepAwake, stopKeepAwake } from '~/lib/keep-awake'
 import { validPath } from '~/lib/media'
 import { sharedFolder, summarizeResults, type AutoExportResult } from '~/lib/auto-export'
 import { autoExportTranscript } from '~/lib/auto-export-run'
-import { applyDictionary } from '~/lib/dictionary'
 import { openPath } from '~/lib/app'
 import { notify } from '~/lib/notify'
 import { autoProjectName } from '~/lib/project-name'
@@ -32,11 +31,12 @@ import { ErrorModalContext } from '~/providers/error-modal'
 import { useModelGates } from '~/providers/model-gates'
 import { downloadErrorMessage } from '~/lib/model'
 import { usePreferenceProvider } from '~/providers/preference'
-import { classifyRunFailure, errorParts, failureText, jobOptions, longerText, missingFiles, ranOutOfMemory, reloadModel } from './queue-engine'
+import { classifyRunFailure, errorParts, failureText, jobOptions, missingFiles, ranOutOfMemory, reloadModel } from './queue-engine'
 import { createChecks } from './queue-checks'
 import { batchProgress, createRun, summarizeRun, runFocus, type QueueRun } from './queue-run'
 import type { BatchProgress, BatchSummary, EnqueueItem, Job, JobStage, QueuePause, TranscribeQueue } from './queue-types'
 import { useJobEdits } from './use-job-edits'
+import { CANNOT_RESUME, savedText, useJobResume } from './use-job-resume'
 import { useJobSaving } from './use-job-saving'
 import { useQueueView } from './use-queue-view'
 import { useSummaryExport } from './use-summary-export'
@@ -69,8 +69,6 @@ export function useTranscribeQueue(): TranscribeQueue {
 	const abortCurrentRef = useRef(false)
 	const abortAllRef = useRef(false)
 	const preflightAbortRef = useRef<AbortController | null>(null)
-	/** The most lines an attempt of the running file wrote before the backend started it over. */
-	const earlierAttemptRef = useRef<Segment[]>([])
 	const projectOperationsRef = useRef(new Map<string, Promise<unknown>>())
 	const [pause, setPauseState] = useState<QueuePause | null>(null)
 	const pauseRef = useRef<QueuePause | null>(null)
@@ -109,6 +107,9 @@ export function useTranscribeQueue(): TranscribeQueue {
 		return current
 	}, [])
 
+	const { saveJob, autoSaveJob } = useJobSaving({ jobsRef, preferenceRef, patch, serializeProjectOperation })
+	const jobResume = useJobResume({ jobsRef, activeIdRef, preferenceRef, patch, savePartial: autoSaveJob })
+
 	useEffect(() => {
 		const unlisteners: Promise<UnlistenFn>[] = [
 			listen<number>('transcribe_progress', ({ payload }) => {
@@ -122,22 +123,20 @@ export function useTranscribeQueue(): TranscribeQueue {
 			listen<Segment>('new_segment', ({ payload }) => {
 				const id = activeIdRef.current
 				if (!id) return
-				const written = applyDictionary([payload], preferenceRef.current.dictionary)
+				const written = jobResume.written([payload])
 				commit(jobsRef.current.map((job) => (job.id === id ? { ...job, segments: [...job.segments, ...written] } : job)))
 			}),
 			// The backend runs this job again (on the CPU after a GPU failure): its lines arrive anew.
 			listen<string | null>('transcribe_restart', ({ payload }) => {
 				if (!payload || payload !== activeIdRef.current) return
-				const written = jobsRef.current.find((job) => job.id === payload)?.segments ?? []
-				earlierAttemptRef.current = longerText(written, earlierAttemptRef.current)
-				patch(payload, { progress: 0, stage: 'preparing', segments: [] })
+				patch(payload, jobResume.restarted(payload))
 			}),
 		]
 
 		return () => {
 			unlisteners.forEach((promise) => promise.then((unlisten) => unlisten()))
 		}
-	}, [commit, patch])
+	}, [commit, jobResume, patch])
 
 	const failPending = useCallback(
 		(message: string, outOfMemory = false, modelPath?: string) => {
@@ -180,8 +179,6 @@ export function useTranscribeQueue(): TranscribeQueue {
 		},
 		[patch, trackExport],
 	)
-
-	const { saveJob, autoSaveJob } = useJobSaving({ jobsRef, preferenceRef, patch, serializeProjectOperation })
 
 	const runLoop = useCallback(async () => {
 		// A paused run waits for Continue; a file added meanwhile just joins the line.
@@ -307,26 +304,28 @@ export function useTranscribeQueue(): TranscribeQueue {
 					switchingModel = true
 					break
 				}
+				if (jobResume.losesEdits(next) && jobResume.refuse(next)) continue
 
 				activeIdRef.current = next.id
 				setActiveId(next.id)
 				follow(next.id)
-				patch(next.id, { status: 'running', progress: 0, stage: 'preparing', segments: [], error: undefined, outOfMemory: undefined })
+				const begun = jobResume.begin(next)
+				patch(next.id, { status: 'running', stage: 'preparing', error: undefined, outOfMemory: undefined, startOver: undefined, ...begun.job })
 				abortCurrentRef.current = false
-				earlierAttemptRef.current = []
 
 				const startedAt = performance.now()
 				/** What changes with a new text: the summary of the old one goes. */
-				const newText = { summary: undefined, textRun: (next.textRun ?? 0) + 1 }
+				const newText = { summary: undefined, textRun: (next.textRun ?? 0) + 1, edited: begun.job.resume && next.edited }
 				/**
 				 * Cancelled or failed: the lines written so far stay on screen and are saved like a finished
 				 * transcript, unless the file had more before this run. A summary goes with the text it was made from.
 				 */
-				const stop = (changes: Partial<Job>, written = jobsRef.current.find((job) => job.id === next.id)?.segments ?? []) => {
-					const segments = longerText(longerText(written, earlierAttemptRef.current), next.segments)
+				const stop = (changes: Partial<Job>, written?: Segment[]) => {
+					const { segments, resume } = jobResume.kept(next, written)
 					const replaced = segments !== next.segments
-					patch(next.id, { ...changes, progress: 0, segments, ...(replaced ? newText : {}) })
+					patch(next.id, { progress: 0, segments, resume, ...(replaced ? newText : { edited: next.edited }), ...changes })
 					if (replaced) autoSaveJob(next.id)
+					return true
 				}
 				const attemptId = newAttemptId()
 				const trackCancelled = () =>
@@ -340,39 +339,42 @@ export function useTranscribeQueue(): TranscribeQueue {
 							path: next.path,
 							// Its own options, on the model this run loaded: both settings may have changed since.
 							...(await checks.request(next.options ?? jobOptions(current), modelsFolder)),
+							...begun.options,
 						},
 					})
-					result.segments = applyDictionary(result.segments, preferenceRef.current.dictionary)
+					result.segments = jobResume.written(result.segments)
 					// An abort resolves as a success carrying the partial segments, so only these flags tell them apart.
 					if (abortCurrentRef.current || abortAllRef.current) {
-						stop({ status: 'cancelled' }, result.segments)
+						stop({ status: 'cancelled' }, jobResume.join(result.segments))
 						trackCancelled()
 						continue
 					}
 					const seconds = Math.round((performance.now() - startedAt) / 1000)
 					// A summary made from the partial text of an earlier run does not describe this one.
-					patch(next.id, { status: 'done', progress: 100, segments: result.segments, seconds, ...newText })
+					const segments = jobResume.join(result.segments)
+					patch(next.id, { status: 'done', progress: 100, segments, seconds, ...newText, resume: undefined, edited: undefined })
 					run.done += 1
 					run.seconds += seconds
 					setBatch(batchProgress(run))
 					autoSaveJob(next.id)
-					void autoExportJob({ ...next, summary: undefined }, result.segments)
-					trackTranscribeSucceeded('main', { attemptId, durationSeconds: seconds, segmentsCount: result.segments.length })
+					void autoExportJob({ ...next, summary: undefined }, segments)
+					trackTranscribeSucceeded('main', { attemptId, durationSeconds: seconds, segmentsCount: segments.length })
 				} catch (error) {
 					if (abortCurrentRef.current || abortAllRef.current) {
 						stop({ status: 'cancelled' })
 						trackCancelled()
 					} else {
 						const { code, message } = errorParts(error)
+						if (code === CANNOT_RESUME && stop(jobResume.refused(next))) continue
 						if (!onCpu && code === serverErrorCodes.GPU_OUT_OF_MEMORY && (await reloadModel(current, true))) {
 							onCpu = true
 							rememberGpuOutOfMemory(current.modelPath)
 							trackGpuOutOfMemory('main', { attemptId })
 							toast.warning(m.gpuFallbackToCpu(), { position: 'bottom-center', duration: 8000 })
 							// Back to the queue for one more try; on the CPU an overflow is the plain error.
-							// The lines it has are saved first: the CPU run may be cancelled before it gets this far.
+							// The lines it has are saved first: the CPU run starts over, unless that loses edits.
 							const cancelled = abortCurrentRef.current || abortAllRef.current
-							stop({ status: cancelled ? 'cancelled' : 'queued' })
+							stop({ status: cancelled ? 'cancelled' : 'queued', startOver: next.startOver || !next.edited })
 							if (cancelled) trackCancelled()
 							continue
 						}
@@ -466,7 +468,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 			// cancel too: the files it was for are marked already, so what waits now was added since.
 			if (jobsRef.current.some((job) => job.status === 'queued')) void runLoop()
 		}
-	}, [autoExportJob, autoSaveJob, commit, ensureDiarizeModel, failPending, follow, patch, runEnded, setErrorModal, setPause])
+	}, [autoExportJob, autoSaveJob, commit, ensureDiarizeModel, failPending, follow, jobResume, patch, runEnded, setErrorModal, setPause])
 
 	const files = jobs.filter((job) => !job.opened)
 	const unexportedCount = files.filter((job) => job.status === 'done' && job.segments.length > 0 && !job.exported).length
@@ -505,11 +507,11 @@ export function useTranscribeQueue(): TranscribeQueue {
 
 	/** Run a failed or cancelled file again, in its own place in the list. */
 	const retryJob = useCallback(
-		(jobId: string) => {
+		(jobId: string, { startOver }: { startOver?: boolean } = {}) => {
 			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
 			if (!job || !['error', 'cancelled'].includes(job.status)) return
 			// As they are now: another model or language is often the reason to try again.
-			patch(jobId, { status: 'queued', progress: 0, error: undefined, options: jobOptions(preferenceRef.current) })
+			patch(jobId, { status: 'queued', progress: 0, error: undefined, opened: false, startOver, options: jobOptions(preferenceRef.current) })
 			updateRun((ids) => ids.add(jobId))
 			pin(jobId)
 			if (pauseRef.current) resume()
@@ -599,9 +601,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 				// The project folder's own copy of the media, else the original path it came from.
 				path: audioPath || record.sourcePath,
 				source,
-				status: 'done',
-				progress: 100,
-				segments: record.segments,
+				...savedText(record),
 				savedPath,
 				hydrated: true,
 				opened: true,

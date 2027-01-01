@@ -1,6 +1,6 @@
 import type { AutoExportResult } from '~/lib/auto-export'
-import type { Segment, SpeakerNames } from '~/lib/transcript'
-import type { AiThreadEntry, TranscriptRecord } from '~/lib/transcripts-store'
+import type { Segment, SpeakerMerges, SpeakerNames } from '~/lib/transcript'
+import type { AiThreadEntry, ResumePoint, SaveTranscriptResult, TranscriptRecord } from '~/lib/transcripts-store'
 import type { NamedPath, ProjectSource } from '~/lib/types'
 import type { Preference } from '~/providers/preference'
 
@@ -48,6 +48,14 @@ export interface Job {
 	opened?: boolean
 	/** Last AI summary of this transcript, when one was made. */
 	summary?: string
+	/** Where the run goes on from, while the file is not finished. */
+	resume?: ResumePoint
+	/** The user changed lines since the last run wrote them. */
+	edited?: boolean
+	/** The next run ignores `resume`: the user asked for that, or it could not be continued. */
+	startOver?: boolean
+	/** The project a running file is written to now and then. It becomes `savedPath` once the run is over, and nothing shows it before. */
+	partial?: SaveTranscriptResult
 	/** Counts how often a run replaced the text, so a summary of the old text can be told apart. */
 	textRun?: number
 	/** Questions asked about this transcript and their answers, oldest first. */
@@ -103,8 +111,8 @@ export interface TranscribeQueue {
 	enqueue: (files: EnqueueItem[]) => void
 	/** Transcribe the media already attached to a hydrated project with no transcript. */
 	transcribeJob: (jobId: string) => void
-	/** Run a failed or cancelled file again. Continues a paused run. */
-	retryJob: (jobId: string) => void
+	/** Run a failed or cancelled file again, from where it stopped when it can be. Continues a paused run. */
+	retryJob: (jobId: string, options?: { startOver: boolean }) => void
 	/** Write a transcript to the projects folder again after saving it failed. */
 	saveJob: (jobId: string) => Promise<void>
 	/**
@@ -116,9 +124,10 @@ export interface TranscribeQueue {
 	hydrate: (record: TranscriptRecord, savedPath: string, audioPath?: string | null, source?: ProjectSource) => string
 	/**
 	 * Replace a job's lines after an inline edit or a speaker change, and the speaker names with them when
-	 * given. Persists to the saved file when it has one.
+	 * given. `merged` is which speakers were merged, for the lines still to come when the file is not finished.
+	 * Persists to the saved file when it has one.
 	 */
-	setSegments: (jobId: string, segments: Segment[], speakerNames?: SpeakerNames) => void
+	setSegments: (jobId: string, segments: Segment[], speakerNames?: SpeakerNames, merged?: SpeakerMerges) => void
 	/** Rename the visible project and its persisted record, when one exists. */
 	renameJob: (jobId: string, name: string) => Promise<boolean>
 	/** Rename a saved project, open or not. Files waiting to run on media inside it follow the move. */

@@ -202,6 +202,8 @@ impl HandoffHandler {
             diarize_model: None,
             stable_timestamps: None,
             vad_model,
+            checkpoints: None,
+            resume_from: None,
         };
 
         let start = std::time::Instant::now();
@@ -219,7 +221,8 @@ impl HandoffHandler {
         while let Some(event_result) = stream.next().await {
             match event_result {
                 // The phone shows its own waiting state until progress arrives.
-                Ok(ServerEvent::Stage { .. }) => {}
+                // Checkpoints are never asked for here.
+                Ok(ServerEvent::Stage { .. } | ServerEvent::Checkpoint { .. } | ServerEvent::Resumed { .. }) => {}
                 Ok(ServerEvent::Progress { progress }) => {
                     write_event(send, &HandoffEvent::Progress { progress }).await?;
                 }

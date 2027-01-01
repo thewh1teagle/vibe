@@ -439,7 +439,7 @@ it('a recording that ends while a file transcribes waits for its turn', async ()
 	expect(engine.mostAtOnce).toBe(1)
 	await finish('spoken')
 	await idle(queue)
-	await waitFor(() => expect(store.updateText).toHaveBeenCalledWith('/projects/Record-standup/transcript.vibe.json', [segment('spoken')], undefined))
+	await waitFor(() => expect(store.updateText).toHaveBeenCalledWith('/projects/Record-standup/transcript.vibe.json', { segments: [segment('spoken')] }))
 })
 
 describe('the queue itself', () => {

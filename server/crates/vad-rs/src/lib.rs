@@ -25,6 +25,41 @@ pub enum Error {
     /// The caller's cancel check fired.
     #[error("VAD segmentation cancelled")]
     Cancelled,
+    /// The checkpoint is not the start of a region: another VAD model, or other audio.
+    #[error("the audio has no region starting at sample {0} to continue from")]
+    Checkpoint(usize),
+}
+
+/// Where a run that transcribes each region on its own can be picked up again. The regions come
+/// from the whole recording either way, so a run continued here sees the same ones, and only the
+/// overlap with the region before carries over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RegionCheckpoint {
+    /// Start of the first region left to do; the sample count when none is.
+    pub start_sample: usize,
+    /// The last token frame already written: a hard-split region repeats audio from before it.
+    pub last_frame: Option<usize>,
+}
+
+impl RegionCheckpoint {
+    /// The state after `regions[index]` is done.
+    pub fn after(regions: &[SpeechSegment], index: usize, sample_count: usize, last_frame: Option<usize>) -> Self {
+        Self {
+            start_sample: regions.get(index + 1).map_or(sample_count, |region| region.start_sample),
+            last_frame,
+        }
+    }
+
+    /// How many of `regions` are behind this checkpoint.
+    pub fn done(&self, regions: &[SpeechSegment], sample_count: usize) -> Result<usize> {
+        if self.start_sample == sample_count {
+            return Ok(regions.len());
+        }
+        regions
+            .iter()
+            .position(|region| region.start_sample == self.start_sample)
+            .ok_or(Error::Checkpoint(self.start_sample))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -496,6 +531,25 @@ mod tests {
             .iter()
             .all(|segment| segment.end_sample - segment.start_sample <= 64_000));
         assert_eq!(result.last().unwrap().end_sample, 160_000);
+    }
+
+    #[test]
+    fn a_checkpoint_finds_its_region_again_and_rejects_others() {
+        let region = |start_sample, end_sample| SpeechSegment {
+            start_sample,
+            end_sample,
+        };
+        let regions = [region(100, 500), region(450, 900), region(1_200, 1_500)];
+        for index in 0..regions.len() {
+            let checkpoint = RegionCheckpoint::after(&regions, index, 2_000, Some(7));
+            assert_eq!(checkpoint.done(&regions, 2_000).unwrap(), index + 1);
+            assert_eq!(checkpoint.last_frame, Some(7));
+        }
+        let foreign = RegionCheckpoint {
+            start_sample: 451,
+            last_frame: None,
+        };
+        assert!(matches!(foreign.done(&regions, 2_000), Err(Error::Checkpoint(451))));
     }
 
     #[test]

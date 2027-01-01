@@ -1,3 +1,4 @@
+use crate::cmd::resume::{engine_too_old, refused_in_new_setup, started_over, CheckpointReached};
 use crate::error::LogError;
 use crate::server::{is_out_of_memory, Failure, Recovery, ServerEvent, Setup};
 use crate::setup::ServerState;
@@ -51,6 +52,10 @@ pub struct TranscribeOptions {
     pub diarize_model: Option<String>,
     pub stable_timestamps: Option<bool>,
     pub vad_model: Option<String>,
+    /// Report `transcribe_checkpoint`, so a stopped run can be continued.
+    pub checkpoints: Option<bool>,
+    /// The `state` of an earlier run's checkpoint: transcribe only what follows it.
+    pub resume_from: Option<String>,
 }
 
 pub(crate) const SERVER_DIED: &str = "vibe-server process died during transcription";
@@ -368,6 +373,10 @@ pub async fn transcribe(
                 ),
             });
         }
+        if let Some(refused) = refused_in_new_setup(&options) {
+            let _ = set_progress_bar(&app_handle, None);
+            return Err(refused);
+        }
     }
 }
 
@@ -455,6 +464,7 @@ async fn run_attempt(
     let mut segments = Vec::new();
     let mut completed = false;
     let mut progressed = false;
+    let mut resumed = false;
 
     while let Some(event_result) = next_unless_aborted(&mut stream, abort).await {
         if abort.load(Ordering::Relaxed) {
@@ -463,7 +473,24 @@ async fn run_attempt(
         }
 
         match event_result {
+            Ok(event) if started_over(options, resumed, &event) => {
+                tracing::warn!("the engine does not continue transcriptions; stopping instead of repeating the start");
+                let _ = set_progress_bar(app_handle, None);
+                return Err(AttemptError::alive(engine_too_old()));
+            }
             Ok(event) => match event {
+                ServerEvent::Resumed { time } => {
+                    tracing::debug!("continuing from {time} s");
+                    resumed = true;
+                }
+                ServerEvent::Checkpoint { time, state } => {
+                    let reached = CheckpointReached {
+                        state,
+                        time,
+                        segments: segments.len(),
+                    };
+                    app_handle.emit_to("main", "transcribe_checkpoint", reached).log_error();
+                }
                 ServerEvent::Stage { stage } => {
                     app_handle.emit_to("main", "transcribe_stage", stage).log_error();
                 }

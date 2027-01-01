@@ -16,7 +16,10 @@ const HINT_DELAY_MS = 6000
  * take minutes, so a "0%" here reads as a hang.
  */
 export function isPreparing(job: Job) {
-	return job.status === 'running' && job.progress <= 0 && job.segments.length === 0
+	if (job.status !== 'running') return false
+	// A continued file has lines and a percentage from before, and still these steps ahead of it.
+	const continuing = job.resume !== undefined && job.stage !== undefined && job.stage !== 'transcribing'
+	return continuing || (job.progress <= 0 && job.segments.length === 0)
 }
 
 /** What the engine is doing right now, in the user's words. */

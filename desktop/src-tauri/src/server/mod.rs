@@ -198,6 +198,16 @@ pub enum ServerEvent {
         #[serde(default)]
         words: Option<Vec<ServerWord>>,
     },
+    /// Everything before this is done. Sent only when asked for; `state` continues from here.
+    Checkpoint {
+        time: f64,
+        state: String,
+    },
+    /// The server goes on from the checkpoint it was given. One that predates checkpoints ignores
+    /// the field and starts over, without this.
+    Resumed {
+        time: f64,
+    },
     Result {
         text: String,
     },
@@ -415,6 +425,12 @@ impl ServerProcess {
             if !model.is_empty() {
                 form = form.text("vad_model", model.clone());
             }
+        }
+        if options.checkpoints.unwrap_or(false) {
+            form = form.text("checkpoints", "true");
+        }
+        if let Some(ref state) = options.resume_from {
+            form = form.text("resume_from", state.clone());
         }
 
         Ok(form)

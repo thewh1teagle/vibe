@@ -330,19 +330,23 @@ impl Model {
     }
 
     pub fn transcribe(&self, vad: &mut vad_rs::Vad, samples: &[f32], language: &str) -> Result<LongFormTranscription> {
-        self.transcribe_with(vad, samples, language, || false, |_| {}, |_| {})
+        self.transcribe_with(vad, samples, language, None, || false, |_| {}, |_| {}, |_| {})
     }
 
     /// Transcribes each VAD chunk on its own and reports it sentence by
-    /// sentence. Token frames count from the start of `samples`.
+    /// sentence. Token frames count from the start of `samples`, also when `resume` skips the
+    /// regions an earlier run finished.
+    #[allow(clippy::too_many_arguments)]
     pub fn transcribe_with(
         &self,
         vad: &mut vad_rs::Vad,
         samples: &[f32],
         language: &str,
+        resume: Option<vad_rs::RegionCheckpoint>,
         mut should_abort: impl FnMut() -> bool,
         mut on_segment: impl FnMut(&Transcription),
         mut on_progress: impl FnMut(i32),
+        mut on_checkpoint: impl FnMut(vad_rs::RegionCheckpoint),
     ) -> Result<LongFormTranscription> {
         self.validate_language(language)?;
         let all_started = Instant::now();
@@ -358,13 +362,17 @@ impl Model {
             .map(|range| range.end_sample.saturating_sub(range.start_sample))
             .sum::<usize>()
             .max(1);
-        let mut processed_samples = 0;
-        on_progress(0);
+        let done = resume.map_or(Ok(0), |checkpoint| checkpoint.done(&ranges, samples.len()))?;
+        let mut processed_samples = ranges[..done]
+            .iter()
+            .map(|range| range.end_sample.saturating_sub(range.start_sample))
+            .sum::<usize>();
+        on_progress(((processed_samples * 100) / total_samples).min(100) as i32);
         let mut result = LongFormTranscription {
             segments: Vec::with_capacity(ranges.len()),
         };
-        let mut last_frame = None;
-        for range in ranges {
+        let mut last_frame = resume.and_then(|checkpoint| checkpoint.last_frame);
+        for (index, range) in ranges.iter().copied().enumerate().skip(done) {
             if should_abort() {
                 return Err(Error::Aborted);
             }
@@ -382,6 +390,7 @@ impl Model {
                 on_segment(&segment);
                 result.segments.push(segment);
             }
+            on_checkpoint(vad_rs::RegionCheckpoint::after(&ranges, index, samples.len(), last_frame));
             processed_samples += range.end_sample.saturating_sub(range.start_sample);
             on_progress(((processed_samples * 100) / total_samples).min(100) as i32);
         }

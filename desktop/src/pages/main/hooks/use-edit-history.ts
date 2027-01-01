@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
-import { mergeSpeakers as merged, type Segment, type SpeakerNames } from '~/lib/transcript'
+import { addMerge, mergeSpeakers as merged, type Segment, type SpeakerMerges, type SpeakerNames } from '~/lib/transcript'
 import type { Job, TranscribeQueue } from './queue-types'
 
 const UNDO_TOAST = 'transcript-undo'
@@ -12,6 +12,8 @@ const MAX_CHANGES = 200
 interface Speakers {
 	segments: Segment[]
 	speakerNames: SpeakerNames
+	/** Only while the file is not finished. */
+	merged?: SpeakerMerges
 }
 type Change =
 	| { kind: 'segments'; before: Segment[]; after: Segment[] }
@@ -81,7 +83,7 @@ export function useEditHistory({
 			return false
 		}
 		if (change.kind === 'segments') queue.setSegments(job.id, change[to])
-		else if (change.kind === 'merge') queue.setSegments(job.id, change[to].segments, change[to].speakerNames)
+		else if (change.kind === 'merge') queue.setSegments(job.id, change[to].segments, change[to].speakerNames, change[to].merged)
 		else queue.setSpeakerName(job.id, change.speaker, change[to])
 		history[direction === 'undo' ? 'redo' : 'undo'].push(change)
 		toast.dismiss(UNDO_TOAST)
@@ -160,10 +162,18 @@ export function useEditHistory({
 			if (from === into) return
 			saveName(from, name)
 			const { [from]: _, ...others } = job.speakerNames ?? {}
-			const before = { segments: job.segments, speakerNames: name.trim() ? { ...others, [from]: name.trim() } : others }
-			const change: Change = { kind: 'merge', line, before, after: merged(before.segments, before.speakerNames, from, into) }
+			const before: Speakers = {
+				segments: job.segments,
+				speakerNames: name.trim() ? { ...others, [from]: name.trim() } : others,
+				merged: job.resume?.merged,
+			}
+			const after: Speakers = {
+				...merged(before.segments, before.speakerNames, from, into),
+				merged: job.resume && addMerge(job.resume.merged, from, into),
+			}
+			const change: Change = { kind: 'merge', line, before, after }
 			record(change)
-			queue.setSegments(job.id, change.after.segments, change.after.speakerNames)
+			queue.setSegments(job.id, change.after.segments, change.after.speakerNames, change.after.merged)
 			offerUndo(m.speakersMerged(), change)
 		},
 		[offerUndo, record, saveName],
