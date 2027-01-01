@@ -21,7 +21,7 @@ task e2e-app {
     $ROOT/target/e2e/debug/vibe $@
 }
 
-# Talk to the running test build: e2e status | windows | js | click | text | type | wait | shot | csp | reset.
+# Talk to the running test build: e2e status | windows | js | click | text | type | wait | shot | csp | animations | reset.
 task e2e {
     uv run e2e/wd.py $@
 }

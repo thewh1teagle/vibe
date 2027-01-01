@@ -18,6 +18,7 @@ real app: no test runner, one command per action, JSON on stdout.
     uv run e2e/wd.py wait 'css selector' [seconds]
     uv run e2e/wd.py shot out.png
     uv run e2e/wd.py csp                         # CSP violations recorded in every window; exit 1 if any
+    uv run e2e/wd.py animations                  # endless animations running in every window; exit 1 if any (an idle app has none)
     uv run e2e/wd.py reset                       # delete the test profile (app must be closed)
     uv run e2e/wd.py seed                        # isolate the test profile: own projects folder, global shortcuts off (`chore e2e-app` runs it)
     uv run e2e/wd.py end
@@ -129,6 +130,19 @@ def main() -> None:
     elif command == "shot":
         Path(args[0]).write_bytes(base64.b64decode(call("GET", s("/screenshot"))))
         out = {"saved": args[0]}
+    elif command == "animations":
+        # An endless animation makes the system redraw the window on every frame, for as long as it is open.
+        script = """return document.getAnimations({subtree: true})
+            .filter((a) => a.playState === 'running' && a.effect.getComputedTiming().iterations === Infinity)
+            .map((a) => `${a.animationName ?? a.constructor.name}: ${a.effect.target.getAttribute('class')}`)"""
+        current = call("GET", s("/window"))
+        out = {}
+        for handle in call("GET", s("/window/handles")):
+            call("POST", s("/window"), {"handle": handle})
+            out[handle] = call("POST", s("/execute/sync"), {"script": script, "args": []})
+        call("POST", s("/window"), {"handle": current})
+        print(json.dumps(out, ensure_ascii=False, indent=1))
+        sys.exit(1 if any(out.values()) else 0)
     elif command == "csp":
         current = call("GET", s("/window"))
         out = {}

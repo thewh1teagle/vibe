@@ -181,7 +181,13 @@ fn apply(app: &tauri::AppHandle) -> Result<(), String> {
     match (target, window) {
         (Target::Closed, Some(window)) => window.close().map_err(|error| error.to_string()),
         (Target::Closed, None) => Ok(()),
-        (Target::Hidden, Some(window)) => window.hide().map_err(|error| error.to_string()),
+        (Target::Hidden, Some(window)) => {
+            window.hide().map_err(|error| error.to_string())?;
+            // Nothing left to draw, so that no animation goes on in the hidden window.
+            window
+                .emit("dictation-indicator-state", None::<DictationIndicatorPayload>)
+                .map_err(|error| error.to_string())
+        }
         (Target::Hidden, None) => create_window(app).map(|_| ()),
         (Target::Shown(state), Some(window)) => show_window(app, &window, state),
         (Target::Shown(state), None) => show_window(app, &create_window(app)?, state),

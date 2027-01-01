@@ -129,7 +129,7 @@ libc-stdhandle = "=0.1.0"
 # macOS
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.4"
-objc2-app-kit = { version = "0.3.2", features = ["NSApplication", "NSWindow", "NSOpenPanel", "NSSavePanel", "NSPanel"] }
+objc2-app-kit = { version = "0.3.2", features = ["NSApplication", "NSColor", "NSWindow", "NSOpenPanel", "NSSavePanel", "NSPanel"] }
 objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "AVCaptureDevice", "AVMediaFormat", "block2"] }
 objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSError", "NSString", "NSURL", "NSValue"] }
 tauri-nspanel = "2.1.1"
