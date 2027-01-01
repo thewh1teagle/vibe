@@ -1,6 +1,8 @@
 import { Bot, ChevronRight } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { m } from '~/paraglide/messages.js'
 import LanguageInput from '~/components/language-input'
+import { MaxSpeakersRow } from '~/components/max-speakers-select'
 import { Button } from '~/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '~/components/ui/dialog'
 import { Switch } from '~/components/ui/switch'
@@ -9,11 +11,25 @@ import { useModelGates } from '~/providers/model-gates'
 import { getFriendlyModelName } from '~/lib/model'
 import { usePreferenceProvider } from '~/providers/preference'
 
-function OptionRow({ label, checked, onChange }: { label: string; checked: boolean; onChange: (value: boolean) => void }) {
+function OptionRow({
+	label,
+	checked,
+	onChange,
+	children,
+}: {
+	label: string
+	checked: boolean
+	onChange: (value: boolean) => void
+	/** What the option can be set to, shown while it is on. */
+	children?: ReactNode
+}) {
 	return (
-		<div className="flex items-center justify-between gap-4 py-2">
-			<span className="text-sm text-foreground">{label}</span>
-			<Switch checked={checked} onCheckedChange={onChange} />
+		<div className="py-2">
+			<div className="flex items-center justify-between gap-4">
+				<span className="text-sm text-foreground">{label}</span>
+				<Switch checked={checked} onCheckedChange={onChange} />
+			</div>
+			{checked && children}
 		</div>
 	)
 }
@@ -58,8 +74,9 @@ export default function RetranscribeDialog({
 						<OptionRow
 							label={m.recognizeSpeakers()}
 							checked={preference.diarizeEnabled}
-							onChange={(value) => void modelGates.toggleDiarization(value)}
-						/>
+							onChange={(value) => void modelGates.toggleDiarization(value)}>
+							<MaxSpeakersRow />
+						</OptionRow>
 						<OptionRow
 							label={m.stableTimestamps()}
 							checked={preference.stableTimestampsEnabled}

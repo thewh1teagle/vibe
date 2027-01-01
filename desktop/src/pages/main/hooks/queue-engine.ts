@@ -21,8 +21,8 @@ export async function missingFiles(paths: string[]): Promise<string[]> {
 }
 
 /** The settings a file joining the queue now will run with. */
-export function jobOptions({ modelPath, modelOptions, diarizeEnabled, stableTimestampsEnabled }: Preference): JobOptions {
-	return { modelPath, modelOptions: { ...modelOptions }, diarizeEnabled, stableTimestampsEnabled }
+export function jobOptions({ modelPath, modelOptions, diarizeEnabled, maxSpeakers, stableTimestampsEnabled }: Preference): JobOptions {
+	return { modelPath, modelOptions: { ...modelOptions }, diarizeEnabled, maxSpeakers, stableTimestampsEnabled }
 }
 
 /** What the model can do, asked of its file: the preference follows the selected model, and a moment late. */
@@ -36,6 +36,8 @@ export function engineOptions(options: JobOptions, capabilities: ModelCapabiliti
 	return {
 		...withoutUnsupportedOptions(options.modelOptions, capabilities),
 		...(options.diarizeEnabled ? { diarize_model: `${modelsFolder}/${config.diarizeModelFilename}` } : {}),
+		// An engine that does not know the field ignores it.
+		...(options.diarizeEnabled && options.maxSpeakers !== null ? { max_speakers: options.maxSpeakers } : {}),
 		...(options.stableTimestampsEnabled || requiresVad ? { vad_model: `${modelsFolder}/${config.vadModelFilename}` } : {}),
 		...(options.stableTimestampsEnabled ? { stable_timestamps: true } : {}),
 	}

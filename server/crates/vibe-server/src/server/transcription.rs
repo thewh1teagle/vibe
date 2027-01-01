@@ -53,6 +53,9 @@ pub(super) async fn transcribe(
             values.str_or("response_format", "json").to_string(),
         )
     };
+    let max_speakers = FormValues::new(&form)
+        .count("max_speakers")
+        .map_err(|message| error(StatusCode::BAD_REQUEST, "invalid_request", &message))?;
     let audio_options = audio::ReadOptions {
         enhance_audio,
         verbose: config.verbose(),
@@ -76,6 +79,7 @@ pub(super) async fn transcribe(
                 file,
                 audio_options,
                 diarize_model,
+                max_speakers,
             },
             form,
             stable_timestamps,
@@ -93,9 +97,9 @@ pub(super) async fn transcribe(
     drop(file);
 
     let no_gpu = model.no_gpu;
-    let diar_segments = diarize_model
-        .as_deref()
-        .map_or_else(Vec::new, |model_path| diarization::diarize(model_path, &samples, no_gpu));
+    let diar_segments = diarize_model.as_deref().map_or_else(Vec::new, |model_path| {
+        diarization::diarize(model_path, &samples, max_speakers, no_gpu)
+    });
 
     let verbose = config.verbose();
     let ctx = model

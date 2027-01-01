@@ -1,4 +1,4 @@
-//! cargo run --release -p nemotron-diarize-rs --example basic -- <model.gguf> <audio.wav>
+//! cargo run --release -p nemotron-diarize-rs --example basic -- <model.gguf> <audio.wav> [max-speakers]
 //!
 //! RUST_LOG=nemotron_diarize_rs=debug shows per-chunk timings.
 
@@ -13,10 +13,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let mut args = std::env::args().skip(1);
-    let model = args.next().ok_or("usage: basic <model.gguf> <audio.wav>")?;
-    let wav = args.next().ok_or("usage: basic <model.gguf> <audio.wav>")?;
+    let model = args.next().ok_or("usage: basic <model.gguf> <audio.wav> [max-speakers]")?;
+    let wav = args.next().ok_or("usage: basic <model.gguf> <audio.wav> [max-speakers]")?;
 
-    let mut diarizer = Diarizer::new(model)?;
+    let max_speakers = args.next().map(|value| value.parse()).transpose()?;
+
+    let mut diarizer = Diarizer::new(model)?.with_max_speakers(max_speakers);
     for s in diarizer.diarize(wav)? {
         println!("speaker_{}: {:.2}s - {:.2}s", s.speaker_id, s.start, s.end);
     }

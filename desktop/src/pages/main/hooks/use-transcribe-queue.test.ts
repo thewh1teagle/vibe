@@ -97,6 +97,7 @@ vi.mock('~/providers/preference', () => {
 		gpuDevice: 0,
 		unloadTimeoutMinutes: 5,
 		diarizeEnabled: false,
+		maxSpeakers: null,
 		stableTimestampsEnabled: false,
 		modelMetadata: null,
 		modelOptions: { lang: 'en' },

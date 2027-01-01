@@ -17,7 +17,7 @@ export interface EnqueueItem extends NamedPath {
 }
 
 /** The choices a file is transcribed with, as they were when it joined the queue. */
-export type JobOptions = Pick<Preference, 'modelPath' | 'modelOptions' | 'diarizeEnabled' | 'stableTimestampsEnabled'>
+export type JobOptions = Pick<Preference, 'modelPath' | 'modelOptions' | 'diarizeEnabled' | 'maxSpeakers' | 'stableTimestampsEnabled'>
 
 export interface Job {
 	id: string

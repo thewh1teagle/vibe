@@ -49,6 +49,8 @@ pub struct TranscribeOptions {
     pub best_of: Option<i32>,
     pub beam_size: Option<i32>,
     pub diarize_model: Option<String>,
+    /// The most speakers to tell apart. A server that does not know the field ignores it.
+    pub max_speakers: Option<i32>,
     pub stable_timestamps: Option<bool>,
     pub vad_model: Option<String>,
 }

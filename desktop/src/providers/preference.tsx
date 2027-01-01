@@ -12,6 +12,7 @@ import { getLocale, getTextDirection, setLocale } from '~/paraglide/runtime.js'
 import { m } from '~/paraglide/messages.js'
 import { DEFAULT_AI, migrateLegacy, type AiSettings } from '~/lib/ai'
 import { readConfig } from '~/lib/config-store'
+import { validMaxSpeakers } from '~/lib/max-speakers'
 import { message } from '@tauri-apps/plugin-dialog'
 import { invoke } from '@tauri-apps/api/core'
 import type { ModelMetadata } from '~/lib/model'
@@ -94,6 +95,9 @@ export interface Preference {
 
 	diarizeEnabled: boolean
 	setDiarizeEnabled: ModifyState<boolean>
+	/** The most speakers to tell apart; null leaves it to the model. */
+	maxSpeakers: number | null
+	setMaxSpeakers: ModifyState<number | null>
 	stableTimestampsEnabled: boolean
 	setStableTimestampsEnabled: ModifyState<boolean>
 
@@ -238,6 +242,7 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 
 	const [recentLanguages, setRecentLanguages] = usePersisted<{ code: string; ts: number }[]>(CONFIG_KEYS.recentLanguages, [])
 	const [diarizeEnabled, setDiarizeEnabled] = usePersisted<boolean>(CONFIG_KEYS.diarizeEnabled, false)
+	const [storedMaxSpeakers, setMaxSpeakers] = usePersisted<number | null>(CONFIG_KEYS.maxSpeakers, null)
 	const [stableTimestampsEnabled, setStableTimestampsEnabled] = usePersisted<boolean>(CONFIG_KEYS.stableTimestampsEnabled, false)
 	const [storedExportOptions, setStoredExportOptions] = usePersisted<Partial<ExportOptions>>(CONFIG_KEYS.exportOptions, DEFAULT_EXPORT_OPTIONS)
 	// One key holding several settings can be half-written by an older build or a hand-edited
@@ -436,6 +441,8 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 		setRecentLanguages,
 		diarizeEnabled,
 		setDiarizeEnabled,
+		maxSpeakers: validMaxSpeakers(storedMaxSpeakers),
+		setMaxSpeakers,
 		stableTimestampsEnabled,
 		setStableTimestampsEnabled,
 		exportOptions,

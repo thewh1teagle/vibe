@@ -1,6 +1,7 @@
 import { ChevronRight, SlidersHorizontal, AudioLines } from 'lucide-react'
 import { DEFAULT_MODEL_OPTIONS } from '~/providers/preference'
 import { m } from '~/paraglide/messages.js'
+import MaxSpeakersSelect, { maxSpeakersNote } from '~/components/max-speakers-select'
 import { Switch } from '~/components/ui/switch'
 import { ActionRow, SettingsGroup, SettingsNote, SettingsRow, type SettingsViewModel } from './shared'
 
@@ -18,7 +19,11 @@ export function TuningSection({ vm, onOpenWhisper, onOpenAudio }: { vm: Settings
 				<SettingsRow label={m.enableDiarization()} description={m.infoDiarization()}>
 					<Switch checked={vm.preference.diarizeEnabled} onCheckedChange={vm.toggleDiarization} />
 				</SettingsRow>
-				{vm.preference.diarizeEnabled && <SettingsNote>{m.diarizeMaxSpeakersNote()}</SettingsNote>}
+				{vm.preference.diarizeEnabled && (
+					<SettingsRow label={m.maxSpeakers()} description={maxSpeakersNote(vm.preference.maxSpeakers)} clampDescription={false}>
+						<MaxSpeakersSelect className="w-40" />
+					</SettingsRow>
+				)}
 				<SettingsRow label={m.enableStableTimestamps()} description={m.stableTimestampsInfo()}>
 					<Switch checked={vm.preference.stableTimestampsEnabled} onCheckedChange={vm.handleStableTimestampsToggle} />
 				</SettingsRow>

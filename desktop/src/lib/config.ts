@@ -48,6 +48,8 @@ export const segmentModelUrl = 'https://github.com/thewh1teagle/vibe/releases/do
  * untouched — see `legacyDiarizeModelFilenames`.
  */
 export const diarizeModelFilename = 'nemotron-3-diarization-Q8_0.gguf'
+/** How many speakers that model can tell apart: `head.num_speakers` in the GGUF. `diarizeMaxSpeakersNote` says it too. */
+export const diarizeMaxSpeakers = 8
 /**
  * Diarization models earlier releases downloaded. Nothing reads them; they are listed only so the
  * Sortformer GGUF never shows up as a transcription model. The older 492 MB `.onnx` needs no entry:

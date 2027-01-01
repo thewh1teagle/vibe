@@ -9,11 +9,13 @@
 
 mod cache;
 mod graph;
+mod limit;
 mod mel;
 mod model;
 mod runtime;
 mod segment;
 
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -72,6 +74,7 @@ pub struct Diarizer {
     mel: MelFrontend,
     model: Model,
     threshold: f32,
+    max_speakers: Option<NonZeroUsize>,
 }
 
 impl Diarizer {
@@ -100,12 +103,21 @@ impl Diarizer {
             mel,
             model,
             threshold: 0.5,
+            max_speakers: None,
         })
     }
 
     /// Speaker probability above which a frame counts as that speaker's speech. Defaults to 0.5.
     pub fn with_threshold(mut self, threshold: f32) -> Self {
         self.threshold = threshold;
+        self
+    }
+
+    /// The most speakers to report. The ones who talked the most are kept, and each turn of
+    /// anyone else goes to the kept speaker the model found most likely there. Defaults to no
+    /// limit but the model's own ([`HParams::num_speakers`]).
+    pub fn with_max_speakers(mut self, max_speakers: Option<NonZeroUsize>) -> Self {
+        self.max_speakers = max_speakers;
         self
     }
 
@@ -132,6 +144,7 @@ impl Diarizer {
             probs.num_valid,
             probs.frame_seconds,
             self.threshold,
+            self.max_speakers,
         );
         let speakers = segments.iter().map(|s| s.speaker_id + 1).max().unwrap_or(0);
         tracing::info!(segments = segments.len(), speakers, "segments extracted");

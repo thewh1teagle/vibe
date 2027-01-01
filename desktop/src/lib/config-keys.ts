@@ -44,6 +44,8 @@ export const CONFIG_KEYS = {
 	ffmpegOptions: 'transcription.ffmpegOptions',
 	recentLanguages: 'transcription.recentLanguages',
 	diarizeEnabled: 'transcription.recognizeSpeakers',
+	/** The most speakers to tell apart; null leaves it to the model. */
+	maxSpeakers: 'transcription.maxSpeakers',
 	stableTimestampsEnabled: 'transcription.stableTimestamps',
 	soundOnFinish: 'transcription.soundOnFinish',
 	focusOnFinish: 'transcription.focusOnFinish',

@@ -200,6 +200,7 @@ impl HandoffHandler {
             best_of: None,
             beam_size: None,
             diarize_model: None,
+            max_speakers: None,
             stable_timestamps: None,
             vad_model,
         };

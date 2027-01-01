@@ -8,7 +8,7 @@ import { useTranscribeQueue } from './use-transcribe-queue'
 const engine = vi.hoisted(() => ({
 	listeners: new Map<string, (event: { payload: unknown }) => void>(),
 	emitted: [] as [string, unknown][],
-	calls: [] as { path: string; lang?: string; diarize_model?: string }[],
+	calls: [] as { path: string; lang?: string; diarize_model?: string; max_speakers?: number }[],
 	loads: [] as string[],
 	broken: '',
 	missing: [] as string[],
@@ -29,6 +29,7 @@ const store = vi.hoisted(() => ({
 const preference = vi.hoisted(() => ({
 	modelPath: '/models/model.bin',
 	diarizeEnabled: false,
+	maxSpeakers: null as number | null,
 	setDiarizeEnabled: vi.fn(),
 	stableTimestampsEnabled: false,
 	modelMetadata: null as unknown,
@@ -132,6 +133,7 @@ beforeEach(() => {
 	Object.assign(preference, {
 		modelPath: '/models/model.bin',
 		diarizeEnabled: false,
+		maxSpeakers: null,
 		modelMetadata: null,
 		modelOptions: { lang: 'en' },
 		saveTranscripts: false,
@@ -178,9 +180,9 @@ describe('home while the queue works', () => {
 
 	it('each file runs with the options it was queued with', async () => {
 		const queue = await start('a', 'b')
-		choose({ diarizeEnabled: true, modelOptions: { lang: 'he' }, saveTranscripts: true })
+		choose({ diarizeEnabled: true, maxSpeakers: 2, modelOptions: { lang: 'he' }, saveTranscripts: true })
 		act(() => queue.current.enqueue([{ ...file('old'), projectName: 'old' }]))
-		choose({ diarizeEnabled: false, modelOptions: { lang: 'fr' } })
+		choose({ diarizeEnabled: false, maxSpeakers: 5, modelOptions: { lang: 'fr' } })
 		await finish()
 		await waitFor(() => expect(engine.calls).toHaveLength(2))
 		await finish()
@@ -189,6 +191,7 @@ describe('home while the queue works', () => {
 		await idle(queue)
 		expect(engine.calls.map((call) => call.lang)).toEqual(['en', 'en', 'he'])
 		expect(engine.calls.map((call) => Boolean(call.diarize_model))).toEqual([false, false, true])
+		expect(engine.calls.map((call) => call.max_speakers)).toEqual([undefined, undefined, 2])
 		expect(store.save.mock.calls.map(([input]) => (input as { language: string }).language)).toEqual(['en', 'en', 'he'])
 	})
 

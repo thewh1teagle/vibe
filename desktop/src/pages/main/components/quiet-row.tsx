@@ -1,7 +1,8 @@
 import { Bot, ChevronRight, SlidersHorizontal, Sparkles } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { m } from '~/paraglide/messages.js'
 import LanguageInput from '~/components/language-input'
+import { MaxSpeakersRow, maxSpeakersNote } from '~/components/max-speakers-select'
 import { Button } from '~/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover'
 import { Switch } from '~/components/ui/switch'
@@ -9,13 +10,27 @@ import { openSettingsSection } from '~/lib/app'
 import { useModelGates } from '~/providers/model-gates'
 import { useSession } from '../session'
 
-function OptionRow({ label, note, checked, onChange }: { label: string; note?: string; checked: boolean; onChange: (value: boolean) => void }) {
+function OptionRow({
+	label,
+	note,
+	checked,
+	onChange,
+	children,
+}: {
+	label: string
+	note?: string
+	checked: boolean
+	onChange: (value: boolean) => void
+	/** What the option can be set to, shown while it is on. */
+	children?: ReactNode
+}) {
 	return (
 		<div className="py-2">
 			<div className="flex items-center justify-between gap-4">
 				<span className="text-sm text-foreground">{label}</span>
 				<Switch checked={checked} onCheckedChange={onChange} />
 			</div>
+			{checked && children}
 			{/* Same note the settings page shows, so the cost of the option is visible where it is switched on. */}
 			{checked && note && <p className="mt-1 pe-12 text-xs text-muted-foreground">{note}</p>}
 		</div>
@@ -53,10 +68,11 @@ export default function QuietRow() {
 					<div className="divide-y divide-border">
 						<OptionRow
 							label={m.recognizeSpeakers()}
-							note={m.diarizeMaxSpeakersNote()}
+							note={maxSpeakersNote(preference.maxSpeakers)}
 							checked={preference.diarizeEnabled}
-							onChange={(value) => void modelGates.toggleDiarization(value)}
-						/>
+							onChange={(value) => void modelGates.toggleDiarization(value)}>
+							<MaxSpeakersRow />
+						</OptionRow>
 						<OptionRow
 							label={m.stableTimestamps()}
 							note={m.stableTimestampsSlowNote()}

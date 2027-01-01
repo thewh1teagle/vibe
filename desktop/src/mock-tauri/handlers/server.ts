@@ -170,6 +170,8 @@ function runTranscribe(
 		}
 
 		const diarize = typeof options.diarize_model === 'string' && options.diarize_model.length > 0
+		// The mock's recording has two speakers, or one when the limit says so.
+		const speakers = options.max_speakers === 1 ? 1 : 2
 		// The real engines time every word; share each line's time out evenly so the mock carries them too.
 		const segments: Segment[] = sampleSegments.map((segment, index) => {
 			const texts = segment.text.split(' ')
@@ -179,7 +181,7 @@ function runTranscribe(
 				stop: Math.round(segment.start + step * (at + 1)),
 				text: at === 0 ? text : ` ${text}`,
 			}))
-			return { start: segment.start, stop: segment.stop, text: segment.text, words, ...(diarize ? { speaker: index % 2 } : {}) }
+			return { start: segment.start, stop: segment.stop, text: segment.text, words, ...(diarize ? { speaker: index % speakers } : {}) }
 		})
 
 		const startedAt = Date.now()

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -21,6 +22,7 @@ pub(super) struct StreamInput {
     pub file: AudioSource,
     pub audio_options: audio::ReadOptions,
     pub diarize_model: Option<String>,
+    pub max_speakers: Option<NonZeroUsize>,
 }
 
 pub(super) fn stream_transcription(
@@ -75,6 +77,7 @@ pub(super) fn stream_transcription(
             file,
             audio_options,
             diarize_model,
+            max_speakers,
         } = input;
         let _ = send_stage(&final_tx, "preparing");
         // The receiver going away is the cancel signal: the client hung up, or cancelled
@@ -104,7 +107,7 @@ pub(super) fn stream_transcription(
         let segment_diar_segments = match diarize_model.as_deref() {
             Some(model_path) => {
                 let _ = send_stage(&final_tx, "speakers");
-                diarization::diarize(model_path, &samples, no_gpu)
+                diarization::diarize(model_path, &samples, max_speakers, no_gpu)
             }
             None => Vec::new(),
         };
