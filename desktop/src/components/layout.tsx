@@ -75,7 +75,11 @@ export function SidebarToggleButton() {
 					onClick={() => window.dispatchEvent(new CustomEvent(TOGGLE_SIDEBAR_EVENT))}>
 					<PanelLeft strokeWidth={1.75} />
 					{hint && (
-						<span aria-hidden className="absolute end-1 top-1 h-2 w-2 rounded-full bg-primary ring-2 ring-background motion-safe:animate-pulse" />
+						// Pulses three times, then rests: an update can wait for days, and an endless animation keeps the GPU awake.
+						<span
+							aria-hidden
+							className="absolute end-1 top-1 h-2 w-2 rounded-full bg-primary ring-2 ring-background motion-safe:animate-[pulse_2s_cubic-bezier(0.4,0,0.6,1)_3]"
+						/>
 					)}
 				</Button>
 			</TooltipTrigger>

@@ -15,6 +15,7 @@ chore e2e js 'return document.body.innerText.slice(0, 300)'
 chore e2e click 'button[aria-label="Settings"]'
 chore e2e shot /tmp/x.png  # then Read the image
 chore e2e csp              # CSP violations in every window; exit 1 if any
+chore e2e animations       # endless animations in every window; exit 1 if any. An idle screen has none
 ```
 
 Other commands: `use <window>`, `text <css>`, `type <css> <text>`, `wait <css> [seconds]`, `end`.
