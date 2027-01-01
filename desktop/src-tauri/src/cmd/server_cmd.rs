@@ -165,6 +165,7 @@ pub async fn load_model(
 ) -> Result<String, CommandError> {
     // Absent means "use the GPU": the setting is opt-in, and older callers do not send it.
     let no_gpu = no_gpu.unwrap_or(false);
+    crate::analytics::run::model_loading(&model_path, !no_gpu);
     let server_state: State<'_, Mutex<ServerState>> = app_handle.state();
     let mut state_guard = server_state.lock().await;
 
@@ -243,7 +244,8 @@ pub async fn load_model(
         state_guard.process = None;
         let process = spawn_server(lower)
             .context("failed to respawn server on a lower CPU build")
-            .map_err(command_error)?;
+            .map_err(command_error)
+            .inspect_err(|error| track_load_failure(&app_handle, error))?;
         state_guard.process = Some(process);
         load_result = state_guard
             .process
@@ -267,17 +269,29 @@ pub async fn load_model(
             );
             respawn_on_cpu(&app_handle, &mut state_guard, &model_path, gpu_device, unload_timeout_minutes)
                 .await
-                .map_err(command_error)?;
+                .map_err(command_error)
+                .inspect_err(|error| track_load_failure(&app_handle, error))?;
             Ok("gpu_fallback".to_string())
         }
         Err(error) => {
             tracing::warn!(code = %error.code, "model load failed: {}", error.message);
-            Err(CommandError {
+            let error = CommandError {
                 code: error.code,
                 message: error.message,
-            })
+            };
+            track_load_failure(&app_handle, &error);
+            Err(error)
         }
     }
+}
+
+/// The load is over and failed. An engine that would not start has its own event.
+fn track_load_failure(app_handle: &tauri::AppHandle, error: &CommandError) {
+    crate::analytics::track_event_handle_with_props(
+        app_handle,
+        crate::analytics::events::MODEL_LOAD_FAILED,
+        Some(crate::analytics::run::model_load_failed_props(&error.code, &error.message)),
+    );
 }
 
 /// Kill the sidecar, start a fresh one and load `model_path` on the CPU. A fresh process
@@ -291,6 +305,7 @@ async fn respawn_on_cpu(
     gpu_device: Option<i32>,
     unload_timeout_minutes: u32,
 ) -> Result<()> {
+    crate::analytics::run::model_loading(model_path, false);
     if let Some(mut old) = state.process.take() {
         old.kill();
     }
@@ -342,7 +357,9 @@ pub async fn get_model_metadata(app_handle: tauri::AppHandle, model_path: String
             cpu_variant,
         )?);
     }
-    Ok(state.process.as_ref().unwrap().model_metadata(&model_path).await?)
+    let metadata = state.process.as_ref().unwrap().model_metadata(&model_path).await?;
+    crate::analytics::run::remember_engine(&model_path, &metadata.capabilities.engine);
+    Ok(metadata)
 }
 
 #[tauri::command]

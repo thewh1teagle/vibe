@@ -4,7 +4,7 @@ import { notify } from '~/lib/notify'
 import { listen } from '@tauri-apps/api/event'
 import { register, unregister, isRegistered } from '@tauri-apps/plugin-global-shortcut'
 import * as clipboard from '@tauri-apps/plugin-clipboard-manager'
-import { errorCode, trackTranscribeFailed, trackTranscribeStarted, trackTranscribeSucceeded } from '~/lib/analytics'
+import { errorCode, newAttemptId, trackTranscribeFailed, trackTranscribeStarted, trackTranscribeSucceeded } from '~/lib/analytics'
 import { AudioDevice, selectInputDevice } from '~/lib/audio'
 import { CONFIG_KEYS } from '~/lib/config-keys'
 import { runsOnCpuHere } from '~/lib/gpu-memory'
@@ -208,7 +208,8 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 			showIndicator('transcribing')
 
 			// Dictation is a transcription like any other: one start, one terminal event.
-			trackTranscribeStarted('hotkey', path)
+			const attemptId = newAttemptId()
+			trackTranscribeStarted('hotkey', path, attemptId)
 			let transcribed = false
 			try {
 				const modelPath = preferenceRef.current.modelPath
@@ -233,6 +234,7 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 				const res: transcript.Transcript = await invoke('transcribe', { options, transcriptionId: `hotkey-${crypto.randomUUID()}` })
 				transcribed = true
 				trackTranscribeSucceeded('hotkey', {
+					attemptId,
 					durationSeconds: Math.round((performance.now() - startedAt) / 1000),
 					segmentsCount: res.segments.length,
 				})
@@ -267,6 +269,7 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 				if (!transcribed) {
 					const code = getErrorCode(error)
 					trackTranscribeFailed('hotkey', path, {
+						attemptId,
 						errorCode: errorCode(error),
 						errorMessage: message,
 						userError: Boolean(code && isUserError(code)),

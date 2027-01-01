@@ -1,5 +1,5 @@
 use super::{
-    check_model_files_in, cleanup_partial_downloads_in, download_client, leftover_may_be_complete, partial_path,
+    check_model_files_in, cleanup_partial_downloads_in, download_client, failure_code, leftover_may_be_complete, partial_path,
     publish_download, remove_if_exists, validate_model_file, verify_finished_download, ActivePart, DownloadError,
     DownloadFailure, DownloadIntegrity, MIN_MODEL_SIZE, PARTIAL_MAX_AGE,
 };
@@ -249,6 +249,17 @@ fn only_an_interrupted_download_carries_a_code() {
     )));
     let json = serde_json::to_value(&other).unwrap();
     assert!(json.as_str().unwrap().contains("Corrupt download"));
+}
+
+#[test]
+fn analytics_tells_a_full_disk_from_other_failures() {
+    let full = eyre::Report::new(std::io::Error::from(std::io::ErrorKind::StorageFull)).wrap_err("Error while writing to file");
+    assert_eq!(failure_code(&DownloadFailure::Other(full)), "disk_full");
+    assert_eq!(failure_code(&DownloadFailure::Other(eyre::eyre!("no"))), "internal_error");
+    assert_eq!(
+        failure_code(&DownloadFailure::Interrupted("reset".into())),
+        "download_interrupted"
+    );
 }
 
 /// Network: `cargo test redirects_stay_on_https -- --ignored`. Hugging Face and GitHub both

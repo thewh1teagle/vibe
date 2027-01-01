@@ -77,7 +77,9 @@ async fn main() -> Result<()> {
             // needs only the package version and a handle.
             analytics::init(app);
             setup::setup(app)?;
-            analytics::track_event(app, analytics::events::APP_STARTED);
+            if !cli::is_cli_detected() {
+                analytics::track_event(app, analytics::events::APP_STARTED);
+            }
 
             Ok(())
         })
@@ -232,7 +234,10 @@ fn on_exit(app: &tauri::AppHandle) {
         // before anything below can take time or the process goes away.
         recorder::flush_on_exit(app);
 
-        analytics::track_event_handle(app, analytics::events::APP_EXITED);
+        analytics::track_unfinished_transcriptions(app);
+        if !cli::is_cli_detected() {
+            analytics::track_event_handle(app, analytics::events::APP_EXITED);
+        }
         // Bounded: a slow or unreachable ingest host must not hold up quitting.
         analytics::flush_events_bounded(std::time::Duration::from_secs(2));
     }

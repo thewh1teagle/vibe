@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
+import { trackTranscribeCancelled, trackTranscribeStarted } from '~/lib/analytics'
 import { reportEngineMissing } from '~/lib/engine'
 import { ErrorModalContext } from '~/providers/error-modal'
 import { reconcileProjectName, useTranscribeQueue } from './use-transcribe-queue'
@@ -45,6 +46,7 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn(), warning: vi.fn(), success: v
 vi.mock('~/assets/success.mp3', () => ({ default: '' }))
 vi.mock('~/lib/analytics', () => ({
 	errorCode: vi.fn(),
+	newAttemptId: () => '0123abcdef',
 	trackGpuOutOfMemory: vi.fn(),
 	trackTranscribeCancelled: vi.fn(),
 	trackTranscribeFailed: vi.fn(),
@@ -98,6 +100,11 @@ describe('transcription identity', () => {
 
 		act(() => result.current.cancelCurrent())
 		expect(tauri.emitted).toEqual([['abort_transcribe', jobId]])
+
+		await act(async () => tauri.finishTranscribe?.({ segments: [] }))
+		const attemptId = '0123abcdef'
+		expect(trackTranscribeStarted).toHaveBeenLastCalledWith('main', '/media/a.wav', attemptId)
+		expect(trackTranscribeCancelled).toHaveBeenLastCalledWith('main', '/media/a.wav', { attemptId, elapsedSeconds: expect.any(Number) })
 	})
 
 	it('drops the streamed lines when the backend runs the job again, and only for that job', async () => {

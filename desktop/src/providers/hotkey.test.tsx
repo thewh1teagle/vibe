@@ -43,6 +43,7 @@ vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({ writeText: vi.fn(async 
 vi.mock('~/lib/notify', () => ({ notify: vi.fn(async () => undefined) }))
 vi.mock('~/lib/analytics', () => ({
 	errorCode: vi.fn(),
+	newAttemptId: () => '0123abcdef',
 	trackTranscribeFailed: vi.fn(),
 	trackTranscribeStarted: vi.fn(),
 	trackTranscribeSucceeded: vi.fn(),
