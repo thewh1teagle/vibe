@@ -254,6 +254,8 @@
 	"recordingRecoveredWarning": "処理を一部省略して録音を保存しました",
 	"recordingDeviceMissingTitle": "録音デバイスが接続されていません",
 	"recordingDeviceMissing": "「{name}」が接続されていないため、代わりに「{fallback}」で録音します。再接続されると、選択したデバイスに戻ります。",
+	"recordingDeviceNotOpenedTitle": "別のマイクで録音しています",
+	"recordingDeviceNotOpened": "「{name}」を開けなかったため、代わりに「{fallback}」で録音します。理由: {reason}",
 	"recordingName": "録音名",
 	"recordingNamePlaceholder": "例：チーム定例",
 	"projectsFolder": "プロジェクトフォルダー",

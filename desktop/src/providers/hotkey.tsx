@@ -5,7 +5,7 @@ import { listen } from '@tauri-apps/api/event'
 import { register, unregister, isRegistered } from '@tauri-apps/plugin-global-shortcut'
 import * as clipboard from '@tauri-apps/plugin-clipboard-manager'
 import { errorCode, trackTranscribeFailed, trackTranscribeStarted, trackTranscribeSucceeded } from '~/lib/analytics'
-import { AudioDevice, selectInputDevice } from '~/lib/audio'
+import { AudioDevice, selectInputDevice, warnStartFallbacks, type StartRecordOutcome } from '~/lib/audio'
 import { CONFIG_KEYS } from '~/lib/config-keys'
 import { runsOnCpuHere } from '~/lib/gpu-memory'
 import { dictationSession } from '~/lib/dictation-session'
@@ -164,12 +164,13 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 			dictationSession.begin()
 			setIsHotkeyRecording(true)
 
-			await invoke('start_record', {
+			const outcome = await invoke<StartRecordOutcome>('start_record', {
 				devices: [input],
 				recordingName: null,
 				// A dictation is not a recording to keep: no indicator, never offered for recovery.
 				ephemeral: true,
 			})
+			warnStartFallbacks(outcome)
 			// The recorder runs one session at a time and this start succeeded, so the live one is ours.
 			const started = await recordingState()
 			if (started.state === 'idle' || !started.sessionId) throw new Error('the dictation capture ended as soon as it started')

@@ -254,6 +254,8 @@
 	"recordingRecoveredWarning": "Opptaket ble lagret med redusert behandling",
 	"recordingDeviceMissingTitle": "Opptaksenheten er ikke tilkoblet",
 	"recordingDeviceMissing": "«{name}» er ikke tilkoblet, så Vibe tar opp fra «{fallback}» i stedet. Valget ditt kommer tilbake når den kobles til igjen.",
+	"recordingDeviceNotOpenedTitle": "En annen mikrofon tar opp",
+	"recordingDeviceNotOpened": "«{name}» kunne ikke åpnes, så Vibe tar opp fra «{fallback}» i stedet. Årsak: {reason}",
 	"recordingName": "Navn på opptak",
 	"recordingNamePlaceholder": "f.eks. Daglig standup",
 	"projectsFolder": "Prosjektmappe",

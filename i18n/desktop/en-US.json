@@ -254,6 +254,8 @@
 	"recordingRecoveredWarning": "Recording saved with reduced processing",
 	"recordingDeviceMissingTitle": "Recording device not connected",
 	"recordingDeviceMissing": "“{name}” is not connected, so Vibe records from “{fallback}” instead. Your choice comes back when it reconnects.",
+	"recordingDeviceNotOpenedTitle": "Another microphone is recording",
+	"recordingDeviceNotOpened": "“{name}” could not be opened, so Vibe records from “{fallback}” instead. Reason: {reason}",
 	"recordingName": "Recording Name",
 	"recordingNamePlaceholder": "e.g. Team Standup",
 	"projectsFolder": "Projects folder",

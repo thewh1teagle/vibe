@@ -254,6 +254,8 @@
 	"recordingRecoveredWarning": "录音已保存，但处理有所简化",
 	"recordingDeviceMissingTitle": "录音设备未连接",
 	"recordingDeviceMissing": "“{name}”未连接，因此 Vibe 改用“{fallback}”录音。重新连接后会恢复您的选择。",
+	"recordingDeviceNotOpenedTitle": "正在使用其他麦克风录音",
+	"recordingDeviceNotOpened": "无法打开“{name}”，因此 Vibe 改用“{fallback}”录音。原因：{reason}",
 	"recordingName": "录音名称",
 	"recordingNamePlaceholder": "例如：团队晨会",
 	"projectsFolder": "项目文件夹",

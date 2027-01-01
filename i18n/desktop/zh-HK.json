@@ -254,6 +254,8 @@
 	"recordingRecoveredWarning": "錄音已儲存，但處理有所簡化",
 	"recordingDeviceMissingTitle": "錄音裝置未連接",
 	"recordingDeviceMissing": "「{name}」未連接，因此 Vibe 改為使用「{fallback}」錄音。該裝置重新連接後，會恢復使用你的選擇。",
+	"recordingDeviceNotOpenedTitle": "正在使用另一個麥克風錄音",
+	"recordingDeviceNotOpened": "無法開啟「{name}」，因此 Vibe 改為使用「{fallback}」錄音。原因：{reason}",
 	"recordingName": "錄音名稱",
 	"recordingNamePlaceholder": "例如：團隊站立會議",
 	"projectsFolder": "專案資料夾",

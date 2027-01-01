@@ -254,6 +254,8 @@
 	"recordingRecoveredWarning": "Записът е запазен с ограничена обработка",
 	"recordingDeviceMissingTitle": "Устройството за запис не е свързано",
 	"recordingDeviceMissing": "„{name}“ не е свързано, затова Vibe записва от „{fallback}“. Вашият избор се връща, когато то се свърже отново.",
+	"recordingDeviceNotOpenedTitle": "Записва друг микрофон",
+	"recordingDeviceNotOpened": "„{name}“ не можа да се отвори, затова Vibe записва от „{fallback}“. Причина: {reason}",
 	"recordingName": "Име на записа",
 	"recordingNamePlaceholder": "напр. Екипна среща",
 	"projectsFolder": "Папка за проекти",

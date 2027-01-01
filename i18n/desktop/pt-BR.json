@@ -254,6 +254,8 @@
 	"recordingRecoveredWarning": "Gravação salva com processamento reduzido",
 	"recordingDeviceMissingTitle": "Dispositivo de gravação não conectado",
 	"recordingDeviceMissing": "“{name}” não está conectado, então o Vibe grava com “{fallback}”. Sua escolha volta quando ele for reconectado.",
+	"recordingDeviceNotOpenedTitle": "Outro microfone está gravando",
+	"recordingDeviceNotOpened": "Não foi possível abrir “{name}”, então o Vibe grava com “{fallback}”. Motivo: {reason}",
 	"recordingName": "Nome da gravação",
 	"recordingNamePlaceholder": "ex.: Reunião diária",
 	"projectsFolder": "Pasta de projetos",

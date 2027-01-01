@@ -254,6 +254,8 @@
 	"recordingRecoveredWarning": "Đã lưu bản ghi với mức xử lý giảm",
 	"recordingDeviceMissingTitle": "Thiết bị ghi âm chưa được kết nối",
 	"recordingDeviceMissing": "“{name}” chưa được kết nối nên Vibe ghi âm từ “{fallback}” thay thế. Lựa chọn của bạn sẽ trở lại khi thiết bị kết nối lại.",
+	"recordingDeviceNotOpenedTitle": "Một micrô khác đang ghi âm",
+	"recordingDeviceNotOpened": "Không thể mở “{name}” nên Vibe ghi âm từ “{fallback}” thay thế. Lý do: {reason}",
 	"recordingName": "Tên bản ghi",
 	"recordingNamePlaceholder": "ví dụ: Họp nhóm",
 	"projectsFolder": "Thư mục dự án",
