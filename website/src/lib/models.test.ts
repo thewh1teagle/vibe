@@ -3,7 +3,7 @@ import catalog from 'virtual:model-catalog'
 import { ANY_LANGUAGE, deepLink, defaultLanguage, describe, languageFromParam, models, modelsFor, needsNewerApp, tags } from './models'
 
 const required = ['id', 'name', 'languages', 'tags', 'publisher', 'license', 'url', 'size', 'sha256', 'description']
-const allowed = [...required, 'minAppVersion', 'mirrors']
+const allowed = [...required, 'minAppVersion', 'mirrors', 'accuracy']
 
 suite('models.json', () => {
 	const entries = catalog.models
@@ -48,6 +48,9 @@ suite('models.json', () => {
 		expect(Number.isInteger(model.size) && model.size > 0).toBe(true)
 		expect(model.sha256).toMatch(/^[0-9a-f]{64}$/)
 		if (model.minAppVersion !== undefined) expect(model.minAppVersion).toMatch(/^\d+\.\d+\.\d+$/)
+
+		// A stale hash means the file was replaced and its accuracy was not measured again.
+		if (model.accuracy) expect(model.accuracy.sha256).toBe(model.sha256)
 
 		expect(model.description['en-US']?.trim()).toBeTruthy()
 		for (const [locale, text] of Object.entries(model.description)) {

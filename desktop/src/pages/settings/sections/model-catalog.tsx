@@ -108,6 +108,29 @@ function Description({ model, locale, className }: RowProps & { className?: stri
 	)
 }
 
+/** How many mistakes the model makes in the chosen language; nothing where it was not measured. */
+function accuracyLabel({ model, catalog, locale }: RowProps) {
+	const accuracy = model.accuracy[catalog.language]
+	if (!accuracy) return null
+	const count = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(accuracy.errors)
+	return accuracy.metric === 'cer' ? m.modelAccuracyCharacters({ count }) : m.modelAccuracyWords({ count })
+}
+
+/** What the number was measured on and how sure it is. */
+function AccuracyNote(props: RowProps) {
+	const accuracy = props.model.accuracy[props.catalog.language]
+	if (!accuracy) return null
+	const format = (value: number) => new Intl.NumberFormat(props.locale, { maximumFractionDigits: 1 }).format(value)
+	return (
+		<div className="space-y-1 border-t border-border/50 pt-3 text-xs">
+			<p>{accuracyLabel(props)}</p>
+			<p className="leading-relaxed text-muted-foreground">
+				{m.modelAccuracyNote({ count: format(accuracy.recordings), low: format(accuracy.low), high: format(accuracy.high) })}
+			</p>
+		</div>
+	)
+}
+
 /** Who made the model and on what terms, kept one click away so the list stays a list. */
 function Details({ model, catalog, locale }: RowProps) {
 	return (
@@ -146,6 +169,7 @@ function Details({ model, catalog, locale }: RowProps) {
 						</div>
 					)}
 				</dl>
+				<AccuracyNote model={model} catalog={catalog} locale={locale} />
 			</PopoverContent>
 		</Popover>
 	)
@@ -232,6 +256,7 @@ function InstallStatus({ model, catalog }: Omit<RowProps, 'locale'>) {
 function Row({ model, catalog, locale }: RowProps) {
 	const recommended = catalog.view.recommendedId === model.id
 	const description = describeModel(model, locale)
+	const accuracy = accuracyLabel({ model, catalog, locale })
 	return (
 		<div className="px-4 py-3.5">
 			<div className="flex items-center gap-4">
@@ -253,6 +278,15 @@ function Row({ model, catalog, locale }: RowProps) {
 							<span aria-hidden="true">· </span>
 							<Publisher model={model} quiet />
 						</span>
+						{accuracy && (
+							<>
+								{' '}
+								<span className="whitespace-nowrap">
+									<span aria-hidden="true">· </span>
+									{accuracy}
+								</span>
+							</>
+						)}
 					</p>
 				</div>
 				<div className="flex shrink-0 items-center gap-3">

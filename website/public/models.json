@@ -45,6 +45,20 @@
 				"vi-VN": "Mô hình đa năng: chính xác với khoảng 100 ngôn ngữ.",
 				"zh-CN": "全能型：支持约 100 种语言，准确率高。",
 				"zh-HK": "全能之選：支援約 100 種語言，準確度高。"
+			},
+			"accuracy": {
+				"test": "fleurs",
+				"sha256": "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69",
+				"languages": {
+					"en": {
+						"metric": "wer",
+						"errors": 4.1,
+						"low": 3.3,
+						"high": 4.9,
+						"recordings": 181,
+						"engine": "0.6.19"
+					}
+				}
 			}
 		},
 		{
@@ -497,6 +511,20 @@
 				"vi-VN": "Rất nhanh, dành cho 25 ngôn ngữ châu Âu.",
 				"zh-CN": "速度极快，支持 25 种欧洲语言。",
 				"zh-HK": "速度極快，支援 25 種歐洲語言。"
+			},
+			"accuracy": {
+				"test": "fleurs",
+				"sha256": "5c61c041314d87ef1ffc278f5fb1a8ea25cceb8ce6053f8b516bab7ba16d7508",
+				"languages": {
+					"en": {
+						"metric": "wer",
+						"errors": 4.8,
+						"low": 3.9,
+						"high": 5.8,
+						"recordings": 181,
+						"engine": "0.6.19"
+					}
+				}
 			}
 		},
 		{

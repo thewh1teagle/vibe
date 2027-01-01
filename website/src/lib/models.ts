@@ -26,6 +26,13 @@ export interface Model {
 	minAppVersion?: string
 	/** Locale code to text. `en-US` is always there. */
 	description: Record<string, string>
+	/** Measured by `scripts/model_accuracy.py` and shown by the desktop app; see its `model-accuracy.ts`. */
+	accuracy?: {
+		test: 'fleurs'
+		/** The file the numbers belong to; the app ignores them when it is not the model's `sha256`. */
+		sha256: string
+		languages: Record<string, { metric: 'wer' | 'cer'; errors: number; low: number; high: number; recordings: number; engine: string }>
+	}
 }
 
 /** The picker's value for "show me the multilingual models". */
