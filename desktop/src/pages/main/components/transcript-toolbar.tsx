@@ -9,6 +9,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover
 import { Spinner } from '~/components/ui/spinner'
 import { Switch } from '~/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
+import { ShortcutHint } from '~/components/shortcut-hint'
+import { ariaShortcut, useAppShortcut } from '~/lib/app-shortcut'
 import { cn } from '~/lib/style'
 import type { TextFormat } from '~/components/format-select'
 import type { Job } from '../hooks/use-transcribe-queue'
@@ -62,7 +64,9 @@ function ViewOptions({ options }: { options: TranscriptViewOptions }) {
 									onClick={() => options.setLines(lines.value)}
 									className={cn(
 										'flex-1 cursor-pointer rounded-full py-1 text-[12px] font-medium transition-colors duration-150',
-										options.lines === lines.value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+										options.lines === lines.value
+											? 'bg-background text-foreground shadow-sm'
+											: 'text-muted-foreground hover:text-foreground',
 									)}>
 									{lines.label()}
 								</button>
@@ -285,6 +289,13 @@ export default function TranscriptToolbar({
 		setExportOpen(true)
 	}
 
+	function openSearch() {
+		// The search runs over the transcript, so it cannot start from the summary.
+		setTab('transcript')
+		setSearching(true)
+		searchRef.current?.select()
+	}
+
 	function closeSearch() {
 		setSearching(false)
 		setQuery('')
@@ -296,6 +307,7 @@ export default function TranscriptToolbar({
 
 	const hasText = (job?.segments.length ?? 0) > 0
 	const hasExportContent = hasText || Boolean(job?.summary)
+	useAppShortcut('find', openSearch, { enabled: hasText, whileTyping: true })
 
 	return (
 		<>
@@ -321,9 +333,10 @@ export default function TranscriptToolbar({
 								onChange={(event) => setQuery(event.target.value)}
 								onKeyDown={(event) => event.key === 'Escape' && closeSearch()}
 								placeholder={m.searchTranscript()}
+								aria-label={m.searchTranscript()}
 								className="h-9 w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
 							/>
-							<Button variant="ghost" size="iconSm" onClick={closeSearch} className="rounded-full">
+							<Button variant="ghost" size="iconSm" onClick={closeSearch} aria-label={m.close()} className="rounded-full">
 								<X className="h-4 w-4" />
 							</Button>
 						</motion.div>
@@ -377,14 +390,24 @@ export default function TranscriptToolbar({
 								</Button>
 							)}
 
-							<Button
-								variant="ghost"
-								size="sm"
-								onClick={() => setSearching(true)}
-								disabled={!hasText}
-								className="rounded-full px-3 text-[13px] font-medium">
-								<Search className="h-3.5 w-3.5" />
-							</Button>
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<Button
+										variant="ghost"
+										size="sm"
+										onClick={openSearch}
+										disabled={!hasText}
+										aria-label={m.searchTranscript()}
+										aria-keyshortcuts={ariaShortcut('find')}
+										className="rounded-full px-3 text-[13px] font-medium">
+										<Search className="h-3.5 w-3.5" />
+									</Button>
+								</TooltipTrigger>
+								<TooltipContent>
+									{m.searchTranscript()}
+									<ShortcutHint name="find" />
+								</TooltipContent>
+							</Tooltip>
 
 							<SummaryMenu job={job} tab={tab} setTab={setTab} />
 
@@ -401,10 +424,23 @@ export default function TranscriptToolbar({
 										{queue.isAborting ? m.aborting() : m.cancel()}
 									</Button>
 								)}
-								<Button variant="ghost" size="sm" onClick={startNew} className="rounded-full px-3 text-[13px] font-medium">
-									<Plus className="h-3.5 w-3.5" />
-									{m.newSession()}
-								</Button>
+								<Tooltip>
+									<TooltipTrigger asChild>
+										<Button
+											variant="ghost"
+											size="sm"
+											onClick={startNew}
+											aria-keyshortcuts={ariaShortcut('new')}
+											className="rounded-full px-3 text-[13px] font-medium">
+											<Plus className="h-3.5 w-3.5" />
+											{m.newSession()}
+										</Button>
+									</TooltipTrigger>
+									<TooltipContent>
+										{m.newTranscription()}
+										<ShortcutHint name="new" />
+									</TooltipContent>
+								</Tooltip>
 							</div>
 						</motion.div>
 					)}
