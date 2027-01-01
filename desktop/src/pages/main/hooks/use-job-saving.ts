@@ -1,4 +1,4 @@
-import { useCallback, type MutableRefObject } from 'react'
+import { useCallback, useRef, type MutableRefObject } from 'react'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
 import {
@@ -47,6 +47,9 @@ interface JobSavingDeps {
  * failed write is marked on the job (`saveFailed`): the text then exists only in this window.
  */
 export function useJobSaving({ jobsRef, preferenceRef, patch, serializeProjectOperation }: JobSavingDeps) {
+	/** Each running job's `partial`, also once its session is closed: the last save must find that project. */
+	const partials = useRef(new Map<string, SaveTranscriptResult>())
+
 	/** Save a job's lines as they are now: over its own project when it has one, else as a new one. */
 	const saveJob = useCallback(
 		(jobId: string) => {
@@ -59,6 +62,7 @@ export function useJobSaving({ jobsRef, preferenceRef, patch, serializeProjectOp
 				// immediately, before any slower title reconciliation.
 				const apply = (step: SaveTranscriptResult) =>
 					patch(jobId, { savedPath: step.recordPath, path: step.mediaPath, partial: undefined, saveFailed: undefined })
+				partials.current.delete(jobId)
 				apply(saved)
 				await reconcileProjectName(job.name, saved, () => live()?.name, renameTranscript, apply)
 				notifyTranscriptsChanged()
@@ -82,11 +86,12 @@ export function useJobSaving({ jobsRef, preferenceRef, patch, serializeProjectOp
 				}
 				const staged = !job.savedPath && (job.source === 'record' || job.source === 'url')
 				const names = { speakerNames: job.speakerNames, thread: job.thread }
-				if (job.partial && (await updateTranscriptText(job.partial.recordPath, { ...text, ...names }))) {
+				const partial = job.partial ?? partials.current.get(jobId)
+				if (partial && (await updateTranscriptText(partial.recordPath, { ...text, ...names }))) {
 					if (running) return
 					// From here on it is a project like any other, as if it had been saved only now.
-					const finished = await renameTranscript(job.partial.recordPath, job.name, new Date())
-					const project = finished ? { recordPath: finished.path, mediaPath: finished.mediaPath ?? job.partial.mediaPath } : job.partial
+					const finished = await renameTranscript(partial.recordPath, job.name, new Date())
+					const project = finished ? { recordPath: finished.path, mediaPath: finished.mediaPath ?? partial.mediaPath } : partial
 					await publish(job, project)
 					if (staged) await removeStagedMedia(job.path)
 					return
@@ -107,7 +112,10 @@ export function useJobSaving({ jobsRef, preferenceRef, patch, serializeProjectOp
 				if (running) {
 					// Nothing on screen changes while it runs: the player stays on the file it plays. If this
 					// failed, the save at the end says so, should it fail as well.
-					if (saved) patch(jobId, { partial: saved })
+					if (saved) {
+						partials.current.set(jobId, saved)
+						patch(jobId, { partial: saved })
+					}
 					return
 				}
 				if (!saved) {
