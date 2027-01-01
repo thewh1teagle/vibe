@@ -813,6 +813,7 @@
 	"queueContinue": "Continuer",
 	"transcribeOutOfMemory": "Mémoire insuffisante pour charger ce modèle. Fermez d'autres applications ou choisissez un modèle plus petit.",
 	"downloadConnectionLost": "Connexion perdue.",
+	"downloadDiskFull": "Espace disque insuffisant. Le téléchargement a encore besoin de {needed} : libérez au moins {missing} sur le disque qui contient {folder}",
 	"downloadRetry": "Réessayer",
 	"downloadResuming": "Connexion perdue. Reprise à {percent} %…",
 	"engineMissingTitle": "Le moteur de transcription est introuvable",

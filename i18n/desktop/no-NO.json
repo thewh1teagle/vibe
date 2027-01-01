@@ -813,6 +813,7 @@
 	"queueContinue": "Fortsett",
 	"transcribeOutOfMemory": "Ikke nok minne til å laste denne modellen. Lukk andre apper eller velg en mindre modell.",
 	"downloadConnectionLost": "Tilkoblingen ble brutt.",
+	"downloadDiskFull": "Ikke nok diskplass. Nedlastingen trenger fortsatt {needed}: frigjør minst {missing} på disken som inneholder {folder}",
 	"downloadRetry": "Prøv igjen",
 	"downloadResuming": "Tilkoblingen ble brutt. Fortsetter fra {percent} %…",
 	"engineMissingTitle": "Transkripsjonsmotoren mangler",

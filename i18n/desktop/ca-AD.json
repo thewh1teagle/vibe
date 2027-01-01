@@ -813,6 +813,7 @@
 	"queueContinue": "Continuar",
 	"transcribeOutOfMemory": "No hi ha prou memòria per carregar aquest model. Tanca altres aplicacions o tria un model més petit.",
 	"downloadConnectionLost": "Connexió perduda.",
+	"downloadDiskFull": "No hi ha prou espai al disc. La baixada encara necessita {needed}: allibera com a mínim {missing} a la unitat on hi ha {folder}",
 	"downloadRetry": "Reintentar",
 	"downloadResuming": "Connexió perduda. Represa des del {percent}%…",
 	"engineMissingTitle": "Falta el motor de transcripció",

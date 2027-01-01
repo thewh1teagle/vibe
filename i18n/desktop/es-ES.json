@@ -813,6 +813,7 @@
 	"queueContinue": "Continuar",
 	"transcribeOutOfMemory": "No hay memoria suficiente para cargar este modelo. Cierra otras aplicaciones o elige un modelo más pequeño.",
 	"downloadConnectionLost": "Conexión perdida.",
+	"downloadDiskFull": "No hay suficiente espacio en disco. La descarga aún necesita {needed}: libera al menos {missing} en la unidad que contiene {folder}",
 	"downloadRetry": "Reintentar",
 	"downloadResuming": "Conexión perdida. Reanudando desde el {percent}%…",
 	"engineMissingTitle": "Falta el motor de transcripción",

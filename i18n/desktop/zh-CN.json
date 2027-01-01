@@ -813,6 +813,7 @@
 	"queueContinue": "继续",
 	"transcribeOutOfMemory": "内存不足，无法加载此模型。请关闭其他应用或选择较小的模型。",
 	"downloadConnectionLost": "连接已断开。",
+	"downloadDiskFull": "磁盘空间不足。下载还需要 {needed}：请在此文件夹所在的磁盘上至少释放 {missing}：{folder}",
 	"downloadRetry": "重试",
 	"downloadResuming": "连接已断开。正在从 {percent}% 处继续…",
 	"engineMissingTitle": "缺少转录引擎",

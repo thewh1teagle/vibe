@@ -813,6 +813,7 @@
 	"queueContinue": "계속",
 	"transcribeOutOfMemory": "이 모델을 불러오기에 메모리가 부족합니다. 다른 앱을 닫거나 더 작은 모델을 선택하세요.",
 	"downloadConnectionLost": "연결이 끊어졌습니다.",
+	"downloadDiskFull": "디스크 공간이 부족합니다. 다운로드에 {needed}가 더 필요합니다. 다음 폴더가 있는 드라이브에서 {missing} 이상 확보하세요: {folder}",
 	"downloadRetry": "다시 시도",
 	"downloadResuming": "연결이 끊어졌습니다. {percent}%부터 다시 시작합니다…",
 	"engineMissingTitle": "받아쓰기 엔진이 없습니다",

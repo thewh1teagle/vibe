@@ -813,6 +813,7 @@
 	"queueContinue": "Kontynuuj",
 	"transcribeOutOfMemory": "Za mało pamięci, aby załadować ten model. Zamknij inne aplikacje lub wybierz mniejszy model.",
 	"downloadConnectionLost": "Utracono połączenie.",
+	"downloadDiskFull": "Za mało miejsca na dysku. Pobieranie wymaga jeszcze {needed}: zwolnij co najmniej {missing} na dysku, na którym jest {folder}",
 	"downloadRetry": "Ponów",
 	"downloadResuming": "Utracono połączenie. Wznawianie od {percent}%…",
 	"engineMissingTitle": "Brakuje silnika transkrypcji",

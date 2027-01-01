@@ -813,6 +813,7 @@
 	"queueContinue": "繼續",
 	"transcribeOutOfMemory": "記憶體不足，無法載入此模型。請關閉其他應用程式，或選擇較小的模型。",
 	"downloadConnectionLost": "連線中斷。",
+	"downloadDiskFull": "磁碟空間不足。下載還需要 {needed}：請在此資料夾所在的磁碟上至少釋放 {missing}：{folder}",
 	"downloadRetry": "重試",
 	"downloadResuming": "連線中斷。從 {percent}% 繼續…",
 	"engineMissingTitle": "找不到轉錄引擎",

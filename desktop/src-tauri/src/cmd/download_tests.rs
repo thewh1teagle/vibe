@@ -237,11 +237,23 @@ fn only_a_part_that_could_be_whole_is_verified_before_downloading() {
 }
 
 #[test]
-fn only_an_interrupted_download_carries_a_code() {
+fn interrupted_and_disk_full_downloads_carry_a_code() {
     let interrupted = DownloadError::from_failure(DownloadFailure::Interrupted("connection reset".into()));
     let json = serde_json::to_value(&interrupted).unwrap();
     assert_eq!(json["code"], "download_interrupted");
     assert!(json["message"].as_str().unwrap().contains("connection reset"));
+
+    let full = crate::cmd::download_transfer::DiskFull {
+        needed: Some(6_000),
+        available: 5_999,
+    };
+    let full = DownloadError::from_failure(DownloadFailure::DiskFull(full, PathBuf::from("/models")));
+    let json = serde_json::to_value(&full).unwrap();
+    assert_eq!(json["code"], "disk_full");
+    assert_eq!(
+        (json["needed"].as_u64(), json["available"].as_u64(), json["folder"].as_str()),
+        (Some(6_000), Some(5_999), Some("/models"))
+    );
 
     // Every other failure stays the plain text it always was.
     let other = DownloadError::from_failure(DownloadFailure::Other(eyre::eyre!(

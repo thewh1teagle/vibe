@@ -813,6 +813,7 @@
 	"queueContinue": "続行",
 	"transcribeOutOfMemory": "このモデルを読み込むためのメモリが不足しています。他のアプリを閉じるか、より小さいモデルを選択してください。",
 	"downloadConnectionLost": "接続が切断されました。",
+	"downloadDiskFull": "ディスクの空き容量が不足しています。ダウンロードにはあと {needed} 必要です。次のフォルダーがあるドライブで {missing} 以上の空きを確保してください: {folder}",
 	"downloadRetry": "再試行",
 	"downloadResuming": "接続が切断されました。{percent}%から再開します…",
 	"engineMissingTitle": "文字起こしエンジンが見つかりません",

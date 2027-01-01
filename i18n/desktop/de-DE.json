@@ -813,6 +813,7 @@
 	"queueContinue": "Fortsetzen",
 	"transcribeOutOfMemory": "Nicht genügend Arbeitsspeicher, um dieses Modell zu laden. Schließen Sie andere Apps oder wählen Sie ein kleineres Modell.",
 	"downloadConnectionLost": "Verbindung unterbrochen.",
+	"downloadDiskFull": "Nicht genügend Speicherplatz. Der Download benötigt noch {needed}: Geben Sie mindestens {missing} auf dem Laufwerk frei, auf dem sich dieser Ordner befindet: {folder}",
 	"downloadRetry": "Erneut versuchen",
 	"downloadResuming": "Verbindung unterbrochen. Fortsetzung bei {percent} %…",
 	"engineMissingTitle": "Die Transkriptions-Engine fehlt",

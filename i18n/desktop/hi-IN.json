@@ -813,6 +813,7 @@
 	"queueContinue": "जारी रखें",
 	"transcribeOutOfMemory": "इस मॉडल को लोड करने के लिए पर्याप्त मेमोरी नहीं है। दूसरे ऐप बंद करें या छोटा मॉडल चुनें।",
 	"downloadConnectionLost": "कनेक्शन टूट गया।",
+	"downloadDiskFull": "डिस्क में पर्याप्त जगह नहीं है। डाउनलोड के लिए अभी {needed} और चाहिए: उस ड्राइव पर कम से कम {missing} खाली करें जिसमें यह फ़ोल्डर है: {folder}",
 	"downloadRetry": "फिर कोशिश करें",
 	"downloadResuming": "कनेक्शन टूट गया। {percent}% से फिर शुरू हो रहा है…",
 	"engineMissingTitle": "ट्रांसक्रिप्शन इंजन नहीं मिला",

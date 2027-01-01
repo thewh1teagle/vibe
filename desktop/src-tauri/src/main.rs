@@ -9,6 +9,7 @@ mod config_watcher;
 mod crash;
 mod diagnostics;
 mod dictation_indicator;
+mod disk_space;
 mod error;
 mod ffmpeg;
 mod handoff;
