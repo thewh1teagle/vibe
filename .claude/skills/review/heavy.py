@@ -20,7 +20,9 @@ if not inside:
     fcntl.flock(slot, fcntl.LOCK_EX)
     os.nice(15)
 began = time.time()
-code = subprocess.call(command, env={**os.environ, "HEAVY": "gpu" if gpu or held == "gpu" else "cpu", "CARGO_BUILD_JOBS": "4", "VITEST_MAX_WORKERS": "3"})
+# Compiling goes to the small, cool cores. Tests and models keep the fast ones, where timeouts and timings mean something.
+calm = sys.platform == "darwin" and os.path.basename(command[0]) == "cargo" and not {"test", "nextest", "bench", "run"} & set(command[1:3])
+code = subprocess.call([*(["taskpolicy", "-b"] if calm else []), *command], env={**os.environ, "HEAVY": "gpu" if gpu or held == "gpu" else "cpu", "CARGO_BUILD_JOBS": "4", "VITEST_MAX_WORKERS": "3"})
 if gpu and not inside:
     time.sleep(min(45, (time.time() - began) / 2))
 sys.exit(code)
