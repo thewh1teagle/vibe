@@ -56,8 +56,12 @@ export function DictionarySection({ vm }: { vm: SettingsViewModel }) {
 		fromRef.current?.focus()
 	}
 
-	const save = (index: number, change: Partial<DictionaryEntry>) =>
-		setDictionary(dictionary.map((entry, at) => (at === index ? { ...entry, ...change } : entry)))
+	function save(index: number, entry: DictionaryEntry) {
+		const words = dictionaryKey(entry.from)
+		if (!words) return
+		// As in `add`: an entry changed to the words of another one takes its place.
+		setDictionary(dictionary.flatMap((other, at) => (at === index ? [entry] : dictionaryKey(other.from) === words ? [] : [other])))
+	}
 
 	// An empty field follows the app's direction, for its placeholder; text follows its own.
 	return (
@@ -86,8 +90,8 @@ export function DictionarySection({ vm }: { vm: SettingsViewModel }) {
 			</form>
 			{dictionary.map((entry, index) => (
 				<div key={index} className={`${rowClass} py-1.5`}>
-					<EntryField label={m.dictionaryFrom()} value={entry.from} onSave={(value) => save(index, { from: value })} />
-					<EntryField label={m.dictionaryTo()} value={entry.to} onSave={(value) => save(index, { to: value })} />
+					<EntryField label={m.dictionaryFrom()} value={entry.from} onSave={(value) => save(index, { ...entry, from: value })} />
+					<EntryField label={m.dictionaryTo()} value={entry.to} onSave={(value) => save(index, { ...entry, to: value })} />
 					<IconAction
 						label={m.delete()}
 						icon={<Trash2 className="h-4 w-4" />}

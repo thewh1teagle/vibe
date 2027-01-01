@@ -20,8 +20,10 @@ interface Glyph {
 interface Rule {
 	keys: string[]
 	to: string
-	/** Hebrew prefixes may precede it: it starts with a letter, and is long enough not to be part of another word. */
+	/** Hebrew prefixes may be attached to it: no other word is spelled like that. */
 	prefixable: boolean
+	/** The same, with the word itself in quotes after the prefix. */
+	quotable: boolean
 }
 
 /** The rules as a tree of keys, so a place in the text is checked against all of them in one walk. */
@@ -43,7 +45,6 @@ const APOSTROPHE = /^['’‘ʼ`׳]/
 const QUOTE = /^["“”„״]/
 const WORD = /^[\p{L}\p{N}\p{M}_]/u
 const LETTER = /^\p{L}/u
-const LATIN = /^\p{Script=Latin}/u
 const CYRILLIC = /^\p{Script=Cyrillic}/u
 const HEBREW = /^[א-ת]/
 /** Scripts written without spaces, where a word can start and end anywhere. */
@@ -53,8 +54,16 @@ const EXTENDS_KANA = /^[ーぁぃぅぇぉゃゅょゎァィゥェォャュョ�
 /** "and", "that", "when", "in", "to", "from", "as", "the", in the order Hebrew attaches them. */
 const HEBREW_PREFIX = /^ו?(?:לכש|כש|מש|בש|ש)?[בלכמ]?ה?$/
 const MAX_PREFIX = 6
-/** A shorter name turns up inside ordinary words: "לב" in "כלב". */
-const MIN_PREFIXED_LETTERS = 3
+/**
+ * A prefix before a shorter word can spell another one: רון and שרון, כתבים and מכתבים. Among the 58,000
+ * most common Hebrew words, no such pair was found from seven letters on.
+ */
+const MIN_PREFIXED_LETTERS = 7
+const DIGIT = /^\p{N}/u
+/** What is written between the digits of one number, time or date. */
+const IN_NUMBER = /^[.,:/'٫٬\-‐‑–]/
+/** After or before an apostrophe, what is no longer than this is a piece of a word: 's, 'll, l', qu'. */
+const MAX_PIECE = 2
 
 /** Text repeats few glyphs, and comparing each one afresh is most of the work. */
 const knownKeys = new Map<string, string>()
@@ -112,9 +121,11 @@ function compile(entries: DictionaryEntry[]): Rules {
 			if (!next) node.next.set(key, (next = { next: new Map() }))
 			node = next
 		}
-		const prefixable = LETTER.test(keys[0]) && (!HEBREW.test(keys[0]) || keys.filter((key) => key !== ' ').length >= MIN_PREFIXED_LETTERS)
+		const space = keys.indexOf(' ')
+		const quotable = LETTER.test(keys[0]) && keys.length > 1
+		const prefixable = LETTER.test(keys[0]) && (!HEBREW.test(keys[0]) || (space < 0 ? keys.length : space) >= MIN_PREFIXED_LETTERS)
 		// The newest entry comes first, so it wins over an older one for the same words.
-		node.rule ??= { keys, to, prefixable }
+		node.rule ??= { keys, to, prefixable, quotable }
 	}
 	return rules
 }
@@ -127,17 +138,26 @@ function rulesOf(entries: DictionaryEntry[]): Rules {
 	return rules
 }
 
-/** Whether the mark at `at` is part of the word around it: צה"ל, м'ята, don't. */
-function joinsWord(text: Glyph[], at: number): boolean {
-	const key = text[at]?.key
-	if (key !== "'" && key !== '"') return false
+/** Whether the letters from `at` on, in the direction of `step`, are too few to be a word beside an apostrophe. */
+function isPiece(text: Glyph[], at: number, step: 1 | -1): boolean {
+	let length = 0
+	while (length <= MAX_PIECE && WORD.test(text[at + length * step]?.key ?? '')) length++
+	return length <= MAX_PIECE
+}
+
+/** Whether the mark at `at` keeps what is on its `side` from being a word of its own: צה"ל, м'ята, don't, 3.5. */
+function joins(text: Glyph[], at: number, side: 'before' | 'after'): boolean {
+	const key = text[at]?.key ?? ''
 	const before = text[at - 1]?.key ?? ''
 	const after = text[at + 1]?.key ?? ''
+	if (IN_NUMBER.test(key) && DIGIT.test(after) && (DIGIT.test(before) || (key === '.' && !WORD.test(before)))) return true
+	if (key !== "'" && key !== '"') return false
 	if (HEBREW.test(before) && HEBREW.test(after)) return true
-	if (key === '"') return false
+	if (key === '"' || !LETTER.test(before) || !LETTER.test(after) || UNSPACED.test(before) || UNSPACED.test(after)) return false
 	if (CYRILLIC.test(before) && CYRILLIC.test(after)) return true
-	// Every other Latin apostrophe leaves a whole word on its side: Anna's, l'Oréal.
-	return LATIN.test(before) && after === 't' && !WORD.test(text[at + 2]?.key ?? '')
+	// A longer word beside an apostrophe stands on its own: Anna's, l'orange.
+	if (side === 'after') return isPiece(text, at + 1, 1)
+	return isPiece(text, at - 1, -1) || (after === 't' && !WORD.test(text[at + 2]?.key ?? ''))
 }
 
 /** Whether a word can end before the glyph at `at` and another start with it. */
@@ -146,7 +166,7 @@ function isBoundary(text: Glyph[], at: number): boolean {
 	const after = text[at]?.key
 	if (before === undefined || after === undefined) return true
 	if (WORD.test(before) && WORD.test(after)) return !EXTENDS_KANA.test(after) && (UNSPACED.test(before) || UNSPACED.test(after))
-	return !joinsWord(text, at - 1) && !joinsWord(text, at)
+	return !joins(text, at - 1, 'after') && !joins(text, at, 'before')
 }
 
 /** The longest rule whose words are written at `at` and end there. */
@@ -169,7 +189,7 @@ function prefixedRuleAt(text: Glyph[], at: number, rules: Rules): { rule: Rule; 
 		if (!HEBREW_PREFIX.test(prefix)) continue
 		const quoted = text[start]?.key === '"'
 		const first = quoted ? start + 1 : start
-		const rule = ruleAt(text, first, rules, (rule) => rule.prefixable && (!quoted || text[first + rule.keys.length]?.key === '"'))
+		const rule = ruleAt(text, first, rules, (rule) => (quoted ? rule.quotable && text[first + rule.keys.length]?.key === '"' : rule.prefixable))
 		if (rule && (!best || first + rule.keys.length > best.start + best.rule.keys.length)) best = { rule, start: first, quoted }
 	}
 	return best

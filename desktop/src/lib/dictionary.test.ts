@@ -18,6 +18,14 @@ describe('whole words in any case', () => {
 		['(anna) "anna" anna? anna-maria', 'anna', 'Hannah', '(Hannah) "Hannah" Hannah? Hannah-maria'],
 		["Anna's and Anna’s l'anna", 'anna', 'Hannah', "Hannah's and Hannah’s l'Hannah"],
 		["don't don’t Don", 'don', 'Dawn', "don't don’t Dawn"],
+		["Anna's it's I'm we'll s", 's', 'S', "Anna's it's I'm we'll S"],
+		["It's it", 'it', 'IT', "It's IT"],
+		["we'll they'll ll", 'll', 'LL', "we'll they'll LL"],
+		["l'orange d'or l", 'l', 'L', "l'orange d'or L"],
+		["o'brien o", 'o', 'O', "o'brien O"],
+		['5 3.5 5.3 1,500 5:30 5/10 5-6 .5 (5), 5.', '5', 'five', 'five 3.5 5.3 1,500 5:30 5/10 5-6 .5 (five), five.'],
+		['gpt 4 gpt 4.5 gpt-4', 'gpt 4', 'GPT-4', 'GPT-4 gpt 4.5 gpt-4'],
+		['v 3.5 3.5.1 13.5', '3.5', 'X', 'v X 3.5.1 13.5'],
 		["м'ята ята", 'ята', 'X', "м'ята X"],
 	])('%s', (text, from, to, expected) => expect(write(text, [from, to])).toBe(expected))
 })
@@ -68,16 +76,19 @@ describe('Hebrew', () => {
 		['מקוברנטיסים גקוברנטיס', 'קוברנטיס', 'X', 'מקוברנטיסים גקוברנטיס'],
 		['בkubernets', 'Kubernets', 'Kubernetes', 'בKubernetes'],
 		['כלב ולב', 'לב', 'X', 'כלב ולב'],
-		['לבן גוריון', 'בן גוריון', 'דוד בן־גוריון', 'לדוד בן־גוריון'],
-		['בצה״ל ובצה"ל', 'צה"ל', 'צבא', 'בצבא ובצבא'],
+		['שרון וברון, רון', 'רון', 'Ron', 'שרון וברון, Ron'],
+		['לירון ירון', 'ירון', 'Yaron', 'לירון Yaron'],
+		['שרון כהן ורון כהן', 'רון כהן', 'Ron Cohen', 'שרון כהן ורון כהן'],
+		['משפחות מכתבים', 'שפחות', 'X', 'משפחות מכתבים'],
+		['צה״ל צה"ל', 'צה"ל', 'צבא', 'צבא צבא'],
 		['ארה"ב ארה״ב ארה', 'ארה', 'X', 'ארה"ב ארה״ב X'],
-		["ג׳ורג׳ וג'ורג' ", "ג'ורג'", 'George', 'George ו-George '],
+		["ג׳ורג׳ וג'ורג' ", "ג'ורג'", 'George', "George וג'ורג' "],
 		['ב"ויבי" וה״ויבי״ "ויבי"', 'ויבי', 'Vibe', 'ב"Vibe" וה״Vibe״ "Vibe"'],
 		['שָׁלוֹם', 'שלום', 'Shalom', 'Shalom'],
 	])('%s', (text, from, to, expected) => expect(write(text, [from, to])).toBe(expected))
 
 	it('prefers an entry that spells the prefix itself', () => {
-		expect(write('הרצל ורצל', ['הרצל', 'Herzl'], ['רצל', 'Retzel'])).toBe('Herzl ו-Retzel')
+		expect(write('בקוברנטיס וקוברנטיס', ['בקוברנטיס', 'on Kubernetes'], ['קוברנטיס', 'K8s'])).toBe('on Kubernetes ו-K8s')
 	})
 })
 

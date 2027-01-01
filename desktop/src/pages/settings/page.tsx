@@ -236,7 +236,7 @@ export default function SettingsPage({ scrollTo }: SettingsPageProps) {
 										className="h-7 w-6 rounded-lg"
 										onClick={() => navigateInside(null)}
 										aria-label={m.back()}>
-										<ArrowLeft className="h-4 w-4" />
+										<ArrowLeft className="h-4 w-4 rtl:rotate-180" />
 									</Button>
 								</motion.div>
 							)}
