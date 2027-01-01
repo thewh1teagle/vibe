@@ -30,6 +30,7 @@ import type { ProjectSource } from '~/lib/types'
 import { ErrorModalContext } from '~/providers/error-modal'
 import { useModelGates } from '~/providers/model-gates'
 import { downloadErrorMessage, withoutUnsupportedOptions } from '~/lib/model'
+import { preflight } from '~/lib/run-preflight'
 import { usePreferenceProvider } from '~/providers/preference'
 import { buildSharedOptions, classifyRunFailure, errorParts, longerText, missingFiles, ranOutOfMemory, reloadOnCpu } from './queue-engine'
 import type { BatchProgress, BatchSummary, EnqueueItem, Job, JobStage, QueuePause, TranscribeQueue } from './queue-types'
@@ -66,6 +67,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 	const [isAborting, setIsAborting] = useState(false)
 	const abortCurrentRef = useRef(false)
 	const abortAllRef = useRef(false)
+	const preflightAbortRef = useRef<AbortController | null>(null)
 	/** The most lines an attempt of the running file wrote before the backend started it over. */
 	const earlierAttemptRef = useRef<Segment[]>([])
 	const projectOperationsRef = useRef(new Map<string, Promise<unknown>>())
@@ -220,6 +222,20 @@ export function useTranscribeQueue(): TranscribeQueue {
 				toast.error(m.noModelSelected(), { position: 'bottom-center' })
 				return
 			}
+			const abort = (preflightAbortRef.current = new AbortController())
+			const notice = (message: string) => toast.warning(message, { position: 'bottom-center', duration: 8000 })
+			const checked = await preflight(current, notice, abort.signal)
+			if (abort.signal.aborted) {
+				// The cancelled files are marked already; what was added since then is a new run.
+				abortAllRef.current = false
+				return
+			}
+			if ('stop' in checked) {
+				failPending(checked.stop)
+				toast.error(checked.stop, { position: 'bottom-center', duration: 8000 })
+				return
+			}
+			const capabilities = checked.preference.modelMetadata?.capabilities
 
 			// Once the GPU runs out of memory the rest of the run stays on the CPU, and so does
 			// this model on every later launch: a loaded model that fits can still overflow once
@@ -238,7 +254,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 				// an existing user may have it on with the new model missing: ask for it now rather than
 				// transcribing without speakers. Declining, or a failed download, turns the setting off and
 				// the run goes on.
-				let options = current
+				let options = checked.preference
 				if (current.diarizeEnabled) {
 					const ready = await ensureDiarizeModel().catch((error) => {
 						console.error('diarization model download failed:', error)
@@ -247,7 +263,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 					})
 					if (!ready) {
 						current.setDiarizeEnabled(false)
-						options = { ...current, diarizeEnabled: false }
+						options = { ...options, diarizeEnabled: false }
 					}
 				}
 				shared = await buildSharedOptions(options)
@@ -304,7 +320,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 						transcriptionId: next.id,
 						options: {
 							path: next.path,
-							...withoutUnsupportedOptions(preferenceRef.current.modelOptions, preferenceRef.current.modelMetadata?.capabilities),
+							...withoutUnsupportedOptions(preferenceRef.current.modelOptions, capabilities),
 							...shared,
 						},
 					})
@@ -578,6 +594,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 			abortAllRef.current = true
 			abortCurrentRef.current = true
 			setIsAborting(true)
+			preflightAbortRef.current?.abort()
 			if (activeIdRef.current) emit('abort_transcribe', activeIdRef.current)
 		}
 		commit(jobsRef.current.map((job) => (job.status === 'queued' ? { ...job, status: 'cancelled' } : job)))
