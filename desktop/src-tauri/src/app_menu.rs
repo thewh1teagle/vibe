@@ -7,11 +7,11 @@
 //! - Linux: no menu, only the page's own Ctrl+comma. GTK's bar moves the page too, and its popup
 //!   needs a real click behind it on Wayland.
 
-use tauri::{menu::MenuEvent, AppHandle, Emitter, Manager};
+use tauri::{menu::MenuEvent, AppHandle, Emitter};
 #[cfg(any(target_os = "macos", windows))]
 use tauri::{
     menu::{Menu, MenuItem, MenuItemBuilder},
-    Wry,
+    Manager, Wry,
 };
 
 use crate::error::{CommandResult, LogError};
@@ -89,7 +89,9 @@ pub async fn show_alt_menu(window: tauri::WebviewWindow) -> CommandResult<()> {
     #[cfg(windows)]
     window
         .clone()
-        .run_on_main_thread(move || popup(&window).map_err(eyre::Report::from).log_error())
+        .run_on_main_thread(move || {
+            popup(&window).map_err(eyre::Report::from).log_error();
+        })
         .map_err(eyre::Report::from)?;
     Ok(())
 }
