@@ -3,7 +3,9 @@
 use crate::error::CommandResult;
 use fontdb::{Database, FaceInfo, Source, Style, ID};
 use std::cmp::Reverse;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use unicode_script::{Script, UnicodeScript};
 
 #[derive(Debug, serde::Serialize)]
@@ -13,6 +15,8 @@ pub struct SystemFont {
     postscript_name: String,
     /// The file is a collection (`.ttc`), so the face has to be picked out of it by name.
     collection: bool,
+    /// The writing system it was picked for, as the characters asked about.
+    chars: String,
 }
 
 /// Han characters are shared between languages but drawn differently in each, so the order matters.
@@ -78,26 +82,62 @@ const OTHER: &[&str] = &[
 ];
 
 /// The best installed font for the first writing system in `text` that has one. The caller asks
-/// again with whatever that font leaves uncovered, until nothing more is found.
+/// again with whatever that font leaves uncovered, until nothing more is found, and names in `skip`
+/// the files it could not use.
 #[tauri::command]
-pub async fn find_system_font(text: String, bold: bool) -> CommandResult<Option<SystemFont>> {
-    // Reads the header of every installed font: a few hundred files.
-    Ok(tauri::async_runtime::spawn_blocking(move || find(&text, bold)).await?)
+pub async fn find_system_font(text: String, bold: bool, skip: Vec<PathBuf>) -> CommandResult<Option<SystemFont>> {
+    Ok(tauri::async_runtime::spawn_blocking(move || FONTS.find(&text, bold, &skip)).await?)
 }
 
-fn find(text: &str, bold: bool) -> Option<SystemFont> {
-    let mut db = Database::new();
-    db.load_system_fonts();
-    let id = pick(&db, text, bold)?;
+static FONTS: InstalledFonts = InstalledFonts(Mutex::new(None));
+
+/// Scanning reads the header of every installed font, and one export asks several times.
+struct InstalledFonts(Mutex<Option<(Instant, Arc<Database>)>>);
+
+impl InstalledFonts {
+    fn find(&self, text: &str, bold: bool, skip: &[PathBuf]) -> Option<SystemFont> {
+        let asked = Instant::now();
+        find(&self.scanned_since(None), text, bold, skip).or_else(|| {
+            // It may have been installed since, as the export tells people to do.
+            let since = asked.checked_sub(Duration::from_secs(5))?;
+            find(&self.scanned_since(Some(since)), text, bold, skip)
+        })
+    }
+
+    /// The fonts as of the last scan, or of a new one if that was before `since`.
+    fn scanned_since(&self, since: Option<Instant>) -> Arc<Database> {
+        let mut cached = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((at, db)) = cached.as_ref() {
+            if since.is_none_or(|since| *at >= since) {
+                return db.clone();
+            }
+        }
+        let at = Instant::now();
+        let mut db = Database::new();
+        db.load_system_fonts();
+        tracing::debug!("scanned {} font faces in {:?}", db.len(), at.elapsed());
+        let db = Arc::new(db);
+        *cached = Some((at, db.clone()));
+        db
+    }
+}
+
+fn find(db: &Database, text: &str, bold: bool, skip: &[PathBuf]) -> Option<SystemFont> {
+    let (id, chars) = pick(db, text, bold, skip)?;
     let face = db.face(id)?;
-    let (Source::File(path) | Source::SharedFile(path, _)) = &face.source else {
-        return None;
-    };
     Some(SystemFont {
-        path: path.clone(),
+        path: path_of(face)?.to_path_buf(),
         postscript_name: face.post_script_name.clone(),
         collection: db.with_face_data(id, |data, _| data.starts_with(b"ttcf"))?,
+        chars,
     })
+}
+
+fn path_of(face: &FaceInfo) -> Option<&Path> {
+    match &face.source {
+        Source::File(path) | Source::SharedFile(path, _) => Some(path),
+        Source::Binary(_) => None,
+    }
 }
 
 /// Characters one font should cover together, and the families to try first.
@@ -140,12 +180,12 @@ fn writing_systems(text: &str) -> Vec<(Vec<char>, &'static [&'static str])> {
         .collect()
 }
 
-fn pick(db: &Database, text: &str, bold: bool) -> Option<ID> {
+fn pick(db: &Database, text: &str, bold: bool, skip: &[PathBuf]) -> Option<(ID, String)> {
     let weight = if bold { 700 } else { 400 };
     writing_systems(text).into_iter().find_map(|(chars, families)| {
         let arabic = chars.iter().any(|c| c.script() == Script::Arabic);
         db.faces()
-            .filter(|face| is_plain(face))
+            .filter(|face| is_plain(face) && path_of(face).is_some_and(|path| !skip.iter().any(|skipped| skipped == path)))
             .filter_map(|face| {
                 let (covered, variable) = inspect(db, face.id, &chars, arabic)?;
                 let rank = families
@@ -167,7 +207,7 @@ fn pick(db: &Database, text: &str, bold: bool) -> Option<ID> {
                 Some((score, face.id))
             })
             .max_by_key(|(score, _)| *score)
-            .map(|(_, id)| id)
+            .map(|(_, id)| (id, chars.iter().collect()))
     })
 }
 
@@ -242,7 +282,7 @@ mod tests {
 
     #[test]
     fn nothing_is_found_without_fonts() {
-        assert!(pick(&Database::new(), "日本", false).is_none());
+        assert!(pick(&Database::new(), "日本", false, &[]).is_none());
     }
 
     #[cfg(target_os = "macos")]
@@ -250,7 +290,12 @@ mod tests {
     fn picks_the_expected_installed_fonts() {
         let mut db = Database::new();
         db.load_system_fonts();
-        let name = |text: &str, bold: bool| db.face(pick(&db, text, bold).unwrap()).unwrap().post_script_name.clone();
+        let name = |text: &str, bold: bool| {
+            db.face(pick(&db, text, bold, &[]).unwrap().0)
+                .unwrap()
+                .post_script_name
+                .clone()
+        };
         assert_eq!(name("привет", false), "ArialMT");
         assert_eq!(name("привет", true), "Arial-BoldMT");
         // Geeza Pro joins through Apple's tables only.
@@ -258,5 +303,32 @@ mod tests {
         assert!(name("こんにちは世界", false).starts_with("HiraginoSans-W"));
         assert!(name("这是", false).starts_with("HiraginoSansGB-W"));
         assert!(name("안녕", false).starts_with("AppleSDGothicNeo-"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_skipped_file_gives_way_to_the_next_font() {
+        let first = FONTS.find("привет", false, &[]).unwrap();
+        let second = FONTS.find("привет", false, std::slice::from_ref(&first.path)).unwrap();
+        assert_ne!(first.path, second.path);
+        assert_eq!(second.chars, "привет");
+    }
+
+    #[test]
+    fn fonts_are_scanned_once_until_a_newer_scan_is_needed() {
+        let fonts = InstalledFonts(Mutex::new(None));
+        let first = fonts.scanned_since(None);
+        assert!(Arc::ptr_eq(&first, &fonts.scanned_since(None)));
+        assert!(!Arc::ptr_eq(&first, &fonts.scanned_since(Some(Instant::now()))));
+    }
+
+    #[test]
+    fn a_font_installed_after_the_scan_is_found() {
+        let Some(old) = Instant::now().checked_sub(Duration::from_secs(60)) else {
+            return;
+        };
+        let fonts = InstalledFonts(Mutex::new(Some((old, Arc::new(Database::new())))));
+        fonts.find("a", false, &[]);
+        assert!(fonts.0.lock().unwrap().as_ref().unwrap().0 > old);
     }
 }

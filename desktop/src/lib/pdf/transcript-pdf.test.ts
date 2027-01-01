@@ -2,18 +2,27 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { createElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { toast } from 'sonner'
 import type { Segment } from '~/lib/transcript'
 import type { TranscriptExportOptions } from '~/lib/transcript-export'
-import { PDF_FONT, resolvePdfFonts } from './pdf-fonts'
+import { fontsToInstall, PDF_FONT, resolvePdfFonts } from './pdf-fonts'
+import { transcriptToPdf } from './transcript-pdf'
 import { TranscriptDocument } from './transcript-document'
 
 /** Stands in for the fonts installed on a computer: the command's answer for each request. */
-const installed = vi.hoisted(() => ({ find: vi.fn<(text: string, bold: boolean) => string | null>() }))
+const installed = vi.hoisted(() => ({ find: vi.fn<(text: string, bold: boolean, skip: string[]) => string | null>() }))
+
+// Node reads the embedded font from disk, not from the dev server's address.
+vi.mock('~/assets/fonts/Rubik-Regular.ttf?url', () => ({ default: fileURLToPath(new URL('../../assets/fonts/Rubik-Regular.ttf', import.meta.url)) }))
+vi.mock('~/assets/fonts/Rubik-Bold.ttf?url', () => ({ default: fileURLToPath(new URL('../../assets/fonts/Rubik-Bold.ttf', import.meta.url)) }))
+vi.mock('sonner', () => ({ toast: { warning: vi.fn() } }))
 
 vi.mock('@tauri-apps/api/core', () => ({
-	invoke: async (_command: string, { text, bold }: { text: string; bold: boolean }) => {
-		const path = installed.find(text, bold)
-		return path && { path, postscriptName: 'Roboto', collection: false }
+	invoke: async (_command: string, { text, bold, skip }: { text: string; bold: boolean; skip: string[] }) => {
+		const path = installed.find(text, bold, skip)
+		return (
+			path && { path, postscriptName: 'Roboto', collection: false, chars: [...text].filter((char) => !/[жяλ]/.test(char) || char === text[0]).join('') }
+		)
 	},
 	convertFileSrc: (path: string) => path,
 }))
@@ -187,8 +196,41 @@ describe('pdf fonts', () => {
 	})
 
 	it('refuses to write a page of boxes when no font fits', async () => {
-		await expect(resolve('こんにちは')).rejects.toThrow('Noto Sans')
+		await expect(resolve('こんにちは')).rejects.toThrow('Install Noto Sans CJK JP and')
 	})
+
+	it('tries the next font when one cannot be loaded', async () => {
+		installed.find.mockImplementation((_text, _bold, skip) => (skip.length ? roboto('cyrillic', false) : '/missing.ttf'))
+		vi.spyOn(console, 'error').mockImplementationOnce(() => undefined)
+		const { Font, fonts } = await resolve('ж')
+		expect(fonts.families('ж')).toHaveLength(2)
+		expect(fonts.unreadable).toBe('')
+		expect(Font.getRegisteredFontFamilies().filter((name) => name.startsWith('Roboto'))).toContain(fonts.families('ж')[1])
+	})
+
+	it('gives up on one script without giving up on the others', async () => {
+		installed.find.mockImplementation((text, _bold, skip) => (text.startsWith('λ') ? `/missing-${skip.length}.ttf` : roboto('cyrillic', false)))
+		vi.spyOn(console, 'error').mockImplementation(() => undefined)
+		const { fonts } = await resolve('λ plain words, ж')
+		expect(fonts.unreadable).toBe('λ')
+		expect(fonts.families('ж')).toHaveLength(2)
+		vi.mocked(console.error).mockRestore()
+	})
+
+	it('names a font that has the script', () => {
+		expect(fontsToInstall('漢字', 'かな漢字')).toBe('Noto Sans CJK JP')
+		expect(fontsToInstall('汉한ж', '汉한ж')).toBe('Noto Sans CJK SC, Noto Sans CJK KR, Noto Sans')
+		expect(fontsToInstall('عไ', 'عไ')).toBe('Noto Sans Arabic, Noto Sans Thai')
+	})
+
+	it('says so when a few letters have no font', async () => {
+		const labels = { transcript: 'Transcript', summary: 'Summary' }
+		const write = (text: string) => transcriptToPdf([{ start: 0, stop: 1, text }], '', { ...options('ltr'), title: 'Title' }, labels)
+		await write('A long enough English sentence 😀')
+		expect(toast.warning).not.toHaveBeenCalled()
+		await write('A long enough English sentence with 日本 in it')
+		expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('Install Noto Sans CJK SC'), expect.objectContaining({ id: 'pdf-fonts' }))
+	}, 30_000)
 
 	it('replaces a lone character no font has', async () => {
 		const { fonts } = await resolve('Great job 😀\u200b')

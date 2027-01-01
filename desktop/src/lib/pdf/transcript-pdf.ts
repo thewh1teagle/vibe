@@ -1,9 +1,11 @@
 import { createElement } from 'react'
+import { toast } from 'sonner'
+import { m } from '~/paraglide/messages.js'
 import type { Segment } from '~/lib/transcript'
 import { includesSummary, includesTranscript, segmentMetadata, type TranscriptExportOptions } from '~/lib/transcript-export'
 import boldUrl from '~/assets/fonts/Rubik-Bold.ttf?url'
 import regularUrl from '~/assets/fonts/Rubik-Regular.ttf?url'
-import { PDF_FONT, resolvePdfFonts } from './pdf-fonts'
+import { fontsToInstall, PDF_FONT, resolvePdfFonts, type PdfFonts } from './pdf-fonts'
 
 export interface TranscriptPdfLabels {
 	transcript: string
@@ -32,14 +34,20 @@ export async function transcriptToPdf(segments: Segment[], summary: string, opti
 	const headings = [options.title, labels.transcript, labels.summary, ...new Set(segments.map((segment) => segmentMetadata(segment, options)))].join('')
 	const text = [...(includesTranscript(options.content) ? segments.map((segment) => segment.text) : []), includesSummary(options.content) ? summary : '']
 	const body = await resolvePdfFonts(Font, text.join(''), false)
-	const bold = await resolvePdfFonts(Font, headings, true)
+	let bold: PdfFonts | undefined
 	try {
+		bold = await resolvePdfFonts(Font, headings, true)
 		// `pdf()` is typed for a <Document> element; ours renders one, which the types cannot see.
 		const document = createElement(TranscriptDocument, { segments, summary, options, labels, fonts: { body, bold } }) as Parameters<typeof pdf>[0]
 		const blob = await pdf(document).toBlob()
+		const unreadable = body.unreadable + bold.unreadable
+		if (unreadable) {
+			// One notice for a whole batch of automatic exports.
+			toast.warning(m.exportPdfMissingLetters({ fonts: fontsToInstall(unreadable, text.join('') + headings) }), { id: 'pdf-fonts', duration: 60_000 })
+		}
 		return new Uint8Array(await blob.arrayBuffer())
 	} finally {
 		body.release()
-		bold.release()
+		bold?.release()
 	}
 }
