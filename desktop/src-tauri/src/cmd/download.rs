@@ -88,20 +88,15 @@ impl DownloadError {
 
 /// What a failed download is called in analytics. The webview gets a code only for an interruption.
 fn failure_code(failure: &DownloadFailure) -> &'static str {
+    let out_of_space = |report: &eyre::Report| {
+        let mut causes = report.chain().filter_map(|cause| cause.downcast_ref::<std::io::Error>());
+        causes.any(crate::recorder::io::is_disk_full)
+    };
     match failure {
         DownloadFailure::Interrupted(_) => DOWNLOAD_INTERRUPTED,
-        DownloadFailure::Other(report) => {
-            let disk_full = report.chain().any(|cause| {
-                cause
-                    .downcast_ref::<std::io::Error>()
-                    .is_some_and(|error| error.kind() == std::io::ErrorKind::StorageFull)
-            });
-            if disk_full {
-                "disk_full"
-            } else {
-                "internal_error"
-            }
-        }
+        DownloadFailure::Other(report) if !out_of_space(report) => "internal_error",
+        // A full disk, however it is reported.
+        _ => "disk_full",
     }
 }
 

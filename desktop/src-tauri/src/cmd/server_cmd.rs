@@ -259,7 +259,12 @@ pub async fn load_model(
     }
 
     match load_result {
-        Ok(()) => Ok(model_path),
+        Ok(()) => {
+            // After a fallback the server may have answered with the CPU copy it kept.
+            let loaded = state_guard.process.as_ref().and_then(|process| process.loaded_model());
+            crate::analytics::run::model_loading(&model_path, loaded.map_or(!no_gpu, |model| model.gpu));
+            Ok(model_path)
+        }
         Err(error) if load_falls_back_to_cpu(&error, no_gpu) => {
             tracing::warn!(
                 code = %error.code,
