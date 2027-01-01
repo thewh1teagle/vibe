@@ -32,6 +32,7 @@ export default function TranscriptView({
 	job,
 	query,
 	match,
+	moves,
 	options,
 	tab = 'transcript',
 }: {
@@ -39,6 +40,8 @@ export default function TranscriptView({
 	query: string
 	/** The occurrence of the query the reader is at. */
 	match: SearchMatch | null
+	/** How many times the reader moved between matches, so moving to the same one again counts. */
+	moves: number
 	options: TranscriptViewOptions
 	tab?: TranscriptTab
 }) {
@@ -61,6 +64,8 @@ export default function TranscriptView({
 	const jumpTimer = useRef(0)
 	const followingRef = useRef(following)
 	const playingRef = useRef(playing)
+	/** The follow was stopped by moving between matches, not by the reader scrolling. */
+	const releasedBySearchRef = useRef(false)
 	followingRef.current = following
 	playingRef.current = playing
 
@@ -178,6 +183,7 @@ export default function TranscriptView({
 	 * them apart, and a reader looking back would keep being dragged to the tail.
 	 */
 	const releaseFollow = useCallback(() => {
+		releasedBySearchRef.current = false
 		if (followingRef.current) {
 			followingRef.current = false
 			setFollowing(false)
@@ -227,19 +233,37 @@ export default function TranscriptView({
 		setFollowing(true)
 	}, [running])
 
-	// Bring the current match on screen. Keyed on the match itself, so text streaming in does not
+	// Bring the current match on screen. Typing alone never stops a live follow; moving does. Keyed on the match itself, so text streaming in does not
 	// pull a reader who has since scrolled away back to it.
 	const matchId = match?.id ?? -1
 	const matchOccurrence = match?.occurrence ?? -1
+	const seenMovesRef = useRef(moves)
 	useEffect(() => {
+		const moved = seenMovesRef.current !== moves
+		seenMovesRef.current = moves
 		const position = rowOfRef.current.get(matchId)
 		if (position == null) return
-		releaseFollow()
+		if (moved) {
+			const wasFollowing = followingRef.current || releasedBySearchRef.current
+			releaseFollow()
+			releasedBySearchRef.current = wasFollowing
+		} else if (followingRef.current && (running || playingRef.current)) return
 		rowVirtualizer.scrollToIndex(position, { align: 'center' })
 		// A paragraph can be taller than the view, so the word itself has the last say.
 		const frame = requestAnimationFrame(() => scrollRef.current?.querySelector('mark[data-current]')?.scrollIntoView({ block: 'nearest' }))
 		return () => cancelAnimationFrame(frame)
-	}, [matchId, matchOccurrence, query, releaseFollow, rowVirtualizer])
+		// A run that starts or ends is no reason to scroll, so `running` is read, not watched.
+	}, [matchId, matchOccurrence, moves, query, releaseFollow, rowVirtualizer])
+
+	// Closing the search hands a live transcript back to its tail, unless the reader scrolled away.
+	// Playback keeps the place that was searched for; its jump button leads back.
+	useEffect(() => {
+		if (query || !releasedBySearchRef.current) return
+		releasedBySearchRef.current = false
+		if (!running) return
+		followingRef.current = true
+		setFollowing(true)
+	}, [query, running])
 
 	useEffect(() => () => window.clearTimeout(jumpTimer.current), [])
 

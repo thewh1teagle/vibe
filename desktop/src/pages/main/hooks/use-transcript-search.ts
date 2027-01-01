@@ -15,6 +15,8 @@ const NO_SEGMENTS: Segment[] = []
 export function useTranscriptSearch(segments: Segment[] = NO_SEGMENTS, lines: LinesMode) {
 	const [query, setQuery] = useState('')
 	const [position, setPosition] = useState(0)
+	// Counts the reader's own moves: with a single match a move lands on it again, yet still means "show me".
+	const [moves, setMoves] = useState(0)
 	const searching = query !== ''
 
 	const sentences = useMemo(() => (searching ? groupSegments(segments, lines).flatMap((row) => row.sentences) : []), [searching, segments, lines])
@@ -33,10 +35,12 @@ export function useTranscriptSearch(segments: Segment[] = NO_SEGMENTS, lines: Li
 	// An edit can remove the last matches while the reader is on one of them.
 	const at = Math.min(position, Math.max(0, matches.length - 1))
 	const step = (by: 1 | -1) => {
-		if (matches.length > 0) setPosition((at + by + matches.length) % matches.length)
+		if (matches.length === 0) return
+		setPosition((at + by + matches.length) % matches.length)
+		setMoves((count) => count + 1)
 	}
 
-	return { query, setQuery, count: matches.length, at, match: matches[at] ?? null, step }
+	return { query, setQuery, count: matches.length, at, match: matches[at] ?? null, moves, step }
 }
 
 export type TranscriptSearch = ReturnType<typeof useTranscriptSearch>

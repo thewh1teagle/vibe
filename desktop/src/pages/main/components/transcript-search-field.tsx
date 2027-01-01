@@ -30,7 +30,8 @@ export function TranscriptSearchField({
 				onChange={(event) => setQuery(event.target.value)}
 				onKeyDown={(event) => {
 					// Enter and Esc also confirm and cancel an input method's suggestion.
-					if (event.nativeEvent.isComposing) return
+					// WebKit ends the composition first and marks that key only with the legacy code 229.
+					if (event.nativeEvent.isComposing || event.keyCode === 229) return
 					if (event.key === 'Escape') onClose()
 					if (event.key === 'Enter') step(event.shiftKey ? -1 : 1)
 				}}

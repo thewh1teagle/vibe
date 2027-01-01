@@ -47,7 +47,7 @@ export default function SessionView() {
 				<QueuePausedBanner />
 				<TranscriptToolbar job={selected} search={search} options={options} tab={tab} setTab={setTab} />
 				<div className="min-h-0 flex-1">
-					{selected && <TranscriptView job={selected} query={search.query} match={search.match} options={options} tab={tab} />}
+					{selected && <TranscriptView job={selected} query={search.query} match={search.match} moves={search.moves} options={options} tab={tab} />}
 				</div>
 			</div>
 		</motion.div>
