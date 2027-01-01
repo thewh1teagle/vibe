@@ -135,6 +135,7 @@
 	"hotkeyOutputMode": "Modo de salida",
 	"hotkeyOutputClipboard": "Copiar al portapapeles",
 	"hotkeyOutputType": "Escribir en el cursor",
+	"hotkeyOutputBoth": "Escribir y copiar",
 	"hotkeyTranscriptionCopied": "Transcripción copiada al portapapeles",
 	"iPreferManualSetup": "Prefiero descargar manualmente",
 	"includeSubFolders": "Incluir subpoletas",

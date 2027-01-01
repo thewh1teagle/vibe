@@ -135,6 +135,7 @@
 	"hotkeyOutputMode": "Çıktı modu",
 	"hotkeyOutputClipboard": "Panoya kopyala",
 	"hotkeyOutputType": "İmlecin olduğu yere yaz",
+	"hotkeyOutputBoth": "Yaz ve kopyala",
 	"hotkeyTranscriptionCopied": "Transkripsiyon panoya kopyalandı",
 	"iPreferManualSetup": "Manuel olarak indirmeyi tercih ederim",
 	"includeSubFolders": "Alt klasörleri dahil et",

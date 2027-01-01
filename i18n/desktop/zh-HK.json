@@ -135,6 +135,7 @@
 	"hotkeyOutputMode": "輸出方式",
 	"hotkeyOutputClipboard": "複製到剪貼簿",
 	"hotkeyOutputType": "在游標位置輸入",
+	"hotkeyOutputBoth": "輸入並複製",
 	"hotkeyTranscriptionCopied": "轉錄內容已複製到剪貼簿",
 	"iPreferManualSetup": "我更想手動下載模型",
 	"includeSubFolders": "包括子文件夾",

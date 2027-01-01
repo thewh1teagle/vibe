@@ -135,6 +135,7 @@
 	"hotkeyOutputMode": "आउटपुट मोड",
 	"hotkeyOutputClipboard": "क्लिपबोर्ड पर कॉपी करें",
 	"hotkeyOutputType": "कर्सर पर टाइप करें",
+	"hotkeyOutputBoth": "टाइप और कॉपी करें",
 	"hotkeyTranscriptionCopied": "ट्रांसक्रिप्शन क्लिपबोर्ड पर कॉपी हो गया",
 	"iPreferManualSetup": "मैं मैन्युअल डाउनलोड पसंद करता हूँ",
 	"includeSubFolders": "उप फ़ोल्डर शामिल करें",

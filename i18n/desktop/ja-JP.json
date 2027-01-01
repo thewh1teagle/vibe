@@ -135,6 +135,7 @@
 	"hotkeyOutputMode": "出力方法",
 	"hotkeyOutputClipboard": "クリップボードにコピー",
 	"hotkeyOutputType": "カーソル位置に入力",
+	"hotkeyOutputBoth": "入力してコピー",
 	"hotkeyTranscriptionCopied": "文字起こしをクリップボードにコピーしました",
 	"iPreferManualSetup": "手動でダウンロードしたい",
 	"includeSubFolders": "サブフォルダを含める",

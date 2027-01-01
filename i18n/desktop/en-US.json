@@ -135,6 +135,7 @@
 	"hotkeyOutputMode": "Output mode",
 	"hotkeyOutputClipboard": "Copy to clipboard",
 	"hotkeyOutputType": "Type at cursor",
+	"hotkeyOutputBoth": "Type and copy",
 	"hotkeyTranscriptionCopied": "Transcription copied to clipboard",
 	"iPreferManualSetup": "I prefer to download manually",
 	"includeSubFolders": "Include sub folders",

@@ -135,6 +135,7 @@
 	"hotkeyOutputMode": "Chế độ xuất",
 	"hotkeyOutputClipboard": "Sao chép vào bộ nhớ tạm",
 	"hotkeyOutputType": "Gõ tại vị trí con trỏ",
+	"hotkeyOutputBoth": "Gõ và sao chép",
 	"hotkeyTranscriptionCopied": "Đã sao chép bản phiên âm vào bộ nhớ tạm",
 	"iPreferManualSetup": "Tôi thích tải xuống thủ công",
 	"includeSubFolders": "Bao gồm các thư mục phụ",

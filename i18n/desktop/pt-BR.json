@@ -135,6 +135,7 @@
 	"hotkeyOutputMode": "Modo de saída",
 	"hotkeyOutputClipboard": "Copiar para a área de transferência",
 	"hotkeyOutputType": "Digitar no cursor",
+	"hotkeyOutputBoth": "Digitar e copiar",
 	"hotkeyTranscriptionCopied": "Transcrição copiada para a área de transferência",
 	"iPreferManualSetup": "Prefiro fazer o download manualmente",
 	"includeSubFolders": "Inclua sub -pastas",

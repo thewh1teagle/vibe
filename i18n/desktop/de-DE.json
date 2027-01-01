@@ -135,6 +135,7 @@
 	"hotkeyOutputMode": "Ausgabemodus",
 	"hotkeyOutputClipboard": "In die Zwischenablage kopieren",
 	"hotkeyOutputType": "An der Cursorposition eingeben",
+	"hotkeyOutputBoth": "Eingeben und kopieren",
 	"hotkeyTranscriptionCopied": "Transkription in die Zwischenablage kopiert",
 	"iPreferManualSetup": "Ich bevorzuge den manuellen Download",
 	"includeSubFolders": "Unterordner einschließen",

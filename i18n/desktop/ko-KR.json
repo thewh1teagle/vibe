@@ -135,6 +135,7 @@
 	"hotkeyOutputMode": "출력 방식",
 	"hotkeyOutputClipboard": "클립보드에 복사",
 	"hotkeyOutputType": "커서 위치에 입력",
+	"hotkeyOutputBoth": "입력하고 복사",
 	"hotkeyTranscriptionCopied": "트랜스크립션을 클립보드에 복사했습니다",
 	"iPreferManualSetup": "수동으로 다운로드하길 선호합니다",
 	"includeSubFolders": "하위 폴더 포함",

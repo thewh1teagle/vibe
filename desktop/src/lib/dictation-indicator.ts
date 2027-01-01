@@ -5,7 +5,7 @@ export type DictationIndicatorStatus = 'recording' | 'transcribing' | 'completed
 export interface DictationIndicatorState {
 	sessionId: number
 	status: DictationIndicatorStatus
-	output?: 'clipboard' | 'type'
+	output?: 'clipboard' | 'type' | 'both'
 	message?: string
 }
 

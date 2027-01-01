@@ -135,6 +135,7 @@
 	"hotkeyOutputMode": "Režim výstupu",
 	"hotkeyOutputClipboard": "Kopírovat do schránky",
 	"hotkeyOutputType": "Psát na pozici kurzoru",
+	"hotkeyOutputBoth": "Napsat i zkopírovat",
 	"hotkeyTranscriptionCopied": "Přepis byl zkopírován do schránky",
 	"iPreferManualSetup": "Dávám přednost ručnímu stažení",
 	"includeSubFolders": "Zahrnout podsložky",

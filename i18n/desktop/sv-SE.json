@@ -135,6 +135,7 @@
 	"hotkeyOutputMode": "Utmatningsläge",
 	"hotkeyOutputClipboard": "Kopiera till urklipp",
 	"hotkeyOutputType": "Skriv vid markören",
+	"hotkeyOutputBoth": "Skriv och kopiera",
 	"hotkeyTranscriptionCopied": "Transkriberingen kopierades till urklipp",
 	"iPreferManualSetup": "I prefer download manually",
 	"includeSubFolders": "Inkludera undermappar",
