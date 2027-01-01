@@ -3,8 +3,16 @@ import type { Preference } from '~/providers/preference'
 import type { ModelCapabilities } from './model'
 import { preflight } from './run-preflight'
 
-const backend = vi.hoisted(() => ({ vadOnDisk: true, downloadFails: false, metadata: null as unknown, downloads: [] as Record<string, unknown>[] }))
+const backend = vi.hoisted(() => ({
+	emitted: [] as string[],
+	downloadHangs: false,
+	vadOnDisk: true,
+	downloadFails: false,
+	metadata: null as unknown,
+	downloads: [] as Record<string, unknown>[],
+}))
 
+vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async (event: string) => void backend.emitted.push(event)) }))
 vi.mock('@tauri-apps/plugin-fs', () => ({ exists: vi.fn(async () => backend.vadOnDisk) }))
 vi.mock('@tauri-apps/api/core', () => ({
 	invoke: vi.fn(async (command: string, args: Record<string, unknown>) => {
@@ -13,6 +21,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 		if (command === 'check_model_files') return (args.paths as string[]).map((path) => ({ path, valid: true, size: 1, reason: null }))
 		if (command === 'download_model') {
 			backend.downloads.push(args)
+			if (backend.downloadHangs) return new Promise(() => undefined)
 			if (backend.downloadFails) throw new Error('offline')
 			return { status: 'completed', path: args.path }
 		}
@@ -35,14 +44,14 @@ const model = (changes: Partial<ModelCapabilities>) => ({
 	},
 })
 
-async function check(changes: Record<string, unknown>) {
+async function check(changes: Record<string, unknown>, signal?: AbortSignal) {
 	const notices: string[] = []
 	const preference = { modelPath: '/models/m.gguf', modelMetadata: model({}), modelOptions: { lang: 'auto' }, stableTimestampsEnabled: false, ...changes }
-	return { result: await preflight(preference as unknown as Preference, (message) => notices.push(message)), notices }
+	return { result: await preflight(preference as unknown as Preference, (message) => notices.push(message), signal), notices }
 }
 
 beforeEach(() => {
-	Object.assign(backend, { vadOnDisk: true, downloadFails: false, metadata: null, downloads: [] })
+	Object.assign(backend, { vadOnDisk: true, downloadFails: false, downloadHangs: false, metadata: null, downloads: [], emitted: [] })
 })
 
 describe('preflight', () => {
@@ -80,6 +89,23 @@ describe('preflight', () => {
 		const { result, notices } = await check({ stableTimestampsEnabled: true })
 		expect(result).toMatchObject({ preference: { stableTimestampsEnabled: false } })
 		expect(notices[1]).toContain('without stable timestamps')
+	})
+
+	it('ends at once when the run is cancelled during the download, and not a later one', async () => {
+		Object.assign(backend, { vadOnDisk: false, downloadHangs: true })
+		const abort = new AbortController()
+		const pending = check({ stableTimestampsEnabled: true }, abort.signal)
+		await vi.waitFor(() => expect(backend.downloads).toHaveLength(1))
+		abort.abort()
+		expect((await pending).notices).toEqual(['Downloading VAD model...'])
+		expect(backend.emitted).toEqual(['abort_download'])
+
+		// Once the file is here, cancelling the transcription leaves other downloads alone.
+		backend.downloadHangs = false
+		const later = new AbortController()
+		await check({ stableTimestampsEnabled: true }, later.signal)
+		later.abort()
+		expect(backend.emitted).toHaveLength(1)
 	})
 
 	it('reads the metadata when a run starts before it is known', async () => {

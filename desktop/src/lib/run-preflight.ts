@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { emit } from '@tauri-apps/api/event'
 import { getLocale } from '~/paraglide/runtime.js'
 import { m } from '~/paraglide/messages.js'
 import type { Preference } from '~/providers/preference'
@@ -14,16 +15,28 @@ export type Preflight =
 	| { stop: string }
 
 /** Download the VAD file when it is missing or damaged. It is under 1 MB and the run cannot do without it. */
-async function ensureVadModel(notice: (message: string) => void) {
+async function ensureVadModel(notice: (message: string) => void, signal?: AbortSignal) {
+	let cancel = () => {}
 	try {
 		const path = `${await getModelsFolder()}/${vadModelFilename}`
 		if (await isModelFileUsable(path)) return true
+		if (signal?.aborted) return false
 		notice(m.downloadingVadModel())
 		const { url, size, sha256 } = bundledHelperModel('vad')
-		return (await downloadModel({ url, size, sha256 }, { replacePath: path })) !== null
+		// Offline, the download retries for a minute and a half: a cancel must not wait for that.
+		const cancelled = new Promise<null>((resolve) => {
+			cancel = () => {
+				void emit('abort_download')
+				resolve(null)
+			}
+		})
+		signal?.addEventListener('abort', cancel)
+		return (await Promise.race([downloadModel({ url, size, sha256 }, { replacePath: path }), cancelled])) !== null
 	} catch (error) {
 		console.error('the VAD model is not available:', error)
 		return false
+	} finally {
+		signal?.removeEventListener('abort', cancel)
 	}
 }
 
@@ -37,9 +50,10 @@ function languageName(code: string) {
 
 /**
  * Check the language and the VAD file against the selected model. Anything the run does differently
- * from the settings is told through `notice`; the saved settings are left as they are.
+ * from the settings is told through `notice`; the saved settings are left as they are. Once `signal`
+ * is aborted the answer means nothing: the caller ends the run.
  */
-export async function preflight(preference: Preference, notice: (message: string) => void): Promise<Preflight> {
+export async function preflight(preference: Preference, notice: (message: string) => void, signal?: AbortSignal): Promise<Preflight> {
 	// Right after launch the metadata may not have been read yet.
 	const modelMetadata =
 		preference.modelMetadata ??
@@ -58,7 +72,8 @@ export async function preflight(preference: Preference, notice: (message: string
 	}
 
 	const requiresVad = capabilities?.requires_vad ?? false
-	if ((requiresVad || preference.stableTimestampsEnabled) && !(await ensureVadModel(notice))) {
+	if ((requiresVad || preference.stableTimestampsEnabled) && !(await ensureVadModel(notice, signal))) {
+		if (signal?.aborted) return { preference: ready }
 		if (requiresVad) return { stop: m.vadModelUnavailable() }
 		notice(m.stableTimestampsSkipped())
 		ready = { ...ready, stableTimestampsEnabled: false }

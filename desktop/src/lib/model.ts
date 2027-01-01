@@ -192,14 +192,26 @@ interface EngineSpecificOptions {
 	translate?: boolean
 }
 
+/** Two codes for one language: Whisper says `no`, Nemotron `nb-NO`; `iw` is the old code for Hebrew. */
+const LANGUAGE_ALIASES: Record<string, string> = { nb: 'no', iw: 'he' }
+
 /**
  * The model's own code for `lang`, or `null` when it does not know that language. Settings keep plain
  * codes (`zh`) while Nemotron lists locales (`zh-CN`), so the same language under another region counts.
  */
 export function supportedLanguage(lang: string, { languages }: ModelCapabilities): string | null {
 	if (!lang || lang === 'auto' || languages.length === 0 || languages.includes(lang)) return lang
-	const primary = (code: string) => code.split(/[-_]/)[0].toLowerCase()
+	const primary = (code: string) => {
+		const subtag = code.split(/[-_]/)[0].toLowerCase()
+		return LANGUAGE_ALIASES[subtag] ?? subtag
+	}
 	return languages.find((code) => primary(code) === primary(lang)) ?? null
+}
+
+/** The language to keep in the settings when this model is selected: the same one if the model knows it. */
+export function languageForModel(lang: string, capabilities: ModelCapabilities): string {
+	const known = lang === 'auto' && !capabilities.language_detection ? null : supportedLanguage(lang, capabilities)
+	return known ?? (capabilities.language_detection ? 'auto' : (capabilities.languages[0] ?? 'en'))
 }
 
 /**

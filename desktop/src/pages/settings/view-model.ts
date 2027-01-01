@@ -20,7 +20,7 @@ import { useNavigate } from 'react-router-dom'
 import { writeConfigNow } from '~/lib/config-store'
 import { useStoreValue } from '~/lib/use-store-value'
 import { collectLogs, getPrettyVersion, getVersionNumber } from '~/lib/logs'
-import { isModelFileUsable, listInstalledModels, type InstalledModel, type ModelMetadata } from '~/lib/model'
+import { isModelFileUsable, languageForModel, listInstalledModels, type InstalledModel, type ModelMetadata } from '~/lib/model'
 import { buildSkill, installSkill, type SkillTarget } from '~/lib/skill'
 
 export interface GpuDevice {
@@ -238,14 +238,8 @@ export function viewModel() {
 
 	function applyModelLanguage(metadata: ModelMetadata | null) {
 		if (!metadata) return
-		const capabilities = metadata.capabilities
-		const currentLanguage = preference.modelOptions.lang
-		const isSupported = currentLanguage === 'auto' ? capabilities.language_detection : capabilities.languages.includes(currentLanguage)
-		if (isSupported) return
-		preference.setModelOptions({
-			...preference.modelOptions,
-			lang: capabilities.language_detection ? 'auto' : (capabilities.languages[0] ?? 'en'),
-		})
+		const lang = languageForModel(preference.modelOptions.lang, metadata.capabilities)
+		if (lang !== preference.modelOptions.lang) preference.setModelOptions({ ...preference.modelOptions, lang })
 	}
 
 	async function selectModel(modelPath: string) {

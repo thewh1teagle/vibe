@@ -10,6 +10,7 @@ import { reconcileProjectName, useTranscribeQueue } from './use-transcribe-queue
 
 const tauri = vi.hoisted(() => ({
 	preflightStop: null as string | null,
+	preflightWaits: false,
 	listeners: new Map<string, (event: { payload: unknown }) => void>(),
 	emitted: [] as [string, unknown][],
 	transcribeCalls: [] as Record<string, unknown>[],
@@ -58,7 +59,10 @@ vi.mock('~/lib/engine', () => ({ reportEngineMissing: vi.fn() }))
 vi.mock('~/lib/gpu-memory', () => ({ runsOnCpuHere: () => false, rememberGpuOutOfMemory: vi.fn() }))
 vi.mock('~/providers/model-gates', () => ({ useModelGates: () => ({ ensureDiarizeModel: vi.fn(async () => true) }) }))
 vi.mock('~/lib/run-preflight', () => ({
-	preflight: vi.fn(async (preference: object) => (tauri.preflightStop ? { stop: tauri.preflightStop } : { preference })),
+	preflight: vi.fn(async (preference: object, _notice: unknown, signal: AbortSignal) => {
+		if (tauri.preflightWaits) await new Promise((resolve) => signal.addEventListener('abort', resolve))
+		return tauri.preflightStop ? { stop: tauri.preflightStop } : { preference }
+	}),
 }))
 vi.mock('~/providers/preference', () => {
 	const preference = {
@@ -292,6 +296,22 @@ describe('errors that stop the run', () => {
 		expect(toast.error).toHaveBeenCalledTimes(1)
 		expect(tauri.transcribeCalls).toHaveLength(0)
 		expect(setErrorModal).not.toHaveBeenCalled()
+	})
+
+	it('cancels while the preflight is still working, without an error', async () => {
+		tauri.transcribeCalls.length = 0
+		vi.mocked(toast.error).mockClear()
+		Object.assign(tauri, { preflightWaits: true, preflightStop: 'The download failed' })
+		const { result } = renderHook(() => useTranscribeQueue(), { wrapper })
+		act(() => result.current.enqueue(files))
+		await act(async () => undefined)
+		act(() => result.current.cancelAll())
+		await waitFor(() => expect(result.current.running).toBe(false))
+		Object.assign(tauri, { preflightWaits: false, preflightStop: null })
+		expect(result.current.isAborting).toBe(false)
+		expect(result.current.jobs.map((job) => job.status)).toEqual(['cancelled', 'cancelled', 'cancelled'])
+		expect(toast.error).not.toHaveBeenCalled()
+		expect(tauri.transcribeCalls).toHaveLength(0)
 	})
 
 	it('still reports an unexpected failure', async () => {

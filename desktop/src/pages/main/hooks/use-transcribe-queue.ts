@@ -96,6 +96,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 	const [isAborting, setIsAborting] = useState(false)
 	const abortCurrentRef = useRef(false)
 	const abortAllRef = useRef(false)
+	const preflightAbortRef = useRef<AbortController | null>(null)
 	const projectOperationsRef = useRef(new Map<string, Promise<unknown>>())
 	const [pause, setPauseState] = useState<QueuePause | null>(null)
 	const pauseRef = useRef<QueuePause | null>(null)
@@ -274,7 +275,10 @@ export function useTranscribeQueue(): TranscribeQueue {
 				toast.error(m.noModelSelected(), { position: 'bottom-center' })
 				return
 			}
-			const checked = await preflight(current, (message) => toast.warning(message, { position: 'bottom-center', duration: 8000 }))
+			const abort = (preflightAbortRef.current = new AbortController())
+			const notice = (message: string) => toast.warning(message, { position: 'bottom-center', duration: 8000 })
+			const checked = await preflight(current, notice, abort.signal)
+			if (abort.signal.aborted) return
 			if ('stop' in checked) {
 				failPending(checked.stop)
 				toast.error(checked.stop, { position: 'bottom-center', duration: 8000 })
@@ -602,6 +606,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 			abortAllRef.current = true
 			abortCurrentRef.current = true
 			setIsAborting(true)
+			preflightAbortRef.current?.abort()
 			if (activeIdRef.current) emit('abort_transcribe', activeIdRef.current)
 		}
 		commit(jobsRef.current.map((job) => (job.status === 'queued' ? { ...job, status: 'cancelled' } : job)))

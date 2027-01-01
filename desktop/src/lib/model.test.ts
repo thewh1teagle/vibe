@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { withoutUnsupportedOptions, type ModelCapabilities } from './model'
+import { languageForModel, withoutUnsupportedOptions, type ModelCapabilities } from './model'
 
 const whisper: ModelCapabilities = {
 	engine: 'whisper',
@@ -40,5 +40,23 @@ describe('withoutUnsupportedOptions', () => {
 		expect(sent('vi', nemotron)).toBe('auto')
 		// Nothing to fall back to: the engine refuses it rather than guess another language.
 		expect(sent('vi', { ...nemotron, language_detection: false })).toBe('vi')
+	})
+})
+
+describe('languageForModel', () => {
+	const nemotron = { ...whisper, engine: 'nemotron', languages: ['en-US', 'zh-CN', 'nb-NO'] }
+
+	it('keeps the language across models that name it differently', () => {
+		expect(languageForModel('zh', nemotron)).toBe('zh-CN')
+		expect(languageForModel('no', nemotron)).toBe('nb-NO')
+		expect(languageForModel('nb-NO', { ...whisper, languages: ['en', 'no'] })).toBe('no')
+		expect(languageForModel('auto', nemotron)).toBe('auto')
+	})
+
+	it('falls back to detection, or to the first language of a model without it', () => {
+		expect(languageForModel('vi', nemotron)).toBe('auto')
+		const hebrew = { ...nemotron, languages: ['he'], language_detection: false }
+		expect(languageForModel('auto', hebrew)).toBe('he')
+		expect(languageForModel('en', hebrew)).toBe('he')
 	})
 })
