@@ -55,6 +55,8 @@ export const mediaMiscHandlers: CommandHandlerMap = {
 	// The browser cannot list installed fonts.
 	find_system_font: () => null,
 
+	missing_files: () => [] as string[],
+
 	glob_files: (args) => {
 		const folder = String(args?.folder ?? '')
 		const patterns = Array.isArray(args?.patterns) ? (args.patterns as unknown[]).map(String) : []

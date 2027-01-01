@@ -171,6 +171,7 @@ mod platform {
         kCGWindowOwnerPID,
     };
     use std::ffi::c_void;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     fn value(dictionary: &CFDictionary, key: CFStringRef) -> Option<CFType> {
         let raw = *dictionary.find(key.cast::<c_void>())?;
@@ -202,12 +203,17 @@ mod platform {
         if browsers.is_empty() {
             return None;
         }
+        // Scanned every second while the microphone is open, so said once per loss.
+        static WARNED: AtomicBool = AtomicBool::new(false);
         if !ScreenCaptureAccess.preflight() {
             // Without this permission the window list comes back with no titles at all, which is
             // indistinguishable from "no meeting" — so say it out loud rather than return silence.
-            tracing::warn!("screen recording permission missing; Google Meet cannot be detected");
+            if !WARNED.swap(true, Ordering::Relaxed) {
+                tracing::warn!("screen recording permission missing; Google Meet cannot be detected");
+            }
             return None;
         }
+        WARNED.store(false, Ordering::Relaxed);
 
         let windows = copy_window_info(
             kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
