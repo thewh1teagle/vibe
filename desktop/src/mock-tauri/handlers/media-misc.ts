@@ -108,7 +108,6 @@ export const mediaMiscHandlers: CommandHandlerMap = {
 
 	set_tray: async () => null,
 	set_settings_menu: async () => null,
-	show_alt_menu: async () => null,
 
 	download_audio: async (args) => {
 		// A link with "fail" in it stands in for a site yt-dlp cannot fetch.

@@ -152,8 +152,6 @@ pub fn setup(app: &App) -> Result<(), Box<dyn std::error::Error>> {
             let cwd = std::env::current_dir().unwrap_or_default();
             crate::opened::add(app.handle(), std::env::args().skip(1), &cwd);
         }
-        #[cfg(windows)]
-        crate::app_menu::init(app.handle())?;
         // Create main window
         let builder = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
             .inner_size(800.0, 700.0)

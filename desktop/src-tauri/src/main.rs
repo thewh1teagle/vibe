@@ -2,7 +2,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod analytics;
-mod app_menu;
 mod cli;
 mod cmd;
 mod config;
@@ -31,6 +30,8 @@ mod transcript;
 mod tray;
 mod updater;
 
+#[cfg(target_os = "macos")]
+mod app_menu;
 #[cfg(target_os = "macos")]
 mod dock;
 #[cfg(target_os = "macos")]
@@ -87,7 +88,6 @@ async fn main() -> Result<()> {
                 opened::add(app, args, std::path::Path::new(&cwd));
             }
         }))
-        .on_menu_event(app_menu::on_event)
         .setup(|app| {
             // Before `setup`: it reports what the updater finds at launch (`update_applied`,
             // `update_failed`), and an event tracked before the client exists is dropped. `init`
@@ -123,7 +123,10 @@ async fn main() -> Result<()> {
 
     #[cfg(target_os = "macos")]
     {
-        builder = builder.plugin(tauri_nspanel::init()).menu(app_menu::build);
+        builder = builder
+            .plugin(tauri_nspanel::init())
+            .menu(app_menu::build)
+            .on_menu_event(app_menu::on_event);
     }
 
     // Test builds only (`--features e2e`): a WebDriver server inside the app. Not compiled otherwise.
@@ -153,8 +156,8 @@ async fn main() -> Result<()> {
             cmd::skill::install_agent_skill,
             cmd::skill::get_agent_paths,
             tray::set_tray,
+            #[cfg(target_os = "macos")]
             app_menu::set_settings_menu,
-            app_menu::show_alt_menu,
             cmd::transcribe::transcribe,
             cmd::files::glob_files,
             cmd::files::is_folder_available,

@@ -113,12 +113,10 @@ libc = "0.2.180"
 # Windows
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55.0"
-# Used to attach to console, and for the keyboard while the Alt menu is open (app_menu.rs)
+# Used to attach to console
 windows = { version = "0.62.2", features = [
 	"Win32_System_Console",
 	"Win32_Foundation",
-	"Win32_UI_Input_KeyboardAndMouse",
-	"Win32_UI_WindowsAndMessaging",
 ] }
 # Used to redirect stdout/stderr from c++ to the attached console
 libc = "0.2.180"
