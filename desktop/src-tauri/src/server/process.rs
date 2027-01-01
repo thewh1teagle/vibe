@@ -320,10 +320,15 @@ impl ServerProcess {
             body["no_gpu"] = serde_json::json!(true);
         }
 
+        let phase = if no_gpu {
+            DeathPhase::LoadingOnCpu
+        } else {
+            DeathPhase::Loading
+        };
         let mut last_error = None;
         for attempt in 0..3 {
             if attempt > 0 {
-                if let Some(report) = self.death_report(DIED, DeathPhase::Loading).await {
+                if let Some(report) = self.death_report(DIED, phase).await {
                     return Err(LoadError::died(report));
                 }
                 tracing::debug!("retrying load_model (attempt {})", attempt + 1);
@@ -347,7 +352,7 @@ impl ServerProcess {
             }
         }
 
-        if let Some(report) = self.death_report(DIED, DeathPhase::Loading).await {
+        if let Some(report) = self.death_report(DIED, phase).await {
             return Err(LoadError::died(report));
         }
         let mut message = format!(

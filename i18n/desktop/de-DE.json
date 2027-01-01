@@ -682,6 +682,7 @@
 	"cpuVariantAvx2": "AVX2",
 	"cpuVariantBaseline": "Basis (AVX)",
 	"cpuVariantSse": "SSE4.2",
+	"cpuVariantLowered": "Die Engine ist auf diesem Computer abgestürzt. Vibe nutzt jetzt einen kompatibleren, aber langsameren CPU-Modus. Ändern unter Einstellungen → Erweitert → CPU-Befehlssatz.",
 	"whisperOptions": "Whisper-Optionen",
 	"whisperOptionsInfo": "Die Standardwerte passen für die meisten Aufnahmen.",
 	"audioProcessing": "Audioverarbeitung",

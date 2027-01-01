@@ -682,6 +682,7 @@
 	"cpuVariantAvx2": "AVX2",
 	"cpuVariantBaseline": "기본값 (AVX)",
 	"cpuVariantSse": "SSE4.2",
+	"cpuVariantLowered": "이 컴퓨터에서 엔진이 비정상 종료되어 호환성은 높지만 더 느린 CPU 모드로 전환했습니다. 설정 → 고급 → CPU 명령어 집합에서 변경할 수 있습니다.",
 	"whisperOptions": "Whisper 옵션",
 	"whisperOptionsInfo": "대부분의 녹음에는 기본값으로 충분합니다.",
 	"audioProcessing": "오디오 처리",

@@ -703,6 +703,7 @@
 	"cpuVariantAvx2": "AVX2",
 	"cpuVariantBaseline": "Baseline (AVX)",
 	"cpuVariantSse": "SSE4.2",
+	"cpuVariantLowered": "המנוע קרס במחשב הזה, ולכן Vibe עבר למצב מעבד תואם יותר אך איטי יותר. אפשר לשנות זאת בהגדרות ← מתקדם ← ערכת הוראות CPU.",
 	"whisperOptions": "אפשרויות Whisper",
 	"whisperOptionsInfo": "ברירות המחדל מתאימות לרוב ההקלטות.",
 	"audioProcessing": "עיבוד אודיו",

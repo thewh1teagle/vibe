@@ -1,12 +1,13 @@
 use super::CommandError;
+use crate::cmd::config::CpuVariant;
 use crate::error::CommandResult;
 use crate::error::LogError;
-use crate::server::{LoadError, ServerApiError, SERVER_BINARY_MISSING};
+use crate::server::{load_with_recovery, LoadError, ServerApiError, Setup, SERVER_BINARY_MISSING};
 use crate::setup::ServerState;
 use eyre::{Context, ContextCompat, Result};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 use tokio::sync::Mutex;
 
 #[cfg(target_os = "windows")]
@@ -77,18 +78,6 @@ pub(crate) fn command_error(report: eyre::Report) -> CommandError {
         code: "internal_error".to_string(),
         message: format!("{report:#}"),
     }
-}
-
-/// Whether a failed model load is tried once more on the CPU. Only when the GPU is what failed:
-/// the server said so, or the process died under the load (a driver crash takes it down without
-/// a word). Not enough RAM, a full disk or a model this build cannot read fail the same way on
-/// the CPU, and the fallback used to hide the real message behind a second, slower failure.
-pub(crate) fn load_falls_back_to_cpu(error: &LoadError, no_gpu: bool) -> bool {
-    if no_gpu {
-        // Asking for the CPU is a choice rather than a failure, so there is nothing to fall back to.
-        return false;
-    }
-    error.died || matches!(error.code.as_str(), "gpu_error" | "gpu_out_of_memory")
 }
 
 pub fn resolve_server_binary(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
@@ -190,15 +179,9 @@ pub async fn load_model(
         state_guard.process = None;
     }
 
-    let spawn_server = |cpu_variant: crate::cmd::config::CpuVariant| -> Result<crate::server::ServerProcess> {
-        let binary_path = resolve_server_binary(&app_handle)?;
-        let ffmpeg_path = resolve_ffmpeg_path(&app_handle);
-        crate::server::ServerProcess::spawn(&binary_path, ffmpeg_path.as_deref(), unload_timeout_minutes, cpu_variant)
-    };
-
     // Spawn server if not running
     if state_guard.process.is_none() {
-        match spawn_server(cpu_variant) {
+        match spawn_server(&app_handle, unload_timeout_minutes, cpu_variant) {
             Ok(process) => state_guard.process = Some(process),
             Err(e) => {
                 let error = command_error(e);
@@ -212,112 +195,108 @@ pub async fn load_model(
         }
     }
 
-    // Load model via HTTP
-    let mut load_result = {
-        let server = state_guard.process.as_mut().unwrap();
-        server.load_model(&model_path, gpu_device, no_gpu).await
-    };
-
-    // A CPU that advertises instructions it cannot execute kills the engine on the first
-    // one, while the model loads. Once is enough to know: relaunch on the next lower build,
-    // down to the one without AVX, and keep the choice that works so the next launch does
-    // not die again first (#1499, #1731).
-    for &lower in cpu_variant.lower() {
-        let died = load_result.is_err()
-            && state_guard
-                .process
-                .as_mut()
-                .is_some_and(crate::server::ServerProcess::died_with_illegal_instruction);
-        if !died {
-            break;
-        }
-        tracing::warn!(
-            to = lower.as_str(),
-            "server died with an illegal instruction while loading the model; retrying on a lower CPU build"
-        );
-        crate::analytics::track_event_handle_with_props(
-            &app_handle,
-            crate::analytics::events::SERVER_CPU_BASELINE_FALLBACK,
-            None,
-        );
-        state_guard.process = None;
-        let process = spawn_server(lower)
-            .context("failed to respawn server on a lower CPU build")
-            .map_err(command_error)?;
-        state_guard.process = Some(process);
-        load_result = state_guard
-            .process
-            .as_mut()
-            .unwrap()
-            .load_model(&model_path, gpu_device, no_gpu)
-            .await;
-        if load_result.is_ok() {
-            crate::cmd::config::set_cpu_variant(&app_handle, lower).log_error();
-        }
-    }
-
-    match load_result {
-        Ok(()) => Ok(model_path),
-        Err(error) if load_falls_back_to_cpu(&error, no_gpu) => {
+    let asked = Setup { no_gpu, cpu_variant };
+    let previous = std::sync::Mutex::new(asked);
+    let loaded = load_with_recovery(
+        &mut state_guard.process,
+        asked,
+        &model_path,
+        gpu_device,
+        |variant| spawn_server(&app_handle, unload_timeout_minutes, variant),
+        |error, next| {
+            let from = previous
+                .lock()
+                .map(|mut setup| std::mem::replace(&mut *setup, next))
+                .unwrap_or(asked);
             tracing::warn!(
                 code = %error.code,
                 died = error.died,
-                "model load failed with GPU enabled, falling back to CPU: {}",
+                "model load failed ({}), trying {}: {}",
+                from.label(),
+                next.label(),
                 error.message
             );
-            respawn_on_cpu(&app_handle, &mut state_guard, &model_path, gpu_device, unload_timeout_minutes)
-                .await
-                .map_err(command_error)?;
-            Ok("gpu_fallback".to_string())
-        }
-        Err(error) => {
-            tracing::warn!(code = %error.code, "model load failed: {}", error.message);
-            Err(CommandError {
-                code: error.code,
-                message: error.message,
-            })
-        }
+            track_cpu_build_step(&app_handle, from, next, "load");
+        },
+    )
+    .await
+    .map_err(|report| {
+        let error = command_error(report);
+        tracing::warn!(code = %error.code, "model load failed: {}", error.message);
+        error
+    })?;
+
+    keep_cpu_variant(&app_handle, cpu_variant, loaded.setup.cpu_variant);
+    if loaded.gpu_crashed {
+        // Without this the next launch crashes the engine again before it gets to the CPU.
+        super::transcribe::emit_gpu_fallback_result(&app_handle, &Some(model_path.clone()), true, &None);
     }
+    if loaded.gpu_failed {
+        return Ok("gpu_fallback".to_string());
+    }
+    Ok(model_path)
 }
 
-/// Kill the sidecar, start a fresh one and load `model_path` on the CPU. A fresh process
-/// because a GPU that failed once (a lost Vulkan device, say) can leave the old one unusable.
-/// The CPU copy then lasts as long as that process keeps the model: a later `load_model`
-/// that does not send `no_gpu` reuses it rather than going back to the GPU.
-async fn respawn_on_cpu(
+fn spawn_server(
     app_handle: &tauri::AppHandle,
-    state: &mut ServerState,
-    model_path: &str,
-    gpu_device: Option<i32>,
     unload_timeout_minutes: u32,
-) -> Result<()> {
-    if let Some(mut old) = state.process.take() {
-        old.kill();
-    }
+    cpu_variant: CpuVariant,
+) -> Result<crate::server::ServerProcess> {
     let binary_path = resolve_server_binary(app_handle)?;
     let ffmpeg_path = resolve_ffmpeg_path(app_handle);
-    let cpu_variant = crate::cmd::config::cpu_variant(app_handle);
-    let process = crate::server::ServerProcess::spawn(&binary_path, ffmpeg_path.as_deref(), unload_timeout_minutes, cpu_variant)
-        .context("failed to respawn server")?;
-    Ok(state.process.insert(process).load_model(model_path, gpu_device, true).await?)
+    crate::server::ServerProcess::spawn(&binary_path, ffmpeg_path.as_deref(), unload_timeout_minutes, cpu_variant)
 }
 
-/// Reload the model the sidecar last loaded, on the CPU, in a fresh process. For a
-/// transcription the GPU failed under; `load_model` does the same when the load itself fails.
-pub(crate) async fn reload_loaded_model_on_cpu(app_handle: &tauri::AppHandle) -> Result<()> {
+/// Report a step to a lower CPU build: which one, and what the engine was doing when it died.
+pub(crate) fn track_cpu_build_step(app_handle: &tauri::AppHandle, from: Setup, to: Setup, phase: &str) {
+    if from.cpu_variant == to.cpu_variant {
+        return;
+    }
+    crate::analytics::track_event_handle_with_props(
+        app_handle,
+        crate::analytics::events::SERVER_CPU_BASELINE_FALLBACK,
+        Some(serde_json::json!({ "from": from.label(), "to": to.label(), "phase": phase })),
+    );
+}
+
+/// Keep the CPU build that worked, so the next launch does not die again first (#1499, #1731), and
+/// tell the window, which tells the user: the choice shows in Settings and can be changed there.
+pub(crate) fn keep_cpu_variant(app_handle: &tauri::AppHandle, asked: CpuVariant, worked: CpuVariant) {
+    if asked == worked {
+        return;
+    }
+    crate::cmd::config::set_cpu_variant(app_handle, worked).log_error();
+    app_handle
+        .emit_to("main", "cpu_variant_fallback", worked.as_str())
+        .log_error();
+}
+
+/// Reload the model the sidecar last loaded, in a fresh process with `setup`. For a transcription
+/// the engine failed under; `load_model` does the same when the load itself fails. A fresh process
+/// because a GPU that failed once (a lost Vulkan device, say) can leave the old one unusable.
+/// A CPU copy then lasts as long as that process keeps the model: a later `load_model` that does
+/// not send `no_gpu` reuses it rather than going back to the GPU.
+///
+/// The reload can crash too, so it has the same recovery as a first load; the setup that worked is
+/// returned.
+pub(crate) async fn reload_loaded_model(app_handle: &tauri::AppHandle, setup: Setup) -> Result<Setup> {
     let server_state: State<'_, Mutex<ServerState>> = app_handle.state();
     let mut state_guard = server_state.lock().await;
     let process = state_guard.process.as_ref().context("no server process to reload")?;
     let model = process.loaded_model().cloned().context("no model was loaded")?;
     let unload_timeout_minutes = process.unload_timeout_minutes();
-    respawn_on_cpu(
-        app_handle,
-        &mut state_guard,
+    // Dropping the old process kills it before the new one needs its memory.
+    state_guard.process = None;
+    let loaded = load_with_recovery(
+        &mut state_guard.process,
+        setup,
         &model.path,
         model.gpu_device,
-        unload_timeout_minutes,
+        |variant| spawn_server(app_handle, unload_timeout_minutes, variant),
+        |error, next| tracing::warn!("reloading the model failed, trying {}: {}", next.label(), error.message),
     )
-    .await
+    .await?;
+    Ok(loaded.setup)
 }
 
 #[tauri::command]
@@ -404,30 +383,6 @@ mod tests {
             message: "nope".to_string(),
             died,
         }
-    }
-
-    #[test]
-    fn only_a_gpu_failure_falls_back_to_the_cpu() {
-        assert!(load_falls_back_to_cpu(&load_error("gpu_error", false), false));
-        assert!(load_falls_back_to_cpu(&load_error("gpu_out_of_memory", false), false));
-        assert!(load_falls_back_to_cpu(&load_error("internal_error", true), false), "a death");
-        for code in [
-            "out_of_memory",
-            "disk_full",
-            "unsupported_model",
-            "invalid_request",
-            "internal_error",
-            "busy",
-            "server_binary_missing",
-        ] {
-            assert!(!load_falls_back_to_cpu(&load_error(code, false), false), "{code}");
-        }
-    }
-
-    #[test]
-    fn a_load_that_asked_for_the_cpu_has_nothing_to_fall_back_to() {
-        assert!(!load_falls_back_to_cpu(&load_error("gpu_error", false), true));
-        assert!(!load_falls_back_to_cpu(&load_error("internal_error", true), true));
     }
 
     #[test]

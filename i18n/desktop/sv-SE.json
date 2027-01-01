@@ -682,6 +682,7 @@
 	"cpuVariantAvx2": "AVX2",
 	"cpuVariantBaseline": "Bas (AVX)",
 	"cpuVariantSse": "SSE4.2",
+	"cpuVariantLowered": "Motorn kraschade på den här datorn, så Vibe använder nu ett mer kompatibelt men långsammare CPU-läge. Ändra det i Inställningar → Avancerat → Processorns instruktionsuppsättning.",
 	"whisperOptions": "Whisper-inställningar",
 	"whisperOptionsInfo": "Standardvärdena fungerar för de flesta inspelningar.",
 	"audioProcessing": "Ljudbearbetning",

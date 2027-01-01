@@ -682,6 +682,7 @@
 	"cpuVariantAvx2": "AVX2",
 	"cpuVariantBaseline": "Baseline（AVX）",
 	"cpuVariantSse": "SSE4.2",
+	"cpuVariantLowered": "このコンピューターでエンジンがクラッシュしたため、互換性は高いものの低速なCPUモードに切り替えました。設定 → 詳細設定 → CPU命令セット で変更できます。",
 	"whisperOptions": "Whisperオプション",
 	"whisperOptionsInfo": "ほとんどの録音では初期設定のままで問題ありません。",
 	"audioProcessing": "音声処理",

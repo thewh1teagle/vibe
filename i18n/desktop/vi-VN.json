@@ -682,6 +682,7 @@
 	"cpuVariantAvx2": "AVX2",
 	"cpuVariantBaseline": "Baseline (AVX)",
 	"cpuVariantSse": "SSE4.2",
+	"cpuVariantLowered": "Bộ máy bị lỗi trên máy tính này nên Vibe đã chuyển sang chế độ CPU tương thích hơn nhưng chậm hơn. Bạn có thể đổi trong Cài đặt → Nâng cao → Tập lệnh CPU.",
 	"whisperOptions": "Tùy chọn Whisper",
 	"whisperOptionsInfo": "Giá trị mặc định phù hợp với hầu hết bản ghi âm.",
 	"audioProcessing": "Xử lý âm thanh",

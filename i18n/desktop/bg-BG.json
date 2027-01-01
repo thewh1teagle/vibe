@@ -682,6 +682,7 @@
 	"cpuVariantAvx2": "AVX2",
 	"cpuVariantBaseline": "Базов (AVX)",
 	"cpuVariantSse": "SSE4.2",
+	"cpuVariantLowered": "Енджинът се срина на този компютър, затова Vibe премина към по-съвместим, но по-бавен режим на CPU. Можете да го промените в Настройки → Разширени → Набор инструкции на процесора.",
 	"whisperOptions": "Настройки на Whisper",
 	"whisperOptionsInfo": "Стойностите по подразбиране вършат работа за повечето записи.",
 	"audioProcessing": "Обработка на звука",

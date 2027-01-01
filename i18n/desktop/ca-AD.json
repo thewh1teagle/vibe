@@ -682,6 +682,7 @@
 	"cpuVariantAvx2": "AVX2",
 	"cpuVariantBaseline": "Bàsic (AVX)",
 	"cpuVariantSse": "SSE4.2",
+	"cpuVariantLowered": "El motor ha fallat en aquest ordinador, i ara Vibe fa servir un mode de CPU més compatible però més lent. Ho pots canviar a Configuració → Avançat → Joc d'instruccions de la CPU.",
 	"whisperOptions": "Opcions del Whisper",
 	"whisperOptionsInfo": "Els valors per defecte van bé per a gairebé tots els enregistraments.",
 	"audioProcessing": "Processament d'àudio",
