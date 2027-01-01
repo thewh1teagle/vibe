@@ -84,6 +84,7 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "Markdown s nadpisy a formátováním.",
 	"exportFormatPdf": "PDF",
+	"exportPdfNoFont": "Žádné písmo v tomto počítači neumí tento text zobrazit. Nainstalujte písmo pro jeho jazyk, například Noto Sans, a exportujte znovu.",
 	"exportFormatPdfDescription": "Dokument připravený k tisku.",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "Titulky s číslovanými časovými značkami.",

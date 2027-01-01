@@ -84,6 +84,7 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "Markdown con titoli e formattazione.",
 	"exportFormatPdf": "PDF",
+	"exportPdfNoFont": "Nessun font installato su questo computer può mostrare questo testo. Installane uno per la sua lingua, ad esempio Noto Sans, ed esporta di nuovo.",
 	"exportFormatPdfDescription": "Un documento pronto per la stampa.",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "Sottotitoli con timestamp numerati.",

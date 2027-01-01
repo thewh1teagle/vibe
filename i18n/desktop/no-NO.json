@@ -84,6 +84,7 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "Markdown med overskrifter og formatering.",
 	"exportFormatPdf": "PDF",
+	"exportPdfNoFont": "Ingen skrifttype på denne datamaskinen kan vise denne teksten. Installer en for språket, for eksempel Noto Sans, og eksporter på nytt.",
 	"exportFormatPdfDescription": "Et utskriftsvennlig dokument.",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "Undertekster med nummererte tidsstempler.",

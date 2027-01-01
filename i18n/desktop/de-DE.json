@@ -84,6 +84,7 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "Markdown mit Überschriften und Formatierung.",
 	"exportFormatPdf": "PDF",
+	"exportPdfNoFont": "Keine Schriftart auf diesem Computer kann diesen Text darstellen. Installiere eine für seine Sprache, zum Beispiel Noto Sans, und exportiere erneut.",
 	"exportFormatPdfDescription": "Ein druckbares Dokument.",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "Untertitel mit nummerierten Zeitstempeln.",

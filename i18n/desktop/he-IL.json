@@ -84,6 +84,7 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "Markdown עם כותרות ועיצוב.",
 	"exportFormatPdf": "PDF",
+	"exportPdfNoFont": "אף גופן במחשב הזה לא יכול להציג את הטקסט. התקינו גופן לשפה שלו, למשל Noto Sans, וייצאו שוב.",
 	"exportFormatPdfDescription": "מסמך מוכן להדפסה.",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "כתוביות עם חותמות זמן ממוספרות.",

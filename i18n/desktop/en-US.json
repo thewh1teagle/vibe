@@ -84,6 +84,7 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "Markdown with headings and formatting.",
 	"exportFormatPdf": "PDF",
+	"exportPdfNoFont": "No font installed on this computer can show this text. Install one for its language, such as Noto Sans, and export again.",
 	"exportFormatPdfDescription": "A printable document.",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "Subtitles with numbered timestamps.",

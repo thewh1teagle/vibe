@@ -84,6 +84,7 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "包含標題和格式的 Markdown。",
 	"exportFormatPdf": "PDF",
+	"exportPdfNoFont": "此電腦上沒有可以顯示這段文字的字型。請安裝適用於該語言的字型（例如 Noto Sans），然後重新匯出。",
 	"exportFormatPdfDescription": "可列印的文件。",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "包含編號時間戳記的字幕。",

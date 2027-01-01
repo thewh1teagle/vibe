@@ -84,6 +84,7 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "Markdown avec titres et mise en forme.",
 	"exportFormatPdf": "PDF",
+	"exportPdfNoFont": "Aucune police installée sur cet ordinateur ne peut afficher ce texte. Installez-en une pour sa langue, comme Noto Sans, puis exportez à nouveau.",
 	"exportFormatPdfDescription": "Un document prêt à imprimer.",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "Sous-titres avec horodatages numérotés.",

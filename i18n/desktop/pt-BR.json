@@ -84,6 +84,7 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "Markdown com títulos e formatação.",
 	"exportFormatPdf": "PDF",
+	"exportPdfNoFont": "Nenhuma fonte instalada neste computador consegue exibir este texto. Instale uma para o idioma dele, como Noto Sans, e exporte novamente.",
 	"exportFormatPdfDescription": "Um documento pronto para impressão.",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "Legendas com marcações de tempo numeradas.",

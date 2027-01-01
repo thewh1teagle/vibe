@@ -84,6 +84,7 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "Markdown amb encapçalaments i format.",
 	"exportFormatPdf": "PDF",
+	"exportPdfNoFont": "Cap tipus de lletra d'aquest ordinador pot mostrar aquest text. Instal·leu-ne un per al seu idioma, com ara Noto Sans, i torneu a exportar.",
 	"exportFormatPdfDescription": "Un document imprimible.",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "Subtítols amb marques de temps numerades.",

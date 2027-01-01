@@ -84,6 +84,7 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "Markdown z nagłówkami i formatowaniem.",
 	"exportFormatPdf": "PDF",
+	"exportPdfNoFont": "Żadna czcionka na tym komputerze nie może wyświetlić tego tekstu. Zainstaluj czcionkę dla jego języka, na przykład Noto Sans, i wyeksportuj ponownie.",
 	"exportFormatPdfDescription": "Dokument gotowy do druku.",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "Napisy z numerowanymi znacznikami czasu.",

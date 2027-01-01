@@ -84,6 +84,7 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "Markdown с заголовками и форматированием.",
 	"exportFormatPdf": "PDF",
+	"exportPdfNoFont": "Ни один шрифт на этом компьютере не может отобразить этот текст. Установите шрифт для его языка, например Noto Sans, и экспортируйте снова.",
 	"exportFormatPdfDescription": "Документ для печати.",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "Субтитры с пронумерованными метками времени.",

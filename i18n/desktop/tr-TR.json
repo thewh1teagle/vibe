@@ -84,6 +84,7 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "Başlıklar ve biçimlendirme içeren Markdown.",
 	"exportFormatPdf": "PDF",
+	"exportPdfNoFont": "Bu bilgisayardaki hiçbir yazı tipi bu metni gösteremiyor. Dili için Noto Sans gibi bir yazı tipi yükleyin ve yeniden dışa aktarın.",
 	"exportFormatPdfDescription": "Yazdırılabilir bir belge.",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "Numaralı zaman damgaları içeren altyazılar.",
