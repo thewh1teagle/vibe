@@ -650,6 +650,7 @@
 	"batchLabel": "Toplu iş",
 	"batchProgress": "{total} içinden {done}",
 	"batchTimeLeft": "yaklaşık {minutes} dk kaldı",
+	"timeLeftUnderMinute": "bir dakikadan az kaldı",
 	"batchFinishedTitle": "Toplu iş bitti",
 	"batchFinishedHeadline": "Toplu iş bitti · {minutes} dk içinde {total} dosya",
 	"batchFinishedFiles": "{count} dosya deşifre edildi",

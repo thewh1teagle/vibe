@@ -650,6 +650,7 @@
 	"batchLabel": "批量",
 	"batchProgress": "{done} / {total}",
 	"batchTimeLeft": "预计剩余 {minutes} 分钟",
+	"timeLeftUnderMinute": "预计剩余不到 1 分钟",
 	"batchFinishedTitle": "批量处理已完成",
 	"batchFinishedHeadline": "批量处理已完成 · {total} 个文件，用时 {minutes} 分钟",
 	"batchFinishedFiles": "已转录 {count} 个文件",

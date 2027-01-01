@@ -650,6 +650,7 @@
 	"batchLabel": "Dávka",
 	"batchProgress": "{done} z {total}",
 	"batchTimeLeft": "zbývá asi {minutes} min",
+	"timeLeftUnderMinute": "zbývá méně než minuta",
 	"batchFinishedTitle": "Dávka dokončena",
 	"batchFinishedHeadline": "Dávka dokončena · {total} souborů za {minutes} min",
 	"batchFinishedFiles": "přepsáno souborů: {count}",

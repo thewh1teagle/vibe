@@ -671,6 +671,7 @@
 	"batchLabel": "אצווה",
 	"batchProgress": "{done} מתוך {total}",
 	"batchTimeLeft": "כ-{minutes} דקות נותרו",
+	"timeLeftUnderMinute": "נותרה פחות מדקה",
 	"batchFinishedTitle": "האצווה הסתיימה",
 	"batchFinishedHeadline": "האצווה הסתיימה · {total} קבצים תוך {minutes} דקות",
 	"batchFinishedFiles": "{count} קבצים תומללו",

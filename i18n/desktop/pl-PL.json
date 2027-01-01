@@ -650,6 +650,7 @@
 	"batchLabel": "Partia",
 	"batchProgress": "{done} z {total}",
 	"batchTimeLeft": "zostało około {minutes} min",
+	"timeLeftUnderMinute": "została mniej niż minuta",
 	"batchFinishedTitle": "Partia ukończona",
 	"batchFinishedHeadline": "Partia ukończona · {total} plików w {minutes} min",
 	"batchFinishedFiles": "przepisano plików: {count}",

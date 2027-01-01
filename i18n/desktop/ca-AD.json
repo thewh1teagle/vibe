@@ -650,6 +650,7 @@
 	"batchLabel": "Lot",
 	"batchProgress": "{done} de {total}",
 	"batchTimeLeft": "queden uns {minutes} min",
+	"timeLeftUnderMinute": "queda menys d'un minut",
 	"batchFinishedTitle": "Lot acabat",
 	"batchFinishedHeadline": "Lot acabat · {total} fitxers en {minutes} min",
 	"batchFinishedFiles": "{count} fitxers transcrits",

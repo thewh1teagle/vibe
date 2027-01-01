@@ -650,6 +650,7 @@
 	"batchLabel": "Stapel",
 	"batchProgress": "{done} von {total}",
 	"batchTimeLeft": "noch etwa {minutes} Min.",
+	"timeLeftUnderMinute": "noch weniger als eine Minute",
 	"batchFinishedTitle": "Stapel abgeschlossen",
 	"batchFinishedHeadline": "Stapel abgeschlossen · {total} Dateien in {minutes} Min.",
 	"batchFinishedFiles": "{count} Dateien transkribiert",

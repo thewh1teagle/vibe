@@ -650,6 +650,7 @@
 	"batchLabel": "Партида",
 	"batchProgress": "{done} от {total}",
 	"batchTimeLeft": "остават около {minutes} мин",
+	"timeLeftUnderMinute": "остава по-малко от минута",
 	"batchFinishedTitle": "Партидата приключи",
 	"batchFinishedHeadline": "Партидата приключи · {total} файла за {minutes} мин",
 	"batchFinishedFiles": "транскрибирани файла: {count}",

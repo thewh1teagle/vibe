@@ -650,6 +650,7 @@
 	"batchLabel": "Пакет",
 	"batchProgress": "{done} из {total}",
 	"batchTimeLeft": "осталось около {minutes} мин",
+	"timeLeftUnderMinute": "осталось меньше минуты",
 	"batchFinishedTitle": "Пакет завершён",
 	"batchFinishedHeadline": "Пакет завершён · {total} файлов за {minutes} мин",
 	"batchFinishedFiles": "расшифровано файлов: {count}",

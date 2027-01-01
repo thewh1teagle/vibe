@@ -650,6 +650,7 @@
 	"batchLabel": "批次",
 	"batchProgress": "{done} / {total}",
 	"batchTimeLeft": "尚餘約 {minutes} 分鐘",
+	"timeLeftUnderMinute": "尚餘不到 1 分鐘",
 	"batchFinishedTitle": "批次已完成",
 	"batchFinishedHeadline": "批次已完成 · {total} 個檔案，耗時 {minutes} 分鐘",
 	"batchFinishedFiles": "已轉錄 {count} 個檔案",

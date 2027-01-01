@@ -650,6 +650,7 @@
 	"batchLabel": "Lotto",
 	"batchProgress": "{done} di {total}",
 	"batchTimeLeft": "mancano circa {minutes} min",
+	"timeLeftUnderMinute": "manca meno di un minuto",
 	"batchFinishedTitle": "Lotto completato",
 	"batchFinishedHeadline": "Lotto completato · {total} file in {minutes} min",
 	"batchFinishedFiles": "{count} file trascritti",

@@ -650,6 +650,7 @@
 	"batchLabel": "बैच",
 	"batchProgress": "{total} में से {done}",
 	"batchTimeLeft": "लगभग {minutes} मिनट शेष",
+	"timeLeftUnderMinute": "एक मिनट से कम शेष",
 	"batchFinishedTitle": "बैच पूरा हुआ",
 	"batchFinishedHeadline": "बैच पूरा हुआ · {total} फ़ाइलें, {minutes} मिनट में",
 	"batchFinishedFiles": "{count} फ़ाइलें ट्रांसक्राइब हुईं",
