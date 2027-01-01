@@ -236,7 +236,7 @@
 	"recordingShortcut": "Klávesová zkratka",
 	"recordingShortcutInfo": "Nahraje zdroje zvolené na kartě Nahrávání. Jedním stisknutím nahrávání spustíte a dalším zastavíte.",
 	"meetPermission": "Rozpoznávání Google Meet a Cal Video",
-	"meetPermissionInfo": "Vyžaduje oprávnění Nahrávání obrazovky. Zoom a Teams fungují i bez něj.",
+	"meetPermissionInfo": "Vyžaduje oprávnění Nahrávání obrazovky ke čtení názvů oken prohlížeče. Zoom a Teams fungují i bez něj.",
 	"microphonePermission": "Mikrofon",
 	"microphonePermissionInfo": "Vyžadováno pro nahrávání zvuku z mikrofonu.",
 	"systemAudioPermission": "Systémový zvuk",

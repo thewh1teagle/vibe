@@ -236,7 +236,7 @@
 	"recordingShortcut": "Raccourci",
 	"recordingShortcutInfo": "Enregistre les sources choisies dans l'onglet Enregistrer. Appuyez une fois pour démarrer, puis de nouveau pour arrêter.",
 	"meetPermission": "Détection de Google Meet et Cal Video",
-	"meetPermissionInfo": "Nécessite l'autorisation Enregistrement de l'écran. Zoom et Teams fonctionnent sans.",
+	"meetPermissionInfo": "Nécessite l'autorisation Enregistrement de l'écran pour lire les titres des fenêtres du navigateur. Zoom et Teams fonctionnent sans.",
 	"microphonePermission": "Microphone",
 	"microphonePermissionInfo": "Requis pour enregistrer le son du microphone.",
 	"systemAudioPermission": "Audio du système",

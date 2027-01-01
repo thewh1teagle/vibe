@@ -236,7 +236,7 @@
 	"recordingShortcut": "शॉर्टकट",
 	"recordingShortcutInfo": "रिकॉर्ड टैब में चुने गए स्रोतों को रिकॉर्ड करता है। शुरू करने के लिए एक बार और बंद करने के लिए फिर से दबाएँ।",
 	"meetPermission": "Google Meet और Cal Video पहचान",
-	"meetPermissionInfo": "स्क्रीन रिकॉर्डिंग अनुमति चाहिए। Zoom और Teams इसके बिना काम करते हैं।",
+	"meetPermissionInfo": "ब्राउज़र विंडो के शीर्षक पढ़ने के लिए स्क्रीन रिकॉर्डिंग अनुमति चाहिए। Zoom और Teams इसके बिना काम करते हैं।",
 	"microphonePermission": "माइक्रोफ़ोन",
 	"microphonePermissionInfo": "माइक्रोफ़ोन ऑडियो रिकॉर्ड करने के लिए आवश्यक।",
 	"systemAudioPermission": "सिस्टम ऑडियो",

@@ -236,7 +236,7 @@
 	"recordingShortcut": "Atalho",
 	"recordingShortcutInfo": "Grava as fontes escolhidas na aba Ao vivo. Pressione uma vez para iniciar e novamente para parar.",
 	"meetPermission": "Detecção do Google Meet e do Cal Video",
-	"meetPermissionInfo": "Requer permissão de Gravação de tela. Zoom e Teams funcionam sem ela.",
+	"meetPermissionInfo": "Requer permissão de Gravação de tela para ler os títulos das janelas do navegador. Zoom e Teams funcionam sem ela.",
 	"microphonePermission": "Microfone",
 	"microphonePermissionInfo": "Necessário para gravar o áudio do microfone.",
 	"systemAudioPermission": "Áudio do sistema",

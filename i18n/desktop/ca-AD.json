@@ -236,7 +236,7 @@
 	"recordingShortcut": "Drecera",
 	"recordingShortcutInfo": "Enregistra les fonts triades a la pestanya Enregistrar. Prem una vegada per començar i una altra per aturar.",
 	"meetPermission": "Detecció de Google Meet i Cal Video",
-	"meetPermissionInfo": "Necessita el permís de Gravació de pantalla. Zoom i Teams funcionen sense ell.",
+	"meetPermissionInfo": "Necessita el permís de Gravació de pantalla per llegir els títols de les finestres del navegador. Zoom i Teams funcionen sense ell.",
 	"microphonePermission": "Micròfon",
 	"microphonePermissionInfo": "Necessari per enregistrar l'àudio del micròfon.",
 	"systemAudioPermission": "Àudio del sistema",

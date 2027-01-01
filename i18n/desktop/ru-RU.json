@@ -236,7 +236,7 @@
 	"recordingShortcut": "Сочетание клавиш",
 	"recordingShortcutInfo": "Записывает источники, выбранные на вкладке «Записать». Нажмите один раз, чтобы начать, и ещё раз, чтобы остановить.",
 	"meetPermission": "Распознавание Google Meet и Cal Video",
-	"meetPermissionInfo": "Требуется разрешение «Запись экрана». Zoom и Teams работают без него.",
+	"meetPermissionInfo": "Требуется разрешение «Запись экрана», чтобы читать заголовки окон браузера. Zoom и Teams работают без него.",
 	"microphonePermission": "Микрофон",
 	"microphonePermissionInfo": "Требуется для записи звука с микрофона.",
 	"systemAudioPermission": "Системный звук",

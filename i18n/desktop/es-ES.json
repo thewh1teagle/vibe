@@ -236,7 +236,7 @@
 	"recordingShortcut": "Atajo",
 	"recordingShortcutInfo": "Graba las fuentes elegidas en la pestaña Grabar. Pulsa una vez para iniciar y otra para detener.",
 	"meetPermission": "Detección de Google Meet y Cal Video",
-	"meetPermissionInfo": "Necesita el permiso de Grabación de pantalla. Zoom y Teams funcionan sin él.",
+	"meetPermissionInfo": "Necesita el permiso de Grabación de pantalla para leer los títulos de las ventanas del navegador. Zoom y Teams funcionan sin él.",
 	"microphonePermission": "Micrófono",
 	"microphonePermissionInfo": "Necesario para grabar audio del micrófono.",
 	"systemAudioPermission": "Audio del sistema",

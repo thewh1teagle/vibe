@@ -236,7 +236,7 @@
 	"recordingShortcut": "Skrót",
 	"recordingShortcutInfo": "Nagrywa źródła wybrane na karcie Nagrywanie. Naciśnij raz, aby rozpocząć, i ponownie, aby zatrzymać.",
 	"meetPermission": "Wykrywanie Google Meet i Cal Video",
-	"meetPermissionInfo": "Wymaga uprawnienia Nagrywanie ekranu. Zoom i Teams działają bez niego.",
+	"meetPermissionInfo": "Wymaga uprawnienia Nagrywanie ekranu, aby odczytywać tytuły okien przeglądarki. Zoom i Teams działają bez niego.",
 	"microphonePermission": "Mikrofon",
 	"microphonePermissionInfo": "Wymagane do nagrywania dźwięku z mikrofonu.",
 	"systemAudioPermission": "Dźwięk systemowy",

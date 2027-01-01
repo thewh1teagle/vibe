@@ -236,7 +236,7 @@
 	"recordingShortcut": "Hurtigtast",
 	"recordingShortcutInfo": "Tar opp kildene som er valgt i fanen Ta opp. Trykk én gang for å starte og én gang til for å stoppe.",
 	"meetPermission": "Gjenkjenning av Google Meet og Cal Video",
-	"meetPermissionInfo": "Krever tillatelse til skjermopptak. Zoom og Teams fungerer uten.",
+	"meetPermissionInfo": "Krever tillatelse til skjermopptak for å lese titlene på nettleservinduer. Zoom og Teams fungerer uten.",
 	"microphonePermission": "Mikrofon",
 	"microphonePermissionInfo": "Kreves for å ta opp lyd fra mikrofonen.",
 	"systemAudioPermission": "Systemlyd",

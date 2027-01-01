@@ -236,7 +236,7 @@
 	"recordingShortcut": "Kurzbefehl",
 	"recordingShortcutInfo": "Nimmt die auf dem Reiter „Aufnahme“ gewählten Quellen auf. Einmal drücken, um zu starten, und erneut, um zu stoppen.",
 	"meetPermission": "Erkennung von Google Meet und Cal Video",
-	"meetPermissionInfo": "Benötigt die Berechtigung „Bildschirmaufnahme“. Zoom und Teams funktionieren auch ohne.",
+	"meetPermissionInfo": "Benötigt die Berechtigung „Bildschirmaufnahme“, um die Titel von Browserfenstern zu lesen. Zoom und Teams funktionieren auch ohne.",
 	"microphonePermission": "Mikrofon",
 	"microphonePermissionInfo": "Erforderlich, um Mikrofonton aufzunehmen.",
 	"systemAudioPermission": "Systemaudio",

@@ -236,7 +236,7 @@
 	"recordingShortcut": "단축키",
 	"recordingShortcutInfo": "녹음 탭에서 선택한 소스를 녹음합니다. 한 번 누르면 시작하고 다시 누르면 중지합니다.",
 	"meetPermission": "Google Meet 및 Cal Video 감지",
-	"meetPermissionInfo": "화면 기록 권한이 필요합니다. Zoom과 Teams는 없어도 작동합니다.",
+	"meetPermissionInfo": "브라우저 창 제목을 읽으려면 화면 기록 권한이 필요합니다. Zoom과 Teams는 없어도 작동합니다.",
 	"microphonePermission": "마이크",
 	"microphonePermissionInfo": "마이크 오디오를 녹음하는 데 필요합니다.",
 	"systemAudioPermission": "시스템 오디오",

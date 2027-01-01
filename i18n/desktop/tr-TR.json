@@ -236,7 +236,7 @@
 	"recordingShortcut": "Kısayol",
 	"recordingShortcutInfo": "Kayıt sekmesinde seçilen kaynakları kaydeder. Başlatmak için bir kez, durdurmak için tekrar basın.",
 	"meetPermission": "Google Meet ve Cal Video algılama",
-	"meetPermissionInfo": "Ekran Kaydı izni gerekir. Zoom ve Teams bu izin olmadan çalışır.",
+	"meetPermissionInfo": "Tarayıcı pencere başlıklarını okumak için Ekran Kaydı izni gerekir. Zoom ve Teams bu izin olmadan çalışır.",
 	"microphonePermission": "Mikrofon",
 	"microphonePermissionInfo": "Mikrofon sesini kaydetmek için gereklidir.",
 	"systemAudioPermission": "Sistem sesi",

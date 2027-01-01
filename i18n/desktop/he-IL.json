@@ -236,7 +236,7 @@
 	"recordingShortcut": "קיצור דרך",
 	"recordingShortcutInfo": "מקליט את המקורות שנבחרו בלשונית ההקלטה. לחצו פעם אחת כדי להתחיל ופעם נוספת כדי לעצור.",
 	"meetPermission": "זיהוי Google Meet ו-Cal Video",
-	"meetPermissionInfo": "דורש הרשאת הקלטת מסך. Zoom ו-Teams עובדים גם בלעדיה.",
+	"meetPermissionInfo": "דורש הרשאת הקלטת מסך כדי לקרוא את כותרות חלונות הדפדפן. Zoom ו-Teams עובדים גם בלעדיה.",
 	"microphonePermission": "מיקרופון",
 	"microphonePermissionInfo": "נדרשת הרשאה להקלטת שמע מהמיקרופון.",
 	"systemAudioPermission": "שמע המערכת",

@@ -236,7 +236,7 @@
 	"recordingShortcut": "Shortcut",
 	"recordingShortcutInfo": "Records the sources chosen on the Record tab. Press once to start and again to stop.",
 	"meetPermission": "Google Meet and Cal Video detection",
-	"meetPermissionInfo": "Needs Screen Recording permission. Zoom and Teams work without it.",
+	"meetPermissionInfo": "Needs Screen Recording permission to read browser window titles. Zoom and Teams work without it.",
 	"microphonePermission": "Microphone",
 	"microphonePermissionInfo": "Required to record microphone audio.",
 	"systemAudioPermission": "System audio",

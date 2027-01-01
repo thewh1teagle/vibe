@@ -236,7 +236,7 @@
 	"recordingShortcut": "快捷鍵",
 	"recordingShortcutInfo": "錄製「錄音」分頁所選的來源。按一下開始，再按一下停止。",
 	"meetPermission": "Google Meet 和 Cal Video 偵測",
-	"meetPermissionInfo": "需要「螢幕錄製」權限。Zoom 和 Teams 毋須此權限亦可使用。",
+	"meetPermissionInfo": "需要「螢幕錄製」權限以讀取瀏覽器視窗標題。Zoom 和 Teams 毋須此權限亦可使用。",
 	"microphonePermission": "咪高峰",
 	"microphonePermissionInfo": "錄製咪高峰音訊時需要此權限。",
 	"systemAudioPermission": "系統音訊",

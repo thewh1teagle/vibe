@@ -236,7 +236,7 @@
 	"recordingShortcut": "ショートカット",
 	"recordingShortcutInfo": "録音タブで選択したソースを録音します。1回押すと開始し、もう一度押すと停止します。",
 	"meetPermission": "Google MeetとCal Videoの検出",
-	"meetPermissionInfo": "「画面収録」の権限が必要です。Zoom と Teams は権限なしで動作します。",
+	"meetPermissionInfo": "ブラウザのウィンドウタイトルを読み取るために「画面収録」の権限が必要です。Zoom と Teams は権限なしで動作します。",
 	"microphonePermission": "マイク",
 	"microphonePermissionInfo": "マイクの音声を録音するために必要です。",
 	"systemAudioPermission": "システムオーディオ",

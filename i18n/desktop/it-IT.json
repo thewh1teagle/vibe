@@ -236,7 +236,7 @@
 	"recordingShortcut": "Scorciatoia",
 	"recordingShortcutInfo": "Registra le sorgenti scelte nella scheda Registra. Premi una volta per avviare e di nuovo per interrompere.",
 	"meetPermission": "Rilevamento di Google Meet e Cal Video",
-	"meetPermissionInfo": "Richiede l'autorizzazione Registrazione schermo. Zoom e Teams funzionano senza.",
+	"meetPermissionInfo": "Richiede l'autorizzazione Registrazione schermo per leggere i titoli delle finestre del browser. Zoom e Teams funzionano senza.",
 	"microphonePermission": "Microfono",
 	"microphonePermissionInfo": "Necessario per registrare l'audio del microfono.",
 	"systemAudioPermission": "Audio di sistema",

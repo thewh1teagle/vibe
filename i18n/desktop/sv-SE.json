@@ -236,7 +236,7 @@
 	"recordingShortcut": "Kortkommando",
 	"recordingShortcutInfo": "Spelar in de källor som valts på fliken Spela in. Tryck en gång för att starta och en gång till för att stoppa.",
 	"meetPermission": "Identifiering av Google Meet och Cal Video",
-	"meetPermissionInfo": "Kräver behörighet för Skärminspelning. Zoom och Teams fungerar utan.",
+	"meetPermissionInfo": "Kräver behörighet för Skärminspelning för att läsa webbläsarfönstrens titlar. Zoom och Teams fungerar utan.",
 	"microphonePermission": "Mikrofon",
 	"microphonePermissionInfo": "Krävs för att spela in ljud från mikrofonen.",
 	"systemAudioPermission": "Systemljud",

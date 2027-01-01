@@ -236,7 +236,7 @@
 	"recordingShortcut": "Phím tắt",
 	"recordingShortcutInfo": "Ghi âm các nguồn đã chọn trong tab Ghi âm. Nhấn một lần để bắt đầu và nhấn lại để dừng.",
 	"meetPermission": "Phát hiện Google Meet và Cal Video",
-	"meetPermissionInfo": "Cần quyền Ghi màn hình. Zoom và Teams hoạt động mà không cần quyền này.",
+	"meetPermissionInfo": "Cần quyền Ghi màn hình để đọc tiêu đề cửa sổ trình duyệt. Zoom và Teams hoạt động mà không cần quyền này.",
 	"microphonePermission": "Micrô",
 	"microphonePermissionInfo": "Cần thiết để ghi âm thanh từ micrô.",
 	"systemAudioPermission": "Âm thanh hệ thống",

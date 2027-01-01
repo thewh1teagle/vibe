@@ -236,7 +236,7 @@
 	"recordingShortcut": "快捷键",
 	"recordingShortcutInfo": "录制“录音”页中选择的来源。按一次开始，再按一次停止。",
 	"meetPermission": "Google Meet 和 Cal Video 检测",
-	"meetPermissionInfo": "需要「屏幕录制」权限。Zoom 和 Teams 无需此权限即可使用。",
+	"meetPermissionInfo": "需要「屏幕录制」权限来读取浏览器窗口标题。Zoom 和 Teams 无需此权限即可使用。",
 	"microphonePermission": "麦克风",
 	"microphonePermissionInfo": "录制麦克风音频时需要此权限。",
 	"systemAudioPermission": "系统音频",
