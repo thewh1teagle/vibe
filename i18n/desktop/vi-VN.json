@@ -85,6 +85,8 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "Markdown có tiêu đề và định dạng.",
 	"exportFormatPdf": "PDF",
+	"exportPdfMissingLetters": "PDF bị thiếu một số chữ cái vì không có phông chữ nào đã cài chứa chúng. Hãy cài {fonts} rồi xuất lại.",
+	"exportPdfNoFont": "Không có phông chữ nào trên máy tính này hiển thị được văn bản này. Hãy cài {fonts} rồi xuất lại.",
 	"exportFormatPdfDescription": "Tài liệu có thể in.",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "Phụ đề có dấu thời gian được đánh số.",

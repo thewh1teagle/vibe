@@ -7,7 +7,7 @@ import * as clipboard from '@tauri-apps/plugin-clipboard-manager'
 import { errorCode, newAttemptId, trackTranscribeFailed, trackTranscribeStarted, trackTranscribeSucceeded } from '~/lib/analytics'
 import { AudioDevice, selectInputDevice, warnStartFallbacks, type StartRecordOutcome } from '~/lib/audio'
 import { CONFIG_KEYS } from '~/lib/config-keys'
-import { runsOnCpuHere } from '~/lib/gpu-memory'
+import { rememberGpuOutOfMemory, runsOnCpuHere } from '~/lib/gpu-memory'
 import { dictationSession } from '~/lib/dictation-session'
 import { discardRecording, parseRecordError, RECORD_EVENTS, recordingState, stopRecording, type RecordFinishEvent } from '~/lib/recorder'
 import { readConfig, usePersisted } from '~/lib/config-store'
@@ -15,7 +15,7 @@ import { createClient, fillPrompt } from '~/lib/ai'
 import { withoutUnsupportedOptions } from '~/lib/model'
 import { saveRecordingProject, type SavedRecordingFiles } from '~/lib/recording-save'
 import { preflight } from '~/lib/run-preflight'
-import { isUserError } from '~/lib/server-errors'
+import { isUserError, serverErrorCodes } from '~/lib/server-errors'
 import * as transcript from '~/lib/transcript'
 import { notifyTranscriptsChanged } from '~/lib/transcripts-store'
 import { usePreferenceProvider } from '~/providers/preference'
@@ -239,12 +239,10 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 				if ('stop' in checked) throw new Error(checked.stop)
 				const capabilities = checked.preference.modelMetadata?.capabilities
 
-				await invoke('load_model', {
-					modelPath,
-					gpuDevice: preferenceRef.current.gpuDevice,
-					noGpu: preferenceRef.current.noGpu || runsOnCpuHere(modelPath),
-					unloadTimeoutMinutes: preferenceRef.current.unloadTimeoutMinutes,
-				})
+				const { gpuDevice, unloadTimeoutMinutes } = preferenceRef.current
+				const onCpu = preferenceRef.current.noGpu || runsOnCpuHere(modelPath)
+				const loadModel = (noGpu: boolean) => invoke('load_model', { modelPath, gpuDevice, noGpu, unloadTimeoutMinutes })
+				await loadModel(onCpu)
 				const requiresVad = capabilities?.requires_vad ?? false
 				const modelsFolder = requiresVad ? await invoke<string>('get_models_folder') : null
 				const options = {
@@ -253,7 +251,15 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 					...(requiresVad ? { vad_model: `${modelsFolder}/${config.vadModelFilename}` } : {}),
 				}
 				const startedAt = performance.now()
-				const res: transcript.Transcript = await invoke('transcribe', { options, transcriptionId: `hotkey-${crypto.randomUUID()}` })
+				const transcribe = () => invoke<transcript.Transcript>('transcribe', { options, transcriptionId: `hotkey-${crypto.randomUUID()}` })
+				const res = await transcribe().catch(async (error) => {
+					// Like the queue: the GPU has no room for this model, so it runs on the CPU, now and later.
+					if (onCpu || getErrorCode(error) !== serverErrorCodes.GPU_OUT_OF_MEMORY) throw error
+					await loadModel(true)
+					rememberGpuOutOfMemory(modelPath)
+					void notify('Vibe', m.gpuFailureRemembered())
+					return transcribe()
+				})
 				transcribed = true
 				trackTranscribeSucceeded('hotkey', {
 					attemptId,

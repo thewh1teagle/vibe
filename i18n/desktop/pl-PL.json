@@ -85,6 +85,8 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "Markdown z nagłówkami i formatowaniem.",
 	"exportFormatPdf": "PDF",
+	"exportPdfMissingLetters": "W pliku PDF brakuje niektórych liter, ponieważ nie ma ich żadna zainstalowana czcionka. Zainstaluj {fonts} i wyeksportuj ponownie.",
+	"exportPdfNoFont": "Żadna czcionka na tym komputerze nie może wyświetlić tego tekstu. Zainstaluj {fonts} i wyeksportuj ponownie.",
 	"exportFormatPdfDescription": "Dokument gotowy do druku.",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "Napisy z numerowanymi znacznikami czasu.",

@@ -85,6 +85,8 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "Markdown con titoli e formattazione.",
 	"exportFormatPdf": "PDF",
+	"exportPdfMissingLetters": "Nel PDF mancano alcune lettere perché nessun font installato le contiene. Installa {fonts} ed esporta di nuovo.",
+	"exportPdfNoFont": "Nessun font installato su questo computer può mostrare questo testo. Installa {fonts} ed esporta di nuovo.",
 	"exportFormatPdfDescription": "Un documento pronto per la stampa.",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "Sottotitoli con timestamp numerati.",

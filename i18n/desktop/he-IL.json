@@ -85,6 +85,8 @@
 	"exportFormatMarkdown": "Markdown",
 	"exportFormatMarkdownDescription": "Markdown עם כותרות ועיצוב.",
 	"exportFormatPdf": "PDF",
+	"exportPdfMissingLetters": "חסרות אותיות ב-PDF כי אין גופן מותקן שכולל אותן. התקינו את {fonts} וייצאו שוב.",
+	"exportPdfNoFont": "אף גופן במחשב הזה לא יכול להציג את הטקסט. התקינו את {fonts} וייצאו שוב.",
 	"exportFormatPdfDescription": "מסמך מוכן להדפסה.",
 	"exportFormatSrt": "SRT",
 	"exportFormatSrtDescription": "כתוביות עם חותמות זמן ממוספרות.",

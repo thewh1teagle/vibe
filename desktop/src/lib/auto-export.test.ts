@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_AUTO_EXPORT, exportTranscript, sharedFolder, summarizeResults, type ExportIo, type ExportInput, type ExportRendering } from './auto-export'
+import { transcriptToPdf } from './pdf/transcript-pdf'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 vi.mock('@tauri-apps/api/path', () => ({ join: vi.fn(), dirname: vi.fn() }))
@@ -51,6 +52,15 @@ describe('exportTranscript', () => {
 		expect(result.status).toBe('exported')
 		expect(writes).toEqual(['/rec/interview-02.vtt', '/rec/interview-02.srt'])
 		expect(result.folder).toBe('/rec')
+	})
+
+	it('still writes the other formats when no font can show the PDF', async () => {
+		vi.mocked(transcriptToPdf).mockRejectedValueOnce(new Error('Install Noto Sans CJK JP'))
+		const { io, writes } = fakeIo()
+		const result = await exportTranscript(input, { ...DEFAULT_AUTO_EXPORT, formats: ['pdf', 'vtt'] }, rendering, io, messages)
+		expect(result.status).toBe('failed')
+		expect(result.detail).toContain('Install Noto Sans CJK JP')
+		expect(writes).toEqual(['/rec/interview-02.vtt'])
 	})
 
 	it('keeps an existing file and says so, unless replace is on', async () => {
