@@ -7,7 +7,6 @@ import { m } from '~/paraglide/messages.js'
 import { isNewerVersion } from '~/lib/version'
 import * as ytDlp from '~/lib/ytdlp'
 import { ErrorModalContext } from '~/providers/error-modal'
-import { useFilesContext } from '~/providers/files-provider'
 import { usePreferenceProvider } from '~/providers/preference'
 import { useToastProvider } from '~/providers/toast'
 
@@ -26,7 +25,6 @@ export interface DownloadBatch {
 
 export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>) {
 	const preference = usePreferenceProvider()
-	const { setFiles } = useFilesContext()
 	const progressToast = useToastProvider()
 	const { setState: setErrorModal } = useContext(ErrorModalContext)
 	const [audioUrl, setAudioUrl] = useState('')
@@ -198,7 +196,6 @@ export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>)
 
 		if (downloaded.length) {
 			preference.setHomeTab('file')
-			setFiles(downloaded.map((path) => ({ name: 'audio.m4a', path })))
 			try {
 				await transcribe(downloaded)
 			} catch (error) {
