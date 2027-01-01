@@ -39,6 +39,7 @@ function start() {
 			}
 		},
 		now: () => estimate.minutes(now),
+		whole: () => estimate.whole(now),
 	}
 }
 
@@ -49,6 +50,16 @@ describe('time left', () => {
 		expect(run.seen.every((minutes) => minutes === null)).toBe(true)
 		run.run(10, 6)
 		expect(run.now()).toBe(8)
+	})
+
+	it('knows how long the whole file takes, as soon as it knows how long is left', () => {
+		const run = start()
+		run.run(10, 6)
+		expect(run.whole()).toBeNull()
+		run.run(20, 6)
+		expect(run.whole()).toBe(10 * MINUTE)
+		run.wait(2 * MINUTE)
+		expect([run.now(), run.whole()]).toEqual([null, null])
 	})
 
 	it('does not count the time before the first step', () => {

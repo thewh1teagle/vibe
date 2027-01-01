@@ -38,6 +38,8 @@ export const CONFIG_KEYS = {
 	// The lower build Rust moved to after crashes, `{ version, from, to }`. Undone when the version changes.
 	cpuVariantFallback: 'server.cpuVariantFallback',
 	modelPromptDismissed: 'model.downloadPromptDismissed',
+	/** Catalog ids of slow models a faster one was already offered for. Each gets one offer, ever. */
+	fasterModelOffered: 'model.fasterModelOffered',
 
 	// Transcription
 	modelOptions: 'transcription.modelOptions',

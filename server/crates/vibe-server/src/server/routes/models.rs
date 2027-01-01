@@ -30,8 +30,8 @@ pub(in crate::server) async fn model_metadata(Json(request): Json<ModelMetadataR
     let path = request.path.clone();
     match tokio::task::spawn_blocking(move || {
         // Probing a whisper model with the GGUF readers only makes ggml log a
-        // magic mismatch, so files that are not GGUF go straight to whisper.
-        if !crate::engine::is_gguf(&path) {
+        // magic mismatch, so whisper files go straight to whisper.
+        if !crate::engine::is_native_model(&path) {
             return whisper_rs::validate_model_file(&path)
                 .map(|()| crate::engine::whisper_capabilities())
                 .map_err(|err| {

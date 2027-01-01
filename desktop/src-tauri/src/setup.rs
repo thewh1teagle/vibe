@@ -182,6 +182,18 @@ pub fn setup(app: &App) -> Result<(), Box<dyn std::error::Error>> {
                     if let Err(error) = apply_vibrancy(&_window, NSVisualEffectMaterial::Sidebar, None, None) {
                         tracing::warn!("failed to apply vibrancy: {:?}", error);
                     }
+                    // `transparent` above also gives the window itself a clear background. With a shadow,
+                    // that keeps WindowServer's GPU use high even when nothing moves (#1867): it has to take
+                    // the shadow's shape from the pixels. Only the webview has to be see-through, the glass
+                    // is a view inside the window, so the window can have a solid background.
+                    match _window.ns_window() {
+                        Ok(native) => {
+                            let native = unsafe { &*native.cast::<objc2_app_kit::NSWindow>() };
+                            native.setOpaque(true);
+                            native.setBackgroundColor(Some(&objc2_app_kit::NSColor::windowBackgroundColor()));
+                        }
+                        Err(error) => tracing::warn!("could not make the window opaque: {error:?}"),
+                    }
                 }
             }
             Err(error) => {

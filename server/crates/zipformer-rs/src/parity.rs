@@ -71,7 +71,7 @@ fn run_all(path: &Path, use_gpu: bool) -> (Encoder, Vec<EncoderStages>) {
     let mut encoder = Encoder::new(Arc::new(Weights::open(path).unwrap()), use_gpu).unwrap();
     let stages = CLIPS
         .iter()
-        .map(|name| encoder.forward_stages(&features(name)).unwrap())
+        .map(|name| encoder.forward_stages(&features(name), None).unwrap())
         .collect();
     (encoder, stages)
 }
@@ -80,7 +80,7 @@ fn timed(label: &str, encoder: &mut Encoder) {
     let input = features("tts28");
     for pass in 0..3 {
         let started = Instant::now();
-        let output = encoder.forward(&input).unwrap();
+        let output = encoder.forward(&input, None).unwrap();
         println!(
             "{label} tts28 pass={pass} frames_in={} frames_out={} wall_ms={}",
             input.frames,

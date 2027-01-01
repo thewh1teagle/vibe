@@ -76,6 +76,10 @@ fn validate_model_file_accepts_ggml_and_gguf_and_rejects_truncated_files() {
     write_model(&gguf, b"GGUF");
     validate_model_file(&gguf).unwrap();
 
+    let tinyasr = dir.join("model.tzf.gz");
+    write_model(&tinyasr, &[0x1f, 0x8b, 0x08, 0x08]);
+    validate_model_file(&tinyasr).unwrap();
+
     let html = dir.join("error.bin");
     write_model(&html, b"<htm");
     assert!(validate_model_file(&html).is_err());

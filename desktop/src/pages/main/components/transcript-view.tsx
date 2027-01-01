@@ -307,8 +307,9 @@ export default function TranscriptView({
 	)
 	const cancelEdit = useCallback(() => setEditing(null), [])
 
-	// After an undo or redo the line it changed comes into view, once it is laid out again.
+	// After an undo, a redo or a merge the line it was about comes into view, once it is laid out again.
 	const revealSegment = useRef<number | null>(null)
+	const keepFocus = useRef(false)
 	const history = useEditHistory({
 		job,
 		queue,
@@ -320,10 +321,19 @@ export default function TranscriptView({
 	})
 	useEffect(() => {
 		const segment = revealSegment.current
+		const merged = keepFocus.current
 		revealSegment.current = null
+		keepFocus.current = false
 		if (segment == null) return
 		const position = visible.findIndex((row) => segmentsOf(row).some((index) => index >= segment))
-		if (position >= 0) rowVirtualizer.scrollToIndex(position, { align: 'auto' })
+		if (position < 0) return
+		rowVirtualizer.scrollToIndex(position, { align: 'auto' })
+		if (!merged) return
+		// The speaker tag that had the focus is gone when its paragraph joined the one above.
+		requestAnimationFrame(() => {
+			if (document.activeElement !== document.body) return
+			scrollRef.current?.querySelector<HTMLElement>(`[data-index="${position}"] [aria-haspopup="dialog"]`)?.focus({ preventScroll: true })
+		})
 	}, [rowVirtualizer, visible])
 
 	/** Move the editor to the neighbouring visible sentence, so a transcript can be fixed without the mouse. */
@@ -358,6 +368,17 @@ export default function TranscriptView({
 			history.setSegments(job.segments.map((segment, index) => (touched.has(index) && segment.speaker !== speaker ? { ...segment, speaker } : segment)))
 		},
 		[history, job.segments],
+	)
+	/** Lines above can join up once one speaker said them all, so the one it was done from is kept in view. */
+	const mergeSpeakers = useCallback(
+		(row: Paragraph, into: number, name: string) => {
+			if (row.speaker == null) return
+			const [line] = segmentsOf(row)
+			revealSegment.current = line
+			keepFocus.current = true
+			history.mergeSpeakers(line, row.speaker, into, name)
+		},
+		[history],
 	)
 	const speakers = useMemo(
 		() => [...new Set(job.segments.flatMap((segment) => (segment.speaker != null ? [segment.speaker] : [])))].sort((a, b) => a - b),
@@ -448,6 +469,7 @@ export default function TranscriptView({
 										onCommit={commitEdit}
 										onMove={moveEdit}
 										onRenameSpeaker={history.renameSpeaker}
+										onMergeSpeakers={mergeSpeakers}
 										onAssignSpeaker={assignSpeaker}
 									/>
 								</div>

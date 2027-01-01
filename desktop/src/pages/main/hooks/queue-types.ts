@@ -114,8 +114,11 @@ export interface TranscribeQueue {
 	 * job's path so the player keeps working after the original file moved away.
 	 */
 	hydrate: (record: TranscriptRecord, savedPath: string, audioPath?: string | null, source?: ProjectSource) => string
-	/** Replace a job's lines after an inline edit or a speaker change. Persists to the saved file when it has one. */
-	setSegments: (jobId: string, segments: Segment[]) => void
+	/**
+	 * Replace a job's lines after an inline edit or a speaker change, and the speaker names with them when
+	 * given. Persists to the saved file when it has one.
+	 */
+	setSegments: (jobId: string, segments: Segment[], speakerNames?: SpeakerNames) => void
 	/** Rename the visible project and its persisted record, when one exists. */
 	renameJob: (jobId: string, name: string) => Promise<boolean>
 	/** Rename a saved project, open or not. Files waiting to run on media inside it follow the move. */

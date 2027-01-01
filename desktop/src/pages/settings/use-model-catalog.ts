@@ -55,6 +55,11 @@ export function useModelCatalog(vm: SettingsViewModel) {
 		return file ? { path: file.path, inUse: file.path === preference.modelPath } : null
 	}
 
+	/** Whoever looks for models of a language is going to transcribe it. */
+	function use(path: string) {
+		return vm.selectModel(path, language === ANY_LANGUAGE ? undefined : language)
+	}
+
 	async function install(model: CatalogModel) {
 		try {
 			const result = await installCatalogModel(model)
@@ -62,7 +67,7 @@ export function useModelCatalog(vm: SettingsViewModel) {
 			if (result.status !== 'installed') return
 			preference.setModelDisplayNames((names) => ({ ...names, [result.path]: model.name }))
 			await vm.loadModels()
-			await vm.selectModel(result.path)
+			await use(result.path)
 			toast.success(m.modelCatalogInstalledToast({ name: model.name }))
 		} catch (error) {
 			console.error('[models] install failed:', error)
@@ -81,7 +86,7 @@ export function useModelCatalog(vm: SettingsViewModel) {
 		languages,
 		view,
 		installed,
-		use: vm.selectModel,
+		use,
 		install,
 		cancel: cancelInstall,
 		active: installState.active,

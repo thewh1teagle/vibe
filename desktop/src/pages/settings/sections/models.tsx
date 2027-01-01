@@ -124,7 +124,7 @@ export function ModelsSection({ vm, onOpenCatalog, focusDownload, onDownloadFocu
 						<>
 							<Select
 								value={vm.preference.modelPath ?? undefined}
-								onValueChange={vm.selectModel}
+								onValueChange={(path) => vm.selectModel(path)}
 								onOpenChange={(open) => {
 									if (open) vm.loadModels()
 								}}>

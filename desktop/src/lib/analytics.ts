@@ -9,6 +9,9 @@ export const analyticsEvents = {
 	TRANSCRIBE_FAILED: 'transcribe_failed',
 	TRANSCRIBE_CANCELLED: 'transcribe_cancelled',
 	GPU_OUT_OF_MEMORY: 'gpu_out_of_memory',
+	FASTER_MODEL_SHOWN: 'faster_model_shown',
+	FASTER_MODEL_ACCEPTED: 'faster_model_accepted',
+	FASTER_MODEL_DISMISSED: 'faster_model_dismissed',
 } as const
 
 /** Which of the four transcription entry points an event came from. */
@@ -132,4 +135,9 @@ export function trackTranscribeCancelled(source: TranscribeSource, path: string,
 		file_ext: fileExt(path),
 		elapsed_seconds: options.elapsedSeconds,
 	})
+}
+
+/** What became of the offer of a faster model. `kind` is what a click does; no model and no language, which say what the user speaks. */
+export function trackFasterModel(outcome: 'SHOWN' | 'ACCEPTED' | 'DISMISSED', kind: 'download' | 'switch') {
+	return trackAnalyticsEvent(analyticsEvents[`FASTER_MODEL_${outcome}`], { kind })
 }

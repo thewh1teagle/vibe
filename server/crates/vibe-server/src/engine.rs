@@ -54,6 +54,12 @@ pub fn is_gguf(path: &str) -> bool {
     std::fs::File::open(path).is_ok_and(|mut file| file.read_exact(&mut magic).is_ok()) && &magic == b"GGUF"
 }
 
+/// Whether one of the engines other than whisper.cpp reads the file: a GGUF, or
+/// one of TinyASR's own `.tzf` / `.tzf.gz` models.
+pub fn is_native_model(path: &str) -> bool {
+    is_gguf(path) || zipformer_rs::is_tinyasr(path)
+}
+
 /// Identifies a GGUF model by `general.architecture` and its head, without
 /// loading tensor data: `zipformer2` is Zipformer, `parakeet` is Parakeet
 /// (TDT) or Nemotron (RNN-T). Never by its name: a fine-tune or a re-export
@@ -121,7 +127,7 @@ impl Engine {
     pub fn load(path: &str, options: ContextOptions) -> anyhow::Result<Self> {
         // A GGUF file is never a whisper model, so report why the GGUF
         // engines rejected it instead of handing it to whisper.cpp.
-        if !path.ends_with(".gguf") && !is_gguf(path) {
+        if !path.ends_with(".gguf") && !is_native_model(path) {
             return Ok(Self::Whisper(whisper_rs::Context::new(path, options)?));
         }
         Ok(match probe_gguf(path)?.0 {
@@ -655,5 +661,16 @@ mod tests {
         std::fs::write(file.path(), b"lmgg\x01\x00\x00\x00").unwrap();
         assert!(!is_gguf(file.path().to_str().unwrap()));
         assert!(!is_gguf("/nonexistent/model.bin"));
+        assert!(!is_native_model(file.path().to_str().unwrap()));
+    }
+
+    #[test]
+    fn a_tinyasr_model_is_recognized_by_its_contents() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap();
+        std::fs::write(path, b"TZF7\x00\x00\x00\x00\x01\x00\x00\x00\x04\x00arch\x09\x00conformer").unwrap();
+        assert!(is_native_model(path) && !is_gguf(path));
+        let error = probe_gguf(path).unwrap_err();
+        assert!(format!("{error:#}").contains("conformer"), "{error:#}");
     }
 }

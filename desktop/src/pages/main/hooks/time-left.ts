@@ -13,6 +13,8 @@ export interface TimeLeft {
 	report: (progress: number, now: number) => void
 	/** Whole minutes left, 0 for less than one, or null while there is nothing reliable to say. */
 	minutes: (now: number) => number | null
+	/** How long the whole file takes at this pace, in milliseconds. Null whenever `minutes` is. */
+	whole: (now: number) => number | null
 }
 
 interface Stretch {
@@ -87,21 +89,33 @@ export function createTimeLeft(): TimeLeft {
 		steady ||= isSteady(stretches)
 	}
 
-	function minutes(now: number) {
+	/** The pace to go by, or null while there is none. */
+	function measured(now: number) {
 		if (!steady || last.progress >= 100) return null
 		const kept = working(stretches)
 		const normalWait = Math.max(...kept.map(({ ms }) => ms))
 		const waited = now - last.at
 		if (waited > Math.max(MINUTE, STALL_FACTOR * normalWait)) return null
+		return { pace: paceOf(total(kept)), waited: Math.min(waited, normalWait) }
+	}
+
+	function whole(now: number) {
+		const current = measured(now)
+		return current && current.pace * 100
+	}
+
+	function minutes(now: number) {
+		const current = measured(now)
+		if (!current) return null
 		// Between steps the clock runs down, but never past the next step.
-		const left = (paceOf(total(kept)) * (100 - last.progress) - Math.min(waited, normalWait)) / MINUTE
+		const left = (current.pace * (100 - last.progress) - current.waited) / MINUTE
 		const rounded = left < 1 ? 0 : Math.round(left)
 		// Down as it comes, up only when it is clearly more, so that it does not flicker.
 		if (shown === null || rounded < shown || left > shown * 1.15 + 1.5) shown = rounded
 		return shown
 	}
 
-	return { report, minutes }
+	return { report, minutes, whole }
 }
 
 /**

@@ -2,12 +2,13 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import bundled from '../../../website/public/models.json'
 import { diarizeModelFilename, vadModelFilename } from './config'
-import { helperModel, catalogDownloads, defaultModelsFor, normalizeCatalog } from './model-catalog'
+import { helperModel, catalogDownloads, catalogFilename, defaultModelsFor, normalizeCatalog, supportedModels } from './model-catalog'
 
 /**
  * The accept/reject rules of `normalizeCatalog` as shipped up to 3.3.5
  * (`git show 93da97ac:desktop/src/lib/model-catalog.ts`), copied with only the display-only fields
- * left out. Those apps fetch this same models.json from the website, so every model must still pass.
+ * left out. Those apps fetch this same models.json from the website, so every model must still pass,
+ * except TinyASR's: their `.tzf.gz` makes the old parsers drop them, and those engines cannot run them.
  * Do not update this copy when the parser changes: it stands for software already installed.
  */
 const legacy = (() => {
@@ -73,9 +74,9 @@ const legacy = (() => {
 })()
 
 describe('models.json and apps already installed', () => {
-	it('still parses with the 3.3.5 parser, every model intact', () => {
+	it('still parses with the 3.3.5 parser, every model it can run intact', () => {
 		const old = legacy.normalizeCatalog(bundled)
-		expect(old?.models.map((model) => model.id)).toEqual(bundled.models.map((model) => model.id))
+		expect(old?.models.map((model) => model.id)).toEqual(bundled.models.map((model) => model.id).filter((id) => !id.startsWith('tinyasr-')))
 		for (const model of old?.models ?? []) {
 			const source = bundled.models.find((entry) => entry.id === model.id)!
 			expect(model).toMatchObject({ url: source.url, size: source.size, sha256: source.sha256 })
@@ -91,6 +92,20 @@ describe('models.json and apps already installed', () => {
 
 describe('catalog additions', () => {
 	const catalog = normalizeCatalog(bundled)!
+
+	it('lists one TinyASR file per language, pinned to a revision and only for apps that run it', () => {
+		const files = catalog.models.filter((model) => model.id.startsWith('tinyasr-'))
+		const languages = files.flatMap((model) => model.languages)
+		expect(languages).toContain('he')
+		expect(new Set(languages).size).toBe(languages.length)
+		for (const model of files) {
+			expect(model.url).toMatch(/^https:\/\/huggingface\.co\/TelegramMessenger\/TinyASR\/resolve\/[0-9a-f]{40}\/models\/[a-z-]+\.tzf\.gz$/)
+			expect(catalogFilename(model)).toBe(`${model.id}.tzf.gz`)
+		}
+		expect(files.length).toBe(bundled.models.filter((model) => model.id.startsWith('tinyasr-')).length)
+		expect(supportedModels(files, '3.4.0')).toEqual([])
+		expect(supportedModels(files, '3.5.0')).toEqual(files)
+	})
 
 	it('lists the turbo mirrors under the same hash', () => {
 		const turbo = catalog.models.find((model) => model.id === 'whisper-large-v3-turbo')!

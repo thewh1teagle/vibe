@@ -9,7 +9,10 @@ const TICK_MS = 5000
 
 const startMeasuring = () => ({ estimate: createTimeLeft(), startedAt: performance.now() })
 
-/** Minutes left for the file being transcribed and for its batch: 0 for less than one, null while it cannot be told. */
+/**
+ * Minutes left for the file being transcribed and for its batch: 0 for less than one, null while it cannot be told.
+ * `wholeMs` is how long that file takes from beginning to end at the same pace.
+ */
 export function useTimeLeft(jobs: Job[], batch: BatchProgress | null) {
 	const running = jobs.find((job) => job.status === 'running')
 	const id = running?.id ?? null
@@ -17,6 +20,7 @@ export function useTimeLeft(jobs: Job[], batch: BatchProgress | null) {
 	const waiting = jobs.filter((job) => job.status === 'queued').length
 	const [measured, setMeasured] = useState(startMeasuring)
 	const [timeLeft, setTimeLeft] = useState<number | null>(null)
+	const [wholeMs, setWholeMs] = useState<number | null>(null)
 	const [batchTimeLeft, setBatchTimeLeft] = useState<number | null>(null)
 
 	// Another file, or the same one tried again: nothing measured so far counts.
@@ -26,6 +30,7 @@ export function useTimeLeft(jobs: Job[], batch: BatchProgress | null) {
 		const now = performance.now()
 		const left = measured.estimate.minutes(now)
 		setTimeLeft(left)
+		setWholeMs(measured.estimate.whole(now))
 		setBatchTimeLeft(batch && batchMinutes(batch, waiting, { left, ran: now - measured.startedAt }))
 	}, [batch, measured, waiting])
 
@@ -40,7 +45,7 @@ export function useTimeLeft(jobs: Job[], batch: BatchProgress | null) {
 		return () => clearInterval(timer)
 	}, [id, look])
 
-	return { timeLeft, batchTimeLeft }
+	return { timeLeft, wholeMs, batchTimeLeft }
 }
 
 function unit(value: number, name: 'hour' | 'minute') {

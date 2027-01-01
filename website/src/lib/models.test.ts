@@ -25,7 +25,7 @@ suite('models.json', () => {
 
 		expect(model.languages.length).toBeGreaterThan(0)
 		if (model.languages.includes('*')) expect(model.languages).toEqual(['*'])
-		else for (const code of model.languages) expect(code).toMatch(/^[a-z]{2}$/)
+		else for (const code of model.languages) expect(code).toMatch(/^[a-z]{2,3}$/)
 		expect(new Set(model.languages).size).toBe(model.languages.length)
 
 		for (const tag of model.tags) expect(tags).toContain(tag)
@@ -38,7 +38,7 @@ suite('models.json', () => {
 		expect(url.protocol).toBe('https:')
 		expect(url.search).toBe('')
 		expect(url.hash).toBe('')
-		expect(url.pathname.split('/').at(-1)).toMatch(/\.(bin|gguf)$/)
+		expect(url.pathname.split('/').at(-1)).toMatch(/\.(bin|gguf|tzf\.gz)$/)
 		expect(model.url).not.toContain('/blob/')
 		for (const mirror of model.mirrors ?? []) {
 			expect(new URL(mirror).protocol).toBe('https:')
@@ -123,14 +123,14 @@ suite('grouping', () => {
 	it('leads with a model recommended for one language only (Hindi)', () => {
 		const { top, first, rest } = modelsFor('hi')
 		expect(top?.id).toBe('nemotron-3.5-asr-streaming-0.6b')
-		expect(ids(first)).toEqual(['nemotron-3.5-asr-streaming-0.6b'])
+		expect(ids(first)).toEqual(['nemotron-3.5-asr-streaming-0.6b', 'tinyasr-hi-mr-ur'])
 		expect(ids(rest)).toEqual(['whisper-large-v3-turbo', 'whisper-tiny'])
 	})
 
 	it('leads with the multilingual recommendation when the language has none of its own (English)', () => {
 		const { top, first, rest, divider } = modelsFor('en')
 		expect(top?.id).toBe('whisper-large-v3-turbo')
-		expect(ids(first)).toEqual(['whisper-large-v3-turbo', 'parakeet-tdt-0.6b-v3', 'orukeet-0.6b', 'nemotron-3.5-asr-streaming-0.6b'])
+		expect(ids(first)).toEqual(['whisper-large-v3-turbo', 'parakeet-tdt-0.6b-v3', 'orukeet-0.6b', 'nemotron-3.5-asr-streaming-0.6b', 'tinyasr-en-ru-uk'])
 		expect(ids(rest)).toEqual(['whisper-tiny'])
 		expect(divider).toBe('every')
 	})
@@ -142,6 +142,8 @@ suite('grouping', () => {
 		expect(first.every((model) => model.languages.includes('*'))).toBe(true)
 		expect(rest.length).toBeGreaterThan(0)
 		expect(rest.every((model) => !model.languages.includes('*'))).toBe(true)
+		// Found by choosing their language, not in a list of dozens.
+		expect(ids(rest).filter((id) => id.startsWith('tinyasr-'))).toEqual([])
 		expect(divider).toBe('specific')
 	})
 

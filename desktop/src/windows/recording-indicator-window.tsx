@@ -186,12 +186,16 @@ export default function RecordingIndicatorWindow() {
 					'flex h-12 w-full min-w-0 items-center gap-2.5 overflow-hidden rounded-full border bg-zinc-950 ps-3.5 pe-2 text-sm font-medium text-zinc-50 shadow-[0_12px_35px_rgba(0,0,0,0.32),0_2px_8px_rgba(0,0,0,0.22)]',
 					warning ? 'border-amber-400/80 ring-2 ring-amber-400/45' : 'border-white/10',
 				)}>
+				{/* Still between recordings: the window is only hidden, and an endless animation would go on. */}
 				{paused ? (
 					<Pause aria-hidden className="h-3.5 w-3.5 shrink-0 fill-current text-amber-400" />
 				) : (
 					<span
 						aria-hidden
-						className="h-2.5 w-2.5 shrink-0 rounded-full bg-red-500 shadow-[0_0_0_4px_rgba(239,68,68,0.18)] motion-safe:animate-pulse"
+						className={cn(
+							'h-2.5 w-2.5 shrink-0 rounded-full bg-red-500 shadow-[0_0_0_4px_rgba(239,68,68,0.18)]',
+							state.sessionId && 'motion-safe:animate-pulse',
+						)}
 					/>
 				)}
 				{/* No meters while paused: nothing is being recorded, and the word must not be missed.

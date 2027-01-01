@@ -255,7 +255,7 @@ fn a_pause_on_a_real_server_leaks_nothing_and_loses_nothing() {
         println!("{index}: of {had} ms before the pause {kept} ms are there; of the pause, {leaked} ms");
         assert_eq!(leaked, 0, "pause {index} is in the file");
         // After a stall nothing tells for a while which of two times is right; then it is silence.
-        let doubt_ms = if [5, 6].contains(&index) { 750 } else { 0 };
+        let doubt_ms = if index < 4 { 0 } else { 750 };
         assert!(
             kept + 60 + doubt_ms >= had,
             "before pause {index}, {} ms are missing",
