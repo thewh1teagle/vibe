@@ -89,6 +89,9 @@ base64 = "0.22"
 [dev-dependencies]
 # Reads the recorder's WAV files back in tests, as an independent check of its own headers
 hound = "3.5.1"
+# A window without a webview, to check what the real capabilities allow
+tauri = { version = "2", features = ["test"] }
+http = "1"
 
 # Linux
 [target.'cfg(target_os = "linux")'.dependencies]
