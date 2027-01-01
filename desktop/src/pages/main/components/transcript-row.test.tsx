@@ -16,6 +16,7 @@ function show(text: string, { speaker = 0, ...props }: Partial<ComponentProps<ty
 		<TranscriptRow
 			row={row}
 			query=""
+			match={null}
 			animate={false}
 			editable
 			editing={null}
