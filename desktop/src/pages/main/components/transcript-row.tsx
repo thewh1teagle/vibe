@@ -3,6 +3,7 @@ import { Play } from 'lucide-react'
 import { memo, useCallback } from 'react'
 import { m } from '~/paraglide/messages.js'
 import { cn } from '~/lib/style'
+import { lineDirection } from '~/lib/text-direction'
 import { formatTimestamp, type SpeakerNames } from '~/lib/transcript'
 import type { Paragraph, Sentence } from '~/lib/transcript-grouping'
 import { textSizeClass, type TranscriptViewOptions } from '../hooks/use-transcript-view'
@@ -40,6 +41,10 @@ interface TranscriptRowProps {
 	/** The sentence being spoken when it is in this row, else -1. */
 	activeId: number
 	options: TranscriptViewOptions
+	/** The text direction chosen for the transcript: which side lines start on, and how mixed ones read. */
+	direction: 'ltr' | 'rtl'
+	/** The speaker of the line above, so a name shows only where it changes. */
+	speakerAbove?: number
 	speakerNames?: SpeakerNames
 	/** Every speaker index the transcript knows, so a row can be moved to one of them. */
 	speakers: number[]
@@ -60,6 +65,8 @@ const TranscriptRow = memo(function TranscriptRow({
 	editing,
 	activeId,
 	options,
+	direction,
+	speakerAbove,
 	speakerNames,
 	speakers,
 	onStartEdit,
@@ -141,12 +148,15 @@ const TranscriptRow = memo(function TranscriptRow({
 						speakers={speakers}
 						speakerNames={speakerNames}
 						editable={editable}
+						speakerAbove={speakerAbove}
 						onRename={onRenameSpeaker}
 						onAssign={(speaker) => onAssignSpeaker(row, speaker)}
 					/>
 				)}
 
-				<div className={cn('whitespace-pre-wrap text-foreground', textSizeClass[options.textSize])}>
+				<div
+					dir={lineDirection(row.sentences.map((sentence) => sentence.text).join(' '), direction)}
+					className={cn('whitespace-pre-wrap text-foreground', direction === 'rtl' ? 'text-right' : 'text-left', textSizeClass[options.textSize])}>
 					{row.sentences.map((sentence, position) =>
 						editing?.id === sentence.id ? (
 							<SegmentEditor
@@ -154,6 +164,7 @@ const TranscriptRow = memo(function TranscriptRow({
 								initialText={sentence.text}
 								caret={editing.caret}
 								textSizeClassName={textSizeClass[options.textSize]}
+								direction={direction}
 								onCommit={(next, then) => onCommit(sentence, next, then)}
 								onCancel={onCancel}
 								onMove={(direction, caret) => onMove(sentence.id, direction, caret)}

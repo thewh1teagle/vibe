@@ -17,6 +17,7 @@ import { useAudioDownload } from '~/pages/home/hooks/use-audio-download'
 import { useRecording } from '~/pages/home/hooks/use-recording'
 import { hasUnsavedText } from './hooks/queue-engine'
 import { useDropTarget } from './hooks/use-drop-target'
+import { useOpenedFiles } from './hooks/use-opened-files'
 import { useSummaries, type Summaries } from './hooks/use-summaries'
 import { useTranscribeQueue, type TranscribeQueue } from './hooks/use-transcribe-queue'
 
@@ -66,6 +67,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	const summaries = useSummaries(queue)
 	const [panel, setPanel] = useState<IdlePanel>('none')
 	const [collectingFolder, setCollectingFolder] = useState(false)
+	const [modelChecked, setModelChecked] = useState(false)
 	const recoveryRef = useRef<Promise<number>>(Promise.resolve(0))
 	const [recoveredRecordings, setRecoveredRecordings] = useState<Record<string, RecoveredRecording>>({})
 
@@ -106,15 +108,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		enqueueRef.current(files)
 	}, [])
 
-	const dragging = useDropTarget(
-		useCallback(
-			(paths: string[]) => {
-				setPanel('none')
-				void enqueuePaths(paths, 'file')
-			},
-			[enqueuePaths],
-		),
+	const addFiles = useCallback(
+		(paths: string[]) => {
+			setPanel('none')
+			void enqueuePaths(paths, 'file')
+		},
+		[enqueuePaths],
 	)
+	const dragging = useDropTarget(addFiles)
+	// Without a model the setup page comes first, and the files wait for it. The saved path alone is no
+	// proof: its file may be gone, and leaving for setup would drop what was queued here.
+	useOpenedFiles(addFiles, modelChecked)
 
 	/** Downloaded files remain explicitly URL-sourced after they land on disk. */
 	const transcribeDownloads = useCallback(
@@ -226,12 +230,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				reportCorruptModels(installed.filter((model) => !model.valid))
 				if (models.length === 0) {
 					preference.setModelPath(null)
-					if (!preference.skippedSetup) navigate('/setup')
-					return
-				}
-				if (!preference.modelPath || !models.some((model) => model.path === preference.modelPath)) {
+					if (!preference.skippedSetup) {
+						navigate('/setup')
+						return
+					}
+				} else if (!preference.modelPath || !models.some((model) => model.path === preference.modelPath)) {
 					preference.setModelPath(models[0].path)
 				}
+				setModelChecked(true)
 			} catch (error) {
 				console.error(error)
 				navigate('/setup')
