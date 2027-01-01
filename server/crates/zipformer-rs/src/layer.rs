@@ -3,7 +3,7 @@
 //! Attention weights are `[source, target, heads]`: the softmax runs over the
 //! first dimension, and `mul_mat` against them sums over source frames.
 
-use crate::ops::{channels, conv_1d_depthwise, relative_shift, swoosh_l, swoosh_r, Builder, Tensor};
+use crate::ops::{channels, conv_1d_depthwise, relative_shift, swoosh_l, swoosh_r, Builder, Context, Tensor};
 use crate::{sys, Result};
 
 #[derive(Debug, Clone, Copy)]
@@ -20,7 +20,7 @@ pub(crate) struct LayerShape {
 pub(crate) unsafe fn layer(b: &mut Builder, name: &str, src: Tensor, positions: Tensor, shape: &LayerShape) -> Result<Tensor> {
     let ctx = b.ctx;
     let original = src;
-    let attn = attention_weights(b, &format!("{name}.self_attn_weights"), src, positions, shape)?;
+    let attn = attention_weights(b, &format!("{name}.self_attn_weights"), src, positions, shape, 1.0)?;
 
     let mut x = sys::ggml_add(ctx, src, feed_forward(b, &format!("{name}.feed_forward1"), src)?);
     x = sys::ggml_add(ctx, x, nonlin_attention(b, &format!("{name}.nonlin_attention"), x, attn)?);
@@ -41,15 +41,25 @@ unsafe fn split_heads(b: &Builder, x: Tensor, width: i64, heads: i64) -> Tensor 
     sys::ggml_cont(b.ctx, sys::ggml_permute(b.ctx, x, 0, 2, 1, 3))
 }
 
-/// `softmax_j(q_i . k_j + p_i . P[time - 1 + j - i])`, with no `1/sqrt(d)`.
-unsafe fn attention_weights(b: &Builder, name: &str, x: Tensor, positions: Tensor, shape: &LayerShape) -> Result<Tensor> {
+/// `softmax_j(scale * q_i . k_j + p_i . P[time - 1 + j - i])`; Zipformer2 has no `1/sqrt(d)`.
+pub(crate) unsafe fn attention_weights(
+    b: &Builder,
+    name: &str,
+    x: Tensor,
+    positions: Tensor,
+    shape: &LayerShape,
+    scale: f32,
+) -> Result<Tensor> {
     let ctx = b.ctx;
     let (heads, query, pos) = (shape.heads, shape.query_dim, shape.pos_dim);
     let projected = b.linear(&format!("{name}.in_proj"), x)?;
     let q = split_heads(b, channels(ctx, projected, 0, heads * query), query, heads);
     let k = split_heads(b, channels(ctx, projected, heads * query, heads * query), query, heads);
     let p = split_heads(b, channels(ctx, projected, 2 * heads * query, heads * pos), pos, heads);
-    let content = sys::ggml_mul_mat(ctx, k, q);
+    let mut content = sys::ggml_mul_mat(ctx, k, q);
+    if scale != 1.0 {
+        content = sys::ggml_scale(ctx, content, scale);
+    }
 
     let table = sys::ggml_mul_mat(ctx, b.weight(&format!("{name}.linear_pos.weight"))?, positions);
     let table = split_heads(b, table, pos, heads);
@@ -80,18 +90,19 @@ unsafe fn nonlin_attention(b: &Builder, name: &str, x: Tensor, attn: Tensor) -> 
 
 /// `out_proj` of each head's values averaged with that head's attention weights.
 unsafe fn self_attention(b: &Builder, name: &str, x: Tensor, attn: Tensor, shape: &LayerShape) -> Result<Tensor> {
-    let ctx = b.ctx;
-    let time = (*x).ne[1];
-    let (heads, width) = (shape.heads, shape.value_dim);
     let values = b.linear(&format!("{name}.in_proj"), x)?;
+    b.linear(&format!("{name}.out_proj"), attend(b.ctx, values, attn, shape).1)
+}
+
+/// Averages each head's share of `values`, `[width * heads, time]`, with that head's
+/// weights. Also returns the values as `[time, width, heads]`.
+pub(crate) unsafe fn attend(ctx: Context, values: Tensor, attn: Tensor, shape: &LayerShape) -> (Tensor, Tensor) {
+    let (heads, width, time) = (shape.heads, shape.value_dim, (*values).ne[1]);
     let values = sys::ggml_reshape_3d(ctx, values, width, heads, time);
     let values = sys::ggml_cont(ctx, sys::ggml_permute(ctx, values, 1, 2, 0, 3));
     let mixed = sys::ggml_mul_mat(ctx, values, attn);
     let mixed = sys::ggml_cont(ctx, sys::ggml_permute(ctx, mixed, 0, 2, 1, 3));
-    b.linear(
-        &format!("{name}.out_proj"),
-        sys::ggml_reshape_2d(ctx, mixed, width * heads, time),
-    )
+    (values, sys::ggml_reshape_2d(ctx, mixed, width * heads, time))
 }
 
 /// `out_proj(SwooshR(depthwise(a * sigmoid(s))))` with `(a, s)` the halves of `in_proj(x)`.

@@ -4,10 +4,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let model_path = args
         .next()
-        .ok_or("usage: transcribe <model.gguf> <vad-model> <audio.wav> [repeat]")?;
+        .ok_or("usage: transcribe <model.gguf> <vad-model> <audio.wav> [repeat] [language]")?;
     let vad_path = args.next().ok_or("missing VAD model")?;
     let audio_path = args.next().ok_or("missing audio file")?;
     let repeat = args.next().and_then(|value| value.parse().ok()).unwrap_or(1);
+    let language = args.next().unwrap_or_else(|| "he".into());
 
     let model = Model::load(model_path)?;
     let mut vad = vad_rs::Vad::new(vad_path, vad_rs::Options::regions())?;
@@ -24,7 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut result = None;
     for _ in 0..repeat {
         let started = std::time::Instant::now();
-        result = Some(model.transcribe(&mut vad, &samples, "he")?);
+        result = Some(model.transcribe(&mut vad, &samples, &language)?);
         total_ms += started.elapsed().as_secs_f64() * 1000.0;
     }
     eprintln!("average: total={:.2} ms", total_ms / repeat as f64);

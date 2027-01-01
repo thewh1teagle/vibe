@@ -56,6 +56,10 @@ const MODEL_WORDS: &[&str] = &[
     "gguf",
 ];
 
+/// The languages in the names of the TinyASR models, `tinyasr-en-ru-uk.tzf.gz`. Apart from the words
+/// above: many of them are ordinary words that somebody's own file could be made of.
+const TINYASR_LANGUAGES: &str = "am ar az af as ba be bg bn bs cs da de el en es et fa fi fr gu he hi hr hu hy id is it ja ka kk km kn ko ku ky lo lt lv mk ml mn mr ms my nl no or pa pl pt ro ru si sk sl sq sr sv ta te tg th tk tr tt uk ur uz vi yue zh";
+
 /// How many finished attempts are remembered, for starts that arrive after their own outcome.
 const MAX_ENDED: usize = 256;
 
@@ -189,6 +193,9 @@ fn engine_from_name(model_path: &str) -> &'static str {
     if name.contains("orukeet") {
         return "parakeet";
     }
+    if name.contains("tinyasr") {
+        return "zipformer";
+    }
     if let Some(engine) = ENGINES.iter().find(|engine| name.contains(**engine)) {
         return engine;
     }
@@ -204,7 +211,12 @@ fn engine_from_name(model_path: &str) -> &'static str {
 pub fn model_name(model_path: &str) -> String {
     let name = file_name(model_path);
     let distributed = name.len() <= 64 && name.split(['-', '_', '.']).all(|word| MODEL_WORDS.contains(&word));
-    if distributed {
+    let tinyasr = name.strip_prefix("tinyasr-").is_some_and(|rest| {
+        rest.trim_end_matches(".tzf.gz")
+            .split('-')
+            .all(|code| TINYASR_LANGUAGES.split(' ').any(|known| known == code))
+    });
+    if distributed || tinyasr {
         name
     } else {
         "custom".to_string()
@@ -276,6 +288,7 @@ mod tests {
         );
         assert_eq!(engine_from_name("C:\\models\\ggml-medium.bin"), "whisper");
         assert_eq!(engine_from_name("/m/orukeet-0.6b.gguf"), "parakeet");
+        assert_eq!(engine_from_name("/m/tinyasr-he.tzf.gz"), "zipformer");
         assert_eq!(engine_from_name("/m/nemotron-3.5-asr-streaming-0.6b.gguf"), "nemotron");
     }
 
@@ -286,11 +299,13 @@ mod tests {
             "ggml-large-v3-turbo.bin"
         );
         assert_eq!(model_name("C:\\Users\\alice\\ggml-medium-q5_0.bin"), "ggml-medium-q5_0.bin");
+        assert_eq!(model_name("/m/tinyasr-en-ru-uk.tzf.gz"), "tinyasr-en-ru-uk.tzf.gz");
         for path in [
             "/models/alice's therapy notes model.bin",
             "/models/ggml-alice.bin",
             "/models/acme-internal-v3.gguf",
             "/models/ggml-19850412.bin",
+            "/models/tinyasr-alice.tzf.gz",
             "/models/модель.bin",
             "",
         ] {

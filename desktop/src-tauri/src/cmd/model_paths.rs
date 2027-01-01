@@ -27,18 +27,18 @@ fn is_symlink(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink())
 }
 
+/// Whether the name is one of model weights. `.tzf.gz` is how TinyASR publishes its models; the
+/// engine reads them as they are. Same list as `MODEL_EXTENSIONS` in `desktop/src/lib/model.ts`.
+pub fn is_model_path(path: &Path) -> bool {
+    let name = path.file_name().and_then(|name| name.to_str()).map(str::to_ascii_lowercase);
+    name.is_some_and(|name| [".bin", ".gguf", ".tzf.gz"].iter().any(|extension| name.ends_with(extension)))
+}
+
 /// A download destination: inside the models folder and named like model weights, so a download
 /// can never replace another file the app keeps there (the yt-dlp binary, the settings store).
 pub fn resolve_model_destination(folder: &Path, path: &Path) -> Result<PathBuf> {
-    let is_weights = matches!(
-        path.extension()
-            .and_then(|extension| extension.to_str())
-            .map(str::to_ascii_lowercase)
-            .as_deref(),
-        Some("bin") | Some("gguf")
-    );
-    if !is_weights {
-        bail!("{} is not a .bin or .gguf model file", path.display());
+    if !is_model_path(path) {
+        bail!("{} is not a .bin, .gguf or .tzf.gz model file", path.display());
     }
     let resolved = resolve_in_folder(folder, path)?;
     // The download writes `<name>.part` and renames it over `<name>`; a symlink at either would
@@ -88,6 +88,8 @@ mod tests {
     fn download_destinations_must_be_model_weights() {
         let dir = test_dir("extension");
         assert!(resolve_model_destination(&dir, &dir.join("model.GGUF")).is_ok());
+        assert!(resolve_model_destination(&dir, &dir.join("tinyasr-he.tzf.gz")).is_ok());
+        assert!(resolve_model_destination(&dir, &dir.join("logs.gz")).is_err());
         assert!(resolve_model_destination(&dir, &dir.join("yt-dlp_macos")).is_err());
         assert!(resolve_model_destination(&dir, &dir.join("app_config.json")).is_err());
         fs::remove_dir_all(dir).unwrap();

@@ -1,8 +1,10 @@
 //! Native Zipformer2 transducer ASR inference built on vibe-server's shared GGML runtime.
 
+mod beam;
 mod decoder;
 mod encoder;
 mod fbank;
+mod hybrid;
 mod layer;
 mod load;
 mod model;
@@ -12,7 +14,10 @@ mod parity;
 mod runtime;
 mod search;
 mod segment;
+mod tinyasr;
 mod tokenizer;
+mod tzf;
+mod zapformer;
 
 pub use ggml_rs_sys as sys;
 pub use model::{LongFormTranscription, Model, ModelInfo, Transcription};
@@ -47,6 +52,12 @@ pub enum Error {
     Vad(#[from] vad_rs::Error),
     #[error("transcription aborted")]
     Aborted,
+}
+
+/// Whether `path` holds one of TinyASR's own models (`.tzf`, gzipped or not),
+/// which [`Model`] loads as well as GGUF.
+pub fn is_tinyasr(path: impl AsRef<std::path::Path>) -> bool {
+    tzf::is_tzf(path.as_ref())
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
