@@ -129,31 +129,44 @@ export function useEditHistory({
 		[offerUndo, record],
 	)
 
-	const renameSpeaker = useCallback(
+	/** @returns whether the name is a new one. */
+	const saveName = useCallback(
 		(speaker: number, name: string) => {
 			const { job, queue } = latest.current
 			const before = job.speakerNames?.[speaker] ?? ''
 			const after = name.trim()
-			if (before === after) return
+			if (before === after) return false
 			record({ kind: 'speaker', speaker, before, after })
 			queue.setSpeakerName(job.id, speaker, after)
-			toast.dismiss(UNDO_TOAST)
+			return true
 		},
 		[record],
 	)
 
-	/** `line` is where the user did it. `name` is what the merged speaker is called there, which may still be unsaved typing. */
+	const renameSpeaker = useCallback(
+		(speaker: number, name: string) => {
+			if (saveName(speaker, name)) toast.dismiss(UNDO_TOAST)
+		},
+		[saveName],
+	)
+
+	/**
+	 * `line` is where the user did it. `name` is what the editor there calls the merged speaker: a newly
+	 * typed one is a rename of its own, made first, so undoing the merge brings it back.
+	 */
 	const mergeSpeakers = useCallback(
 		(line: number, from: number, into: number, name: string) => {
 			const { job, queue } = latest.current
 			if (from === into) return
-			const before = { segments: job.segments, speakerNames: job.speakerNames ?? {} }
-			const change: Change = { kind: 'merge', line, before, after: merged(job.segments, { ...job.speakerNames, [from]: name }, from, into) }
+			saveName(from, name)
+			const { [from]: _, ...others } = job.speakerNames ?? {}
+			const before = { segments: job.segments, speakerNames: name.trim() ? { ...others, [from]: name.trim() } : others }
+			const change: Change = { kind: 'merge', line, before, after: merged(before.segments, before.speakerNames, from, into) }
 			record(change)
 			queue.setSegments(job.id, change.after.segments, change.after.speakerNames)
 			offerUndo(m.speakersMerged(), change)
 		},
-		[offerUndo, record],
+		[offerUndo, record, saveName],
 	)
 
 	// The toast speaks of the transcript it was shown over.

@@ -190,13 +190,13 @@ const merge = (from: number, into: number, name = '') => act(async () => history
 it('merges two speakers and takes lines and names back in one step', async () => {
 	render(<Harness />)
 	await act(async () => history.renameSpeaker(0, 'Dana'))
-	await merge(1, 0, 'typed but not saved')
+	await merge(1, 0, ' Typed ')
 	const merged = job
 	expect(job.segments.map((segment) => segment.speaker)).toEqual([0, 0, 0])
 	expect(job.speakerNames).toEqual({ 0: 'Dana' })
 	await press()
 	expect(job.segments).toBe(segments)
-	expect(job.speakerNames).toEqual({ 0: 'Dana' })
+	expect(job.speakerNames).toEqual({ 0: 'Dana', 1: 'Typed' })
 	expect(onRestore).toHaveBeenLastCalledWith(1)
 	await press({ shiftKey: true })
 	expect(job).toEqual(merged)
@@ -204,12 +204,15 @@ it('merges two speakers and takes lines and names back in one step', async () =>
 	expect(mocks.disk).toEqual({ '/a:segments': merged.segments, '/a:names': merged.speakerNames })
 })
 
-it('undoes a merge from its toast, name included', async () => {
+it('undoes only the merge from its toast, then the name typed for it', async () => {
 	render(<Harness />)
 	await merge(1, 0, ' Dana ')
 	expect(job.speakerNames).toEqual({ 0: 'Dana' })
 	await act(async () => mocks.toast.mock.lastCall?.[1].action.onClick())
 	expect(job.segments).toBe(segments)
+	expect(job.speakerNames).toEqual({ 1: 'Dana' })
+	expect(mocks.toast.dismiss).toHaveBeenCalledTimes(1)
+	await press()
 	expect(job.speakerNames).toEqual({})
 })
 

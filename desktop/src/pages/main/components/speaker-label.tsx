@@ -29,7 +29,7 @@ interface SpeakerLabelProps {
 const chipClass = 'me-2 align-baseline text-[11px] font-semibold text-muted-foreground'
 const interactiveChipClass =
 	'-mx-1 cursor-pointer rounded-md px-1 transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/80'
-const choiceClass = 'cursor-pointer rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors duration-150'
+const choiceClass = 'max-w-full cursor-pointer truncate rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors duration-150'
 const otherChoiceClass = 'border-border bg-muted/50 text-muted-foreground hover:text-foreground'
 
 /**
@@ -127,7 +127,8 @@ export function SpeakerLabel({ speaker, speakers, speakerNames, editable, speake
 			</PopoverTrigger>
 			<PopoverContent
 				align="start"
-				className="w-64 rounded-2xl p-3"
+				collisionPadding={8}
+				className="max-h-(--radix-popover-content-available-height) w-64 overflow-y-auto overscroll-contain rounded-2xl p-3"
 				onEscapeKeyDown={() => {
 					// Radix closes the popover on Escape; mark it so the close does not save the draft.
 					cancelledRef.current = true
@@ -149,60 +150,68 @@ export function SpeakerLabel({ speaker, speakers, speakerNames, editable, speake
 							className="h-9"
 						/>
 						{others.length > 0 && (
-							<>
-								<button
-									type="button"
-									id={`${mergeId}-label`}
-									aria-expanded={merging}
-									aria-controls={mergeId}
-									onClick={() => setMerging(!merging)}
-									className="-mx-1 mt-1.5 flex cursor-pointer items-center gap-1 rounded-md px-1 py-0.5 text-start text-[12px] text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/80">
-									{m.mergeSpeaker()}
-									<ChevronRight
-										aria-hidden
-										className={cn('h-3 w-3 shrink-0 transition-transform duration-150', merging ? 'rotate-90' : 'rtl:rotate-180')}
-									/>
-								</button>
-								<div
-									id={mergeId}
-									role="group"
-									aria-labelledby={`${mergeId}-label`}
-									className={cn('mt-1.5 flex-wrap gap-1.5', merging ? 'flex' : 'hidden')}>
-									{others.map((candidate) => (
-										<button
-											key={candidate}
-											type="button"
-											// Two people can share a name; the number tells them apart.
-											title={`${label} ${candidate + 1}`}
-											onClick={() => merge(candidate)}
-											className={cn(choiceClass, otherChoiceClass)}>
-											{speakerName(candidate, label, speakerNames)}
-										</button>
-									))}
-								</div>
-							</>
+							<button
+								type="button"
+								id={`${mergeId}-label`}
+								aria-expanded={merging}
+								aria-controls={mergeId}
+								onClick={() => setMerging(!merging)}
+								className="-mx-1 mt-1.5 flex cursor-pointer items-center gap-1 rounded-md px-1 py-0.5 text-start text-[12px] text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/80">
+								{m.mergeSpeaker()}
+								<ChevronRight
+									aria-hidden
+									className={cn('h-3 w-3 shrink-0 transition-transform duration-150', merging ? 'rotate-90' : 'rtl:rotate-180')}
+								/>
+							</button>
 						)}
 					</form>
 				)}
-				<p className="mb-2 text-[11px] font-medium tracking-[0.08em] text-muted-foreground uppercase">{m.speakerOfThisLine()}</p>
-				<div className="flex flex-wrap gap-1.5">
-					{speakers.map((candidate) => (
-						<button
-							key={candidate}
-							type="button"
-							aria-pressed={candidate === speaker}
-							onClick={() => assign(candidate)}
-							className={cn(choiceClass, candidate === speaker ? 'border-foreground/20 bg-foreground text-background' : otherChoiceClass)}>
-							{speakerName(candidate, label, speakerNames)}
-						</button>
-					))}
-					<button
-						type="button"
-						onClick={() => assign(nextSpeaker)}
-						className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-dashed border-border px-2.5 py-1 text-[12px] font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground">
-						<Plus className="h-3 w-3" />
-						{m.newSpeaker()}
-					</button>
+				{/* Both share one place, as tall as the taller: opening the choices moves nothing, and only one set can be clicked. */}
+				<div className="grid *:[grid-area:1/1]">
+					{speaker != null && others.length > 0 && (
+						<div
+							id={mergeId}
+							role="group"
+							aria-labelledby={`${mergeId}-label`}
+							className={cn('flex min-w-0 flex-wrap content-start gap-1.5', !merging && 'invisible')}>
+							{others.map((candidate) => (
+								<button
+									key={candidate}
+									type="button"
+									// Two people can share a name; the number tells them apart.
+									title={`${label} ${candidate + 1}`}
+									onClick={() => merge(candidate)}
+									className={cn(choiceClass, otherChoiceClass)}>
+									{speakerName(candidate, label, speakerNames)}
+								</button>
+							))}
+						</div>
+					)}
+					<div className={cn('min-w-0', merging && 'invisible')}>
+						<p className="mb-2 text-[11px] font-medium tracking-[0.08em] text-muted-foreground uppercase">{m.speakerOfThisLine()}</p>
+						<div className="flex flex-wrap gap-1.5">
+							{speakers.map((candidate) => (
+								<button
+									key={candidate}
+									type="button"
+									aria-pressed={candidate === speaker}
+									onClick={() => assign(candidate)}
+									className={cn(
+										choiceClass,
+										candidate === speaker ? 'border-foreground/20 bg-foreground text-background' : otherChoiceClass,
+									)}>
+									{speakerName(candidate, label, speakerNames)}
+								</button>
+							))}
+							<button
+								type="button"
+								onClick={() => assign(nextSpeaker)}
+								className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-dashed border-border px-2.5 py-1 text-[12px] font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground">
+								<Plus className="h-3 w-3" />
+								{m.newSpeaker()}
+							</button>
+						</div>
+					</div>
 				</div>
 			</PopoverContent>
 		</Popover>
