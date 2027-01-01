@@ -58,11 +58,19 @@ fn active_capture_pids() -> windows::core::Result<Vec<u32>> {
     let enumerator: IMMDeviceEnumerator = unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }?;
     let devices = unsafe { enumerator.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) }?;
     let mut pids = Vec::new();
+    let mut any_read = false;
+    let mut failure = None;
     for index in 0..unsafe { devices.GetCount() }? {
-        // One unreadable microphone must not hide the others.
-        let _ = unsafe { devices.Item(index) }.and_then(|device| add_active_pids(&device, &mut pids));
+        match unsafe { devices.Item(index) }.and_then(|device| add_active_pids(&device, &mut pids)) {
+            Ok(()) => any_read = true,
+            Err(error) => failure = Some(error),
+        }
     }
-    Ok(pids)
+    // One unreadable microphone must not hide the others, but if none can be read, say so.
+    match failure {
+        Some(error) if !any_read => Err(error),
+        _ => Ok(pids),
+    }
 }
 
 fn add_active_pids(device: &IMMDevice, pids: &mut Vec<u32>) -> windows::core::Result<()> {
