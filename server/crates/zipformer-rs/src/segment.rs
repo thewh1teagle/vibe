@@ -41,8 +41,14 @@ pub(crate) fn split_sentences(tokens: Vec<Token>, tokenizer: &Tokenizer) -> Vec<
             });
         }
     };
-    for (index, token) in tokens.iter().enumerate() {
-        if !tokenizer.is_control(token.id) && tokenizer.piece(token.id).is_some_and(ends_sentence) {
+    for index in 0..tokens.len() {
+        let ids = tokens[start..=index].iter().map(|token| token.id).collect::<Vec<_>>();
+        let text = tokenizer.decode(&ids);
+        let continues = || {
+            let next = tokens.get(index + 1).map(|token| tokenizer.decode(&[token.id]));
+            next.is_some_and(|next| continues_sentence(&text, &next))
+        };
+        if ends_sentence(&text) && !continues() {
             push(&tokens[start..=index]);
             start = index + 1;
         }
@@ -51,8 +57,20 @@ pub(crate) fn split_sentences(tokens: Vec<Token>, tokenizer: &Tokenizer) -> Vec<
     segments
 }
 
-fn ends_sentence(piece: &str) -> bool {
-    matches!(piece.trim_end().chars().last(), Some('.' | '?' | '!' | '。' | '？' | '！'))
+/// Quotes and brackets that close after the sentence's own punctuation.
+const CLOSING: &str = "\"')]”’»」』）";
+
+fn ends_sentence(text: &str) -> bool {
+    let text = text.trim_end().trim_end_matches(|c| CLOSING.contains(c));
+    matches!(text.chars().last(), Some('.' | '?' | '!' | '。' | '？' | '！'))
+}
+
+/// Whether `next`, the piece after `text`, still belongs to its last word or sentence, so
+/// `text` is not closed yet: the rest of "...", "?!" or `."`, or of "3.5", "U.S." and
+/// "example.com". A piece opening a new word starts with a space and never does.
+fn continues_sentence(text: &str, next: &str) -> bool {
+    let Some(next) = next.chars().next() else { return false };
+    ".?!,;:。？！…".contains(next) || CLOSING.contains(next) || (text.ends_with('.') && next.is_ascii_alphanumeric())
 }
 
 #[cfg(test)]
@@ -142,5 +160,14 @@ mod tests {
         assert_eq!(result[0].text, "שלום, היום");
         assert!(split_sentences(Vec::new(), &tokenizer).is_empty());
         assert!(split_sentences(tokens(&[(0, 0), (1, 1)]), &tokenizer).is_empty());
+    }
+
+    #[test]
+    fn repeated_punctuation_stays_with_its_sentence() {
+        // "שלום..." then "היום?" then "OK".
+        let list = tokens(&[(3, 0), (4, 2), (10, 4), (10, 5), (10, 6), (9, 8), (11, 10), (12, 12)]);
+        let result = split_sentences(list, &hebrew());
+        let texts = result.iter().map(|segment| segment.text.as_str()).collect::<Vec<_>>();
+        assert_eq!(texts, ["שלום...", "היום?", "OK"]);
     }
 }

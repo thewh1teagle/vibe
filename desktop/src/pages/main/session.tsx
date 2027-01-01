@@ -4,8 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
-import * as config from '~/lib/config'
 import { pathToNamedPath } from '~/lib/fs'
+import { collectMedia, mediaExtensions } from '~/lib/media-paths'
 import { listInstalledModels, type InstalledModel } from '~/lib/model'
 import { notifyTranscriptsChanged } from '~/lib/transcripts-store'
 import type { NamedPath, ProjectSource } from '~/lib/types'
@@ -15,6 +15,7 @@ import { useRecordingController } from '~/providers/recording'
 import { usePreferenceProvider, type Preference } from '~/providers/preference'
 import { useAudioDownload } from '~/pages/home/hooks/use-audio-download'
 import { useRecording } from '~/pages/home/hooks/use-recording'
+import { hasUnsavedText } from './hooks/queue-engine'
 import { useDropTarget } from './hooks/use-drop-target'
 import { useSummaries, type Summaries } from './hooks/use-summaries'
 import { useTranscribeQueue, type TranscribeQueue } from './hooks/use-transcribe-queue'
@@ -46,7 +47,7 @@ export interface Session {
 	link: AudioDownload
 	collectingFolder: boolean
 	browse: () => Promise<void>
-	startNew: () => void
+	startNew: () => Promise<void>
 }
 
 const SessionContext = createContext<Session | null>(null)
@@ -56,8 +57,6 @@ export function useSession() {
 	if (!session) throw new Error('useSession must be used inside <SessionProvider>')
 	return session
 }
-
-const mediaExtensions = [...config.audioExtensions, ...config.videoExtensions]
 
 export function SessionProvider({ children }: { children: ReactNode }) {
 	const navigate = useNavigate()
@@ -83,34 +82,29 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		recordingCompletionRef.current = { hydrate: queue.hydrate, transcribeJob: queue.transcribeJob, preference }
 	}, [preference, queue.hydrate, queue.transcribeJob])
 
-	const enqueuePaths = useCallback(
-		async (paths: string[], source: ProjectSource) => {
-			const files: NamedPath[] = []
-			for (const item of paths) {
-				// A picked or dropped path may be a folder — detect and expand to its media files.
-				const isMediaFile = mediaExtensions.some((ext) => item.toLowerCase().endsWith(`.${ext.toLowerCase()}`))
-				if (isMediaFile) {
-					files.push({ ...(await pathToNamedPath(item)), source })
-					continue
-				}
-				setCollectingFolder(true)
-				try {
-					const expanded = await invoke<string[]>('glob_files', {
-						folder: item,
-						patterns: mediaExtensions,
-						recursive: preference.advancedTranscribeOptions.includeSubFolders,
-					})
-					for (const path of expanded) files.push({ ...(await pathToNamedPath(path)), source })
-				} catch {
-					files.push({ ...(await pathToNamedPath(item)), source })
-				} finally {
+	const enqueuePaths = useCallback(async (paths: string[], source: ProjectSource) => {
+		setCollectingFolder(true)
+		let media: Awaited<ReturnType<typeof collectMedia>>
+		try {
+			media = await collectMedia(
+				paths,
+				(folder) => invoke<string[]>('glob_files', { folder, patterns: mediaExtensions }),
+				(count) => {
 					setCollectingFolder(false)
-				}
-			}
-			if (files.length) enqueueRef.current(files)
-		},
-		[preference.advancedTranscribeOptions.includeSubFolders],
-	)
+					return dialog.ask(m.transcribeAllFilesCount({ count: String(count) }), { title: m.transcribeAllFiles() })
+				},
+			)
+		} finally {
+			setCollectingFolder(false)
+		}
+		if (!media.found) {
+			toast.error(m.noMediaFound(), { position: 'bottom-center' })
+			return
+		}
+		const files: NamedPath[] = []
+		for (const path of media.files) files.push({ ...(await pathToNamedPath(path)), source })
+		enqueueRef.current(files)
+	}, [])
 
 	const dragging = useDropTarget(
 		useCallback(
@@ -186,7 +180,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		await enqueuePaths(picked, 'file')
 	}, [enqueuePaths])
 
-	const startNew = useCallback(() => {
+	const startNew = useCallback(async () => {
+		if (queue.jobs.some((job) => job.saveFailed) && !(await dialog.ask(m.transcriptNotSavedDiscard(), { kind: 'warning' }))) return
 		queue.reset()
 		setPanel('none')
 	}, [queue])
@@ -252,7 +247,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	// Results persist the moment they exist, so closing only warns when something would
 	// actually be lost: a run in flight, or finished results that never reached disk
 	// (saving disabled or failed).
-	const hasUnsavedResults = queue.jobs.some((job) => job.status === 'done' && !job.hydrated && !job.savedPath)
+	const hasUnsavedResults = queue.jobs.some(hasUnsavedText)
 	const recordingGuard = useMemo(
 		() => ({ isLive: () => isLive(recordingController.getSnapshot().phase), stopAndSave: recordingController.stopAndSave }),
 		[recordingController],

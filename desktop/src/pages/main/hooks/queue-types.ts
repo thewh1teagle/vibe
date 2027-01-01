@@ -34,6 +34,10 @@ export interface Job {
 	/** Set when the job joins the queue, so a later change for another file leaves this one alone. */
 	options?: JobOptions
 	error?: string
+	/** It failed for lack of memory, so a smaller model is the way on. */
+	outOfMemory?: boolean
+	/** Its text could not be written to disk, so this window holds the only copy. */
+	saveFailed?: boolean
 	/** wall clock seconds the transcription took */
 	seconds?: number
 	/** path of the .vibe.json this job was saved to / loaded from, when persisted */
@@ -44,6 +48,8 @@ export interface Job {
 	opened?: boolean
 	/** Last AI summary of this transcript, when one was made. */
 	summary?: string
+	/** Counts how often a run replaced the text, so a summary of the old text can be told apart. */
+	textRun?: number
 	/** Questions asked about this transcript and their answers, oldest first. */
 	thread?: AiThreadEntry[]
 	/** Names the user gave the diarized speakers, by zero-based speaker index. */
@@ -97,6 +103,10 @@ export interface TranscribeQueue {
 	enqueue: (files: EnqueueItem[]) => void
 	/** Transcribe the media already attached to a hydrated project with no transcript. */
 	transcribeJob: (jobId: string) => void
+	/** Run a failed or cancelled file again. Continues a paused run. */
+	retryJob: (jobId: string) => void
+	/** Write a transcript to the projects folder again after saving it failed. */
+	saveJob: (jobId: string) => Promise<void>
 	/**
 	 * Open a transcript loaded from the store, shown as a finished job. It replaces the session, or
 	 * joins it while the queue still has work or unseen results.

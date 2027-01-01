@@ -22,6 +22,7 @@ const gates = vi.hoisted(() => ({ ready: true }))
 const store = vi.hoisted(() => ({
 	save: vi.fn(async (..._args: unknown[]) => null),
 	updateSegments: vi.fn(async (..._args: unknown[]) => true),
+	updateText: vi.fn(async (..._args: unknown[]) => true),
 	updateSummary: vi.fn(async (..._args: unknown[]) => true),
 }))
 const preference = vi.hoisted(() => ({
@@ -66,6 +67,7 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn(), warning: vi.fn(), success: v
 vi.mock('~/assets/success.mp3', () => ({ default: '' }))
 vi.mock('~/lib/analytics', () => ({
 	errorCode: vi.fn(),
+	newAttemptId: () => 'attempt',
 	trackGpuOutOfMemory: vi.fn(),
 	trackTranscribeCancelled: vi.fn(),
 	trackTranscribeFailed: vi.fn(),
@@ -80,6 +82,7 @@ vi.mock('~/lib/transcripts-store', () => ({
 	notifyTranscriptsChanged: vi.fn(),
 	saveTranscript: store.save,
 	updateTranscriptSegments: store.updateSegments,
+	updateTranscriptText: store.updateText,
 	updateTranscriptSummary: store.updateSummary,
 }))
 vi.mock('~/providers/model-gates', () => ({ useModelGates: () => ({ ensureDiarizeModel: vi.fn(async () => gates.ready) }) }))
@@ -379,7 +382,7 @@ describe('reading a saved transcript while the queue works', () => {
 		act(() => queue.current.cancelAll())
 		await finish('partial')
 		await idle(queue)
-		expect(queue.current.files.map((job) => job.status)).toEqual(['done', 'cancelled'])
+		expect(queue.current.files.map((job) => job.status)).toEqual(['cancelled', 'cancelled'])
 		expect(queue.current.selectedJob).toMatchObject({ name: 'older', status: 'done' })
 	})
 })
@@ -400,7 +403,7 @@ it('a recording that ends while a file transcribes waits for its turn', async ()
 	expect(engine.mostAtOnce).toBe(1)
 	await finish('spoken')
 	await idle(queue)
-	await waitFor(() => expect(store.updateSegments).toHaveBeenCalledWith('/projects/Record-standup/transcript.vibe.json', [segment('spoken')]))
+	await waitFor(() => expect(store.updateText).toHaveBeenCalledWith('/projects/Record-standup/transcript.vibe.json', [segment('spoken')], undefined))
 })
 
 describe('the queue itself', () => {

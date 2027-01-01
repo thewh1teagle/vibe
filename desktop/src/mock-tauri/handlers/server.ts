@@ -187,6 +187,14 @@ function runTranscribe(
 		let index = 0
 		let settled = false
 
+		function finish(written: Segment[]) {
+			resolve({
+				processing_time: { secs: Math.max(1, Math.round((Date.now() - startedAt) / 1000)), nanos: 0 },
+				segments: written,
+				word_segments: undefined,
+			})
+		}
+
 		function cleanup() {
 			if (timer !== null) {
 				clearInterval(timer)
@@ -198,12 +206,12 @@ function runTranscribe(
 			}
 		}
 
-		// Like the backend: only an abort naming this transcription stops it.
+		// Like the backend: only an abort naming this transcription stops it, and it resolves with the lines so far.
 		function onAbort(payload?: unknown) {
 			if (settled || typeof transcriptionId !== 'string' || payload !== transcriptionId) return
 			settled = true
 			cleanup()
-			reject(serverError('aborted', 'transcription aborted'))
+			finish(segments.slice(0, index))
 		}
 
 		function tick() {
@@ -217,11 +225,7 @@ function runTranscribe(
 			if (index >= segments.length) {
 				settled = true
 				cleanup()
-				resolve({
-					processing_time: { secs: Math.max(1, Math.round((Date.now() - startedAt) / 1000)), nanos: 0 },
-					segments,
-					word_segments: undefined,
-				})
+				finish(segments)
 			}
 		}
 
@@ -275,9 +279,14 @@ export const serverHandlers: CommandHandlerMap = {
 
 	// `localStorage['mock-model-download'] = 'corrupt'` makes the next downloads fail verification
 	// the way the backend words it, to try the retry path. `= 'interrupted'` cuts the connection
-	// at 62% once: the partial file is kept, and the retry carries on from there.
+	// at 62% once: the partial file is kept, and the retry carries on from there. `= 'disk_full'`
+	// finds no room for the file once.
 	download_model: async (args) => {
 		const path = String(args.path ?? `${MODELS_FOLDER}/${DEFAULT_MODEL_FILE}`)
+		if (injectOnce('mock-model-download', 'disk_full')) {
+			await sleep(400)
+			throw { ...serverError('disk_full', 'Not enough disk space'), needed: 1_624_555_275, available: 212_000_000, folder: MODELS_FOLDER }
+		}
 		const cutAt = injectOnce('mock-model-download', 'interrupted') ? Math.round(DOWNLOAD_TICKS * 0.62) : -1
 		const completed = await runDownloadTicks('abort_download', partialDownloads.get(path) ?? 0, (tick) => {
 			partialDownloads.set(path, tick)

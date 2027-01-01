@@ -163,3 +163,16 @@ it('saves every step in order, so the file ends on what is on screen', async () 
 	while (mocks.writes.length) await act(async () => mocks.writes.pop()?.())
 	expect(mocks.disk['/a:segments']).toBe(segments)
 })
+
+it('never steps from the lines of a new run back into the changes of the old one', async () => {
+	render(<Harness />)
+	await edit(reworded(0, 'Old edit'))
+	await act(async () => replace({ ...job, segments: [...segments], textRun: 1 }))
+	await edit(reworded(0, 'New edit'))
+	const edited = job.segments
+	await press()
+	await press()
+	expect(job.segments[0].text).toBe('One')
+	await press({ shiftKey: true })
+	expect(job.segments).toBe(edited)
+})

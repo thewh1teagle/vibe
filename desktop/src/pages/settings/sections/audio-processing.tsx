@@ -30,7 +30,6 @@ export function AudioProcessingSection({ vm }: { vm: SettingsViewModel }) {
 				<ActionRow
 					label={m.resetAudioProcessing()}
 					icon={<RotateCcw className="h-4 w-4" />}
-					activateOnClick
 					onClick={() => vm.preference.setFfmpegOptions({ normalize_loudness: false, custom_command: null })}
 				/>
 			</SettingsGroup>
