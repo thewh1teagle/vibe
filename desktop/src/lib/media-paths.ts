@@ -12,26 +12,26 @@ function isMediaFile(path: string) {
 
 /**
  * Turn picked or dropped paths into media files: files stay, folders become every media file inside
- * them, subfolders included. `folderFiles` counts what came out of folders, which the user never saw.
+ * them, subfolders included. Only what came out of folders, which the user never saw, can be too
+ * many; saying no leaves those out and keeps the files that were picked by hand.
  */
-export async function expandMediaPaths(paths: string[], listFolder: (folder: string) => Promise<string[]>) {
+export async function collectMedia(
+	paths: string[],
+	listFolder: (folder: string) => Promise<string[]>,
+	confirmMany: (count: number) => Promise<boolean>,
+): Promise<{ files: string[]; found: boolean }> {
 	// A folder picked together with something inside it must not queue the same file twice.
-	const files = new Set<string>()
-	let folderFiles = 0
+	const picked = new Set(paths.filter(isMediaFile))
+	const fromFolders = new Set<string>()
 	for (const path of paths) {
-		if (isMediaFile(path)) {
-			files.add(path)
-			continue
-		}
+		if (picked.has(path)) continue
 		try {
-			for (const file of await listFolder(path)) {
-				if (files.has(file)) continue
-				files.add(file)
-				folderFiles += 1
-			}
+			for (const file of await listFolder(path)) if (!picked.has(file)) fromFolders.add(file)
 		} catch {
-			files.add(path)
+			picked.add(path)
 		}
 	}
-	return { files: [...files], folderFiles }
+	const found = picked.size + fromFolders.size > 0
+	if (fromFolders.size > MANY_FILES && !(await confirmMany(fromFolders.size))) return { files: [...picked], found }
+	return { files: [...picked, ...fromFolders], found }
 }

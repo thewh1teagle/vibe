@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
 import { pathToNamedPath } from '~/lib/fs'
-import { expandMediaPaths, MANY_FILES, mediaExtensions } from '~/lib/media-paths'
+import { collectMedia, mediaExtensions } from '~/lib/media-paths'
 import { listInstalledModels, type InstalledModel } from '~/lib/model'
 import { notifyTranscriptsChanged } from '~/lib/transcripts-store'
 import type { NamedPath, ProjectSource } from '~/lib/types'
@@ -83,22 +83,25 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
 	const enqueuePaths = useCallback(async (paths: string[], source: ProjectSource) => {
 		setCollectingFolder(true)
-		let expanded: Awaited<ReturnType<typeof expandMediaPaths>>
+		let media: Awaited<ReturnType<typeof collectMedia>>
 		try {
-			expanded = await expandMediaPaths(paths, (folder) => invoke<string[]>('glob_files', { folder, patterns: mediaExtensions }))
+			media = await collectMedia(
+				paths,
+				(folder) => invoke<string[]>('glob_files', { folder, patterns: mediaExtensions }),
+				(count) => {
+					setCollectingFolder(false)
+					return dialog.ask(m.transcribeAllFilesCount({ count: String(count) }), { title: m.transcribeAllFiles() })
+				},
+			)
 		} finally {
 			setCollectingFolder(false)
 		}
-		if (expanded.files.length === 0) {
+		if (!media.found) {
 			toast.error(m.noMediaFound(), { position: 'bottom-center' })
 			return
 		}
-		if (expanded.folderFiles > MANY_FILES) {
-			const confirmed = await dialog.ask(m.transcribeAllFilesCount({ count: String(expanded.files.length) }), { title: m.transcribeAllFiles() })
-			if (!confirmed) return
-		}
 		const files: NamedPath[] = []
-		for (const path of expanded.files) files.push({ ...(await pathToNamedPath(path)), source })
+		for (const path of media.files) files.push({ ...(await pathToNamedPath(path)), source })
 		enqueueRef.current(files)
 	}, [])
 

@@ -1,41 +1,51 @@
 use crate::error::CommandResult;
-use eyre::{ContextCompat, Result};
+use eyre::ContextCompat;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
+/// Deeper than any real folder of recordings; only a broken or looping file system gets there.
+const MAX_FOLDER_DEPTH: usize = 64;
+
 #[tauri::command]
-pub async fn glob_files(folder: String, patterns: Vec<String>) -> Vec<String> {
-    media_files_in(&folder, &patterns)
+pub async fn glob_files(folder: String, patterns: Vec<String>) -> CommandResult<Vec<String>> {
+    Ok(tokio::task::spawn_blocking(move || media_files_in(Path::new(&folder), &patterns)).await?)
 }
 
-/// Every matching file in the folder and its subfolders. Hidden files and folders are left out:
-/// they hold trash, caches and macOS' `._` companions, never something the user meant to pick.
-fn media_files_in(folder: &str, patterns: &[String]) -> Vec<String> {
+/// Every matching file in the folder and its subfolders, sorted by path. Hidden files and folders
+/// are left out: they hold trash, caches and macOS' `._` companions, never something the user meant
+/// to pick. Links to folders are not followed: one pointing back up would list every file again.
+fn media_files_in(folder: &Path, patterns: &[String]) -> Vec<String> {
     let mut files = Vec::new();
+    let mut pending = vec![(folder.to_path_buf(), 0)];
 
-    // Escaped, or a folder called "Talks [2026]" would be read as a pattern and match nothing.
-    let search_pattern = format!("{}/**/*", glob::Pattern::escape(folder));
-    let options = glob::MatchOptions {
-        require_literal_leading_dot: true,
-        ..glob::MatchOptions::new()
-    };
-
-    match glob::glob_with(&search_pattern, options) {
-        Ok(paths) => {
-            for entry in paths.filter_map(Result::ok) {
-                if entry.is_file() && has_matching_extension(&entry, patterns) {
-                    if let Ok(path_str) = entry.into_os_string().into_string() {
-                        files.push(path_str);
-                    }
+    while let Some((current, depth)) = pending.pop() {
+        // A picked file lands here too when its type is not supported; it is no folder, so it adds nothing.
+        let Ok(entries) = std::fs::read_dir(&current) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            // The entry's own type, so a link counts as a link and not as the folder behind it.
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            let path = entry.path();
+            if file_type.is_dir() {
+                if depth < MAX_FOLDER_DEPTH {
+                    pending.push((path, depth + 1));
+                }
+            } else if has_matching_extension(&path, patterns) && path.is_file() {
+                if let Ok(path) = path.into_os_string().into_string() {
+                    files.push(path);
                 }
             }
         }
-        Err(e) => {
-            eprintln!("Failed to read pattern {}: {}", search_pattern, e);
-        }
     }
 
+    files.sort();
     files
 }
 
@@ -193,20 +203,19 @@ mod tests {
     #[test]
     fn finds_media_in_subfolders_and_skips_hidden_ones() {
         let root = std::env::temp_dir().join(format!("vibe-folder-input-{}", std::process::id()));
-        // Brackets are pattern syntax, and so a folder name worth testing with.
+        // Brackets were once read as pattern syntax, which hid the whole folder.
         let folder = root.join("Talks [2026]");
         for file in ["top.mp3", "a/b/deep.MP3", "a/notes.txt", "a/._deep.mp3", ".cache/old.mp3"] {
             let path = folder.join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, b"").unwrap();
         }
-        let found = media_files_in(folder.to_str().unwrap(), &["mp3".to_string()]);
-        let mut names: Vec<_> = found
-            .iter()
-            .map(|path| Path::new(path).file_name().unwrap().to_str().unwrap())
-            .collect();
-        names.sort();
-        assert_eq!(names, ["deep.MP3", "top.mp3"]);
+        // A link back to the top must not list everything again.
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&folder, folder.join("a/up")).unwrap();
+        let found = media_files_in(&folder, &["mp3".to_string()]);
+        let expected = [folder.join("a/b/deep.MP3"), folder.join("top.mp3")];
+        assert_eq!(found, expected.map(|path| path.to_str().unwrap().to_string()));
         std::fs::remove_dir_all(root).unwrap();
     }
 
