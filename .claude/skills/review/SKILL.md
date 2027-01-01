@@ -96,6 +96,8 @@ once. Clicks made meanwhile are kept.
 - `merge` with `when_ready`: approved ahead of its turn. Finish what it waits for (the PR below it, a conflict,
   a fix), then merge it without asking again, unless the behaviour changed beyond the card.
   An event with `after` is stacked: never merge it before that branch is in.
+  Cards with nothing to decide can be approved together; each still arrives as its own `merge`.
+  Solve a conflict once, right before the merge, not every time main moves.
 - `chat` and `reply`: the talk about the whole round. Answer with `board.py say "…"`.
 - `check`: one more review by a subagent that neither wrote nor judged the PR. It fixes what it finds and
   pushes; then merge what came out and say in the chat what was fixed. If it is not safe, or the behaviour

@@ -94,6 +94,7 @@ footer button { height: 44px; padding: 0 18px; border-radius: 12px; color: var(-
 #talk h3 { display: flex; align-items: center; margin: 0; padding: 14px 20px; font-size: 15px; font-weight: 600; border-bottom: 1px solid var(--line); } #talk h3 button { margin-inline-start: auto; width: 30px; height: 30px; margin-block: -5px; border-radius: 9px; text-align: center; color: var(--dim); } #talk h3 button:hover { background: var(--hover); }
 #talk .chat { flex: 1; max-height: none; border: 0; padding: 16px 20px; } #talk .chat p { max-width: 90%; } #talk .options { align-self: flex-end; display: flex; flex-wrap: wrap; gap: 6px; max-width: 90%; } #talk .options button { padding: 8px 14px; border-radius: 11px; box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; } #talk .options button:hover { background: var(--hover); } #talk .options button.on { background: var(--ink); color: var(--paper); } #talk .options button:disabled:not(.on) { opacity: .4; }
 #talk textarea { margin: 4px 16px 16px; }
+.bulk { display: flex; gap: 8px; max-width: 1240px; margin: 0 auto 18px; } .bulk button { height: 40px; padding: 0 18px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; } .bulk button:hover { background: var(--hover); } .bulk .yes, .bulk .yes:hover { background: var(--ink); color: var(--paper); font-weight: 600; } .grid .marked { box-shadow: 0 0 0 2px var(--good); }
 footer .check { color: var(--text); box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap; }
 footer .merge { background: var(--ink); color: var(--paper); font-weight: 600; padding: 0 30px; } footer .merge:hover { background: var(--ink); color: var(--paper); opacity: .88; } footer .merge:disabled { opacity: .3; cursor: default; }
 .empty { display: grid; place-items: center; height: 60vh; font-size: 18px; color: var(--dim); text-align: center; }
@@ -109,11 +110,11 @@ footer .merge { background: var(--ink); color: var(--paper); font-weight: 600; p
 <aside id="talk" hidden></aside><button id="bubble"></button>
 <script>
 const WORDS = {
-	en: { before: 'Before', after: 'After', ready: 'To review', busy: 'In progress', merged: 'Merged', done: 'Done', approve: 'Approve', approveHint: 'Claude merges it as soon as it can: after the PR below it, a conflict or a fix', queuedUp: 'Approved, merged when it is its turn', write: 'Write to Claude', check: 'Check & merge', checkHint: 'Another agent reviews it, fixes what it finds, and then it is merged', close: 'Close', next: 'Next', prev: 'Previous', empty: 'Nothing here',  answered: 'Claude answered', handling: 'Claude is on it', queued: 'Claude will see this when it is back', first: 'After', kinds: { all: 'All', feat: 'Features', fix: 'Fixes' }, later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to Claude',
+	en: { bulk: (n) => `Approve the ${n} simple ones`, sure: (n) => `Approve these ${n}?`, cancel: 'Cancel', before: 'Before', after: 'After', ready: 'To review', busy: 'In progress', merged: 'Merged', done: 'Done', approve: 'Approve', approveHint: 'Claude merges it as soon as it can: after the PR below it, a conflict or a fix', queuedUp: 'Approved, merged when it is its turn', write: 'Write to Claude', check: 'Check & merge', checkHint: 'Another agent reviews it, fixes what it finds, and then it is merged', close: 'Close', next: 'Next', prev: 'Previous', empty: 'Nothing here',  answered: 'Claude answered', handling: 'Claude is on it', queued: 'Claude will see this when it is back', first: 'After', kinds: { all: 'All', feat: 'Features', fix: 'Fixes' }, later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to Claude',
 		listening: 'Claude gets your clicks', away: 'Claude is busy, clicks are kept', loading: 'Starting the app…', full: 'Whole window', zoom: 'Zoom in', clear: 'Nothing is waiting for you', preparing: 'Claude is still working on this one',
 		library: 'New dependency', decision: 'Decision', data: 'User data', deploy: 'Goes live on merge', risk: 'Risk', conflict: 'Conflict', instead: 'Instead of', decisions: 'Decisions', questions: 'Questions', checked: 'Tested', of: '/', nocode: 'These lines did not change', old: 'The code changed since it was judged', levels: { ok: 'Nothing surprising', look: 'Worth a look', stop: 'Do not merge' },
 		areas: { ui: 'UI', rust: 'Rust', engine: 'Engine', website: 'Website', ci: 'CI', tests: 'Tests', other: 'Other' }, alarms: { library: 'New library', permission: 'Permission', unsafe: 'unsafe', setting: 'New setting', network: 'Address' }, ci: { ok: 'CI passed', fail: 'CI failed', wait: 'CI running', none: '' }, you: 'You', claude: 'Claude', stale: 'This card changed. Look again.' },
-	he: { before: 'לפני', after: 'אחרי', ready: 'לביקורת', busy: 'בעבודה', merged: 'מוזג', done: 'הסתיים', approve: 'לאשר', approveHint: 'Claude ימזג לבד ברגע שאפשר: אחרי ה-PR שלפניו, התנגשות או תיקון', queuedUp: 'אושר. ימוזג לבד בתורו', write: 'לכתוב ל-Claude', check: 'בדוק ומזג', checkHint: 'סוכן נוסף עובר, מתקן אם צריך, ואז זה ממוזג', close: 'סגירה', next: 'הבא', prev: 'הקודם', empty: 'אין כאן כלום',  answered: 'Claude ענה', handling: 'Claude מטפל בזה', queued: 'Claude יראה את זה כשיחזור', first: 'אחרי', kinds: { all: 'הכול', feat: 'פיצ׳רים', fix: 'תיקונים' }, later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה ל-Claude',
+	he: { bulk: (n) => `לאשר את ${n} הפשוטים`, sure: (n) => `לאשר את ${n} המסומנים?`, cancel: 'ביטול', before: 'לפני', after: 'אחרי', ready: 'לביקורת', busy: 'בעבודה', merged: 'מוזג', done: 'הסתיים', approve: 'לאשר', approveHint: 'Claude ימזג לבד ברגע שאפשר: אחרי ה-PR שלפניו, התנגשות או תיקון', queuedUp: 'אושר. ימוזג לבד בתורו', write: 'לכתוב ל-Claude', check: 'בדוק ומזג', checkHint: 'סוכן נוסף עובר, מתקן אם צריך, ואז זה ממוזג', close: 'סגירה', next: 'הבא', prev: 'הקודם', empty: 'אין כאן כלום',  answered: 'Claude ענה', handling: 'Claude מטפל בזה', queued: 'Claude יראה את זה כשיחזור', first: 'אחרי', kinds: { all: 'הכול', feat: 'פיצ׳רים', fix: 'תיקונים' }, later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה ל-Claude',
 		listening: 'Claude מקבל את הלחיצות', away: 'Claude עסוק, הלחיצות נשמרות', loading: 'מפעיל את האפליקציה…', full: 'כל החלון', zoom: 'התקרבות', clear: 'שום דבר לא מחכה לך', preparing: 'Claude עדיין עובד על זה',
 		library: 'ספרייה חדשה', decision: 'החלטה', data: 'נתוני משתמשים', deploy: 'עולה לאוויר במיזוג', risk: 'סיכון', conflict: 'קונפליקט', instead: 'במקום', decisions: 'החלטות', questions: 'שאלות', checked: 'נבדק', of: '/', nocode: 'השורות האלה לא השתנו', old: 'הקוד השתנה מאז הביקורת', levels: { ok: 'אין הפתעות', look: 'שווה מבט', stop: 'לא למזג' },
 		areas: { ui: 'UI', rust: 'Rust', engine: 'מנוע', website: 'אתר', ci: 'CI', tests: 'בדיקות', other: 'אחר' }, alarms: { library: 'ספרייה חדשה', permission: 'הרשאה', unsafe: 'unsafe', setting: 'הגדרה חדשה', network: 'כתובת' }, ci: { ok: 'CI עבר', fail: 'CI נכשל', wait: 'CI רץ', none: '' }, you: 'אתה', claude: 'Claude', stale: 'הכרטיס השתנה. כדאי להסתכל שוב.' },
@@ -138,10 +139,10 @@ const groupOf = (item) => Object.keys(GROUPS).find((name) => GROUPS[name].includ
 const items = (name = group) => state.cards.filter((item) => GROUPS[name].includes(item.status) && shown(item)).sort((a, b) => Boolean(b.asked) - Boolean(a.asked))
 const waiting = () => items('ready')
 /** Every tab opens on all it holds. */
-function openGroup(name) { group = name; listing = true; full = false; tab = null; render(); $('all').scrollTop = 0 }
+function openGroup(name) { marked = null; group = name; listing = true; full = false; tab = null; render(); $('all').scrollTop = 0 }
 const close = () => { listing = true; full = false; render(); document.querySelector(`.grid [data-id="${current}"]`)?.focus() }
 function pick(name) {
-	kind = name; localStorage.setItem('kind', name)
+	marked = null; kind = name; localStorage.setItem('kind', name)
 	if (listing) render(); else openGroup(group)
 }
 
@@ -267,7 +268,19 @@ function tile(item) {
 		['fixing', 'working'].includes(item.status) && said && el('p', { textContent: said }),
 		el('small', {}, last && !['merged', 'closed'].includes(item.status) && el('span', { className: said ? 'good' : 'warn', textContent: said ? T.answered : T.handling }), el('i', { className: `dot ${item.verdict?.level ?? ''}` }), item.pr ? `#${item.pr}` : item.minutes ? `~${item.minutes} ${T.minutes}` : '', item.pr && item.ci === 'fail' && el('span', { className: 'bad', textContent: T.ci.fail })))
 	box.dataset.id = item.id
+	box.classList.toggle('marked', Boolean(marked?.some((one) => one.id === item.id)))
 	return box
+}
+/** Cards with nothing to decide: judged green, no note to read, nothing failing and no open talk. */
+const simple = () => items('ready').filter((item) => item.sha && item.verdict?.level === 'ok' && !item.notes?.length && !Object.keys(state.facts?.[item.id]?.alarms ?? {}).length && item.ci !== 'fail' && !item.asked && !(item.ask && !item.ask.choice))
+/** Approves them together. The first click only marks them, with the commits that were on screen. */
+let marked = null
+function bulk() {
+	const list = simple()
+	if (group !== 'ready' || (!marked && list.length < 2)) return ''
+	if (!marked) return el('div', { className: 'bulk' }, el('button', { textContent: T.bulk(list.length), onclick: () => { marked = list.map(({ id, sha }) => ({ id, sha })); render() } }))
+	const sure = async () => { const all = marked; marked = null; for (const { id, sha } of all) await act({ do: 'merge', id, sha }); render() }
+	return el('div', { className: 'bulk' }, el('button', { className: 'yes', textContent: T.sure(marked.length), onclick: sure }), el('button', { textContent: T.cancel, onclick: () => { marked = null; render() } }))
 }
 /** What opens under the sentence, one at a time. Each entry: name, label, content, and whether it needs attention. */
 function tabs(item) {
@@ -329,8 +342,8 @@ function render() {
 	const round = state.cards.filter((item) => item.pr && ['ready', 'approved', 'later', 'merged'].includes(item.status))
 	$('run').style.setProperty('--done', `${100 * round.filter((item) => item.status !== 'ready').length / (round.length || 1)}%`)
 
-	const all = JSON.stringify([group, list, state.lang])
-	if (all !== drawnAll) { drawnAll = all; $('all').replaceChildren(list.length ? el('div', { className: 'grid' }, ...list.map(tile)) : el('div', { className: 'empty', textContent: group === 'ready' ? T.clear : T.empty })) }
+	const all = JSON.stringify([group, list, state.lang, marked, simple().length])
+	if (all !== drawnAll) { drawnAll = all; $('all').replaceChildren(bulk(), list.length ? el('div', { className: 'grid' }, ...list.map(tile)) : el('div', { className: 'empty', textContent: group === 'ready' ? T.clear : T.empty })) }
 	const shade = $('shade'), opening = shade.hidden && !listing
 	shade.hidden = listing; shade.className = full ? 'full' : ''; $('all').inert = $('top').inert = !listing
 	for (const [name, off, arrow] of [['prev', at < 1, '→←'], ['next', at < 0 || at === list.length - 1, '←→']]) Object.assign($(name), { disabled: off, title: T[name], textContent: arrow[document.dir === 'rtl' ? 0 : 1] })
