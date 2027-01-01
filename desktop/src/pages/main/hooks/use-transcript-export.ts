@@ -32,6 +32,21 @@ interface UseTranscriptExportOptions {
 	speakerNames?: SpeakerNames
 }
 
+/** The folder of the last export while it is still there, then Downloads, then the transcript's own. */
+async function suggestedFolder(last: string | null, mediaPath: string) {
+	try {
+		if (last && (await fs.exists(last))) return last
+	} catch (error) {
+		console.warn('failed to check the last export folder:', error)
+	}
+	try {
+		return await downloadDir()
+	} catch {
+		// Some platforms may not expose a Downloads directory.
+		return dirname(mediaPath)
+	}
+}
+
 export function useTranscriptExport({
 	enabled = true,
 	direction,
@@ -48,6 +63,7 @@ export function useTranscriptExport({
 	const speakerLabel = m.speakerPrefix()
 	// A readable format is written the way the transcript reads on screen; subtitles and data keep the engine's lines.
 	const [lines] = usePersisted<LinesMode>(CONFIG_KEYS.transcriptLines, 'original')
+	const [lastFolder, setLastFolder] = usePersisted<string | null>(CONFIG_KEYS.exportFolder, null)
 	const segments = useMemo(() => segmentsForFormat(format, stored, lines), [format, stored, lines])
 	const serializerOptions = useMemo<TranscriptExportOptions>(
 		() => ({
@@ -93,13 +109,7 @@ export function useTranscriptExport({
 		if (!file || (segments.length === 0 && !summary)) return false
 		const extension = formatExtensions[format].slice(1)
 		const suggestedName = projectExportFilename(file.name, extension)
-		let defaultDirectory = await dirname(file.path)
-		try {
-			defaultDirectory = await downloadDir()
-		} catch {
-			// Some platforms may not expose a Downloads directory; use the transcript's folder.
-		}
-		const defaultPath = await join(defaultDirectory, suggestedName)
+		const defaultPath = await join(await suggestedFolder(lastFolder, file.path), suggestedName)
 		const target = await dialog.save({
 			filters: [{ name: '', extensions: [extension] }],
 			canCreateDirectories: true,
@@ -136,6 +146,7 @@ export function useTranscriptExport({
 			return false
 		}
 
+		setLastFolder(await dirname(target))
 		toast.success(m.saveSuccess(), {
 			description: suggestedName,
 			position: 'bottom-center',
@@ -146,6 +157,7 @@ export function useTranscriptExport({
 		content,
 		file,
 		format,
+		lastFolder,
 		preference.textAreaDirection,
 		preference.theme,
 		preview,

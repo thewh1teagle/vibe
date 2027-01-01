@@ -76,6 +76,8 @@ export const CONFIG_KEYS = {
 	showSpeakers: 'transcript.showSpeakers',
 	transcriptLines: 'transcript.lines',
 	exportOptions: 'transcript.exportOptions',
+	/** Where the last export was saved; the next one is suggested there. */
+	exportFolder: 'transcript.exportFolder',
 	textFormatTranscript: 'transcript.exportFormat',
 	textFormatSummary: 'transcript.summaryExportFormat',
 	transcriptTab: 'transcript.tab',
