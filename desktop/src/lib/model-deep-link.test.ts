@@ -58,12 +58,7 @@ describe('download deep links', () => {
 	})
 
 	it('refuses garbage', () => {
-		for (const link of [
-			'vibe://download/?url=',
-			'vibe://download/?url=not a url',
-			'vibe://download/?url=%E0%A4%A',
-			'vibe://download/?url=https%3A%2F%2F%E0%A4%A',
-		]) {
+		for (const link of ['vibe://download/?url=', 'vibe://download/?url=not a url', 'vibe://download/?url=%E0%A4%A', 'vibe://download/?url=https%3A%2F%2F%E0%A4%A']) {
 			expect(parse(link).kind, link).toBe('refused')
 		}
 		expect(classifyDownloadUrl(null, models)).toMatchObject({ kind: 'refused', reason: 'invalid' })
