@@ -123,7 +123,7 @@ impl Vad {
         i32::try_from(samples.len()).map_err(|_| Error::TooManySamples)?;
         let probs = self.silero.probs(samples).ok_or(Error::Segmentation)?;
         let n_window = self.silero.n_window();
-        let mut speech = Vec::new();
+        let mut speech: Vec<SpeechSegment> = Vec::new();
         for (start_cs, end_cs) in segments_from_probs(&probs, n_window, self.options) {
             let start = centiseconds_to_sample(start_cs as f32, samples.len());
             let end = centiseconds_to_sample(end_cs as f32, samples.len());
@@ -134,8 +134,76 @@ impl Vad {
                 });
             }
         }
+        if self.options.max_gap_ms != u32::MAX {
+            speech = keep_doubtful_gaps(&speech, &probs, n_window, samples, self.options);
+        }
         Ok(coalesce_bounded(&speech, samples.len(), self.options))
     }
+}
+
+/// Adds the stretches of a long gap that may hold speech, so that only sure silence is left
+/// out. The detector misses quiet and distant speech that Whisper can still read.
+fn keep_doubtful_gaps(
+    speech: &[SpeechSegment],
+    probs: &[f32],
+    n_window: usize,
+    samples: &[f32],
+    options: Options,
+) -> Vec<SpeechSegment> {
+    /// Silence stays near 0.05; speech under the threshold peaks above this.
+    const DOUBT: f32 = 0.15;
+    /// How far over the gap's background counts as a sound: 6 dB.
+    const OVER_BACKGROUND: f32 = 2.0;
+    /// RMS of a background taken as digital silence: -80 dBFS.
+    const MIN_BACKGROUND: f32 = 1e-4;
+    /// Windows (32 ms each) judged together, and how many must stand out: a click does not.
+    const SPAN: usize = 16;
+    const SPAN_ACTIVE: usize = 6;
+    const PAD: usize = SAMPLE_RATE / 2;
+
+    let max_gap = options.max_gap_ms as usize * SAMPLE_RATE / 1000;
+    let mut result = Vec::with_capacity(speech.len());
+    for (index, &region) in speech.iter().enumerate() {
+        result.push(region);
+        let Some(next) = speech.get(index + 1) else { break };
+        let (start, end) = (region.end_sample, next.start_sample);
+        if end.saturating_sub(start) <= max_gap {
+            continue;
+        }
+        let first = start.div_ceil(n_window);
+        let levels = samples[first * n_window..end]
+            .chunks_exact(n_window)
+            .map(|window| {
+                // Differences instead of samples: room rumble is loud and uneven, and not speech.
+                let energy = window.windows(2).map(|pair| (pair[1] - pair[0]).powi(2)).sum::<f32>();
+                (energy / n_window as f32).sqrt()
+            })
+            .collect::<Vec<_>>();
+        let mut sorted = levels.clone();
+        sorted.sort_by(f32::total_cmp);
+        let loud = sorted[sorted.len() / 10].max(MIN_BACKGROUND) * OVER_BACKGROUND;
+        let active = levels
+            .iter()
+            .zip(&probs[first..])
+            .map(|(&level, &prob)| level > loud || prob >= DOUBT)
+            .collect::<Vec<_>>();
+        for (offset, span) in active.windows(SPAN).enumerate() {
+            if span.iter().filter(|&&active| active).count() < SPAN_ACTIVE {
+                continue;
+            }
+            let at = (first + offset) * n_window;
+            let from = at.saturating_sub(PAD).max(start);
+            let to = (at + SPAN * n_window + PAD).min(end);
+            match result.last_mut() {
+                Some(last) if from <= last.end_sample => last.end_sample = to,
+                _ => result.push(SpeechSegment {
+                    start_sample: from,
+                    end_sample: to,
+                }),
+            }
+        }
+    }
+    result
 }
 
 /// whisper.cpp's `samples_to_cs`.
@@ -434,5 +502,42 @@ mod tests {
             ..Options::stable_timestamps()
         };
         assert_eq!(spans(unlimited), [(1, 160)]);
+    }
+    #[test]
+    fn a_long_gap_keeps_the_sounds_the_detector_missed() {
+        const WINDOW: usize = 512;
+        let second = SAMPLE_RATE;
+        let speech = [(0, 2), (42, 44)].map(|(start, end)| SpeechSegment {
+            start_sample: start * second,
+            end_sample: end * second,
+        });
+        // Faint hiss, so that the gap has a background, and one click, which is not speech.
+        let mut samples = (0..44 * second)
+            .map(|index| if index % 2 == 0 { 0.001 } else { -0.001 })
+            .collect::<Vec<f32>>();
+        samples[35 * second] = 0.5;
+        let mut probs = vec![0.02; samples.len() / WINDOW];
+        let options = Options::stable_timestamps();
+        let kept = |samples: &[f32], probs: &[f32]| {
+            keep_doubtful_gaps(&speech, probs, WINDOW, samples, options)
+                .iter()
+                .map(|region| (region.start_sample, region.end_sample))
+                .filter(|&(start, _)| start != 0 && start != 42 * second)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(kept(&samples, &probs), []);
+
+        // A quiet sentence at 10-12 s, louder than the hiss but never believed to be speech.
+        for sample in &mut samples[10 * second..12 * second] {
+            *sample *= 5.0;
+        }
+        // And one at 20-22 s under the hiss, which the detector half believes.
+        probs[20 * second / WINDOW..22 * second / WINDOW].fill(0.3);
+        let regions = kept(&samples, &probs);
+        assert_eq!(regions.len(), 2, "{regions:?}");
+        for ((start, end), (from, to)) in regions.into_iter().zip([(10, 12), (20, 22)]) {
+            assert!(start <= from * second && start > (from - 2) * second);
+            assert!(end >= to * second && end < (to + 2) * second);
+        }
     }
 }
