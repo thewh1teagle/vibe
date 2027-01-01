@@ -241,12 +241,45 @@ pub(crate) fn compute_token_level_timestamps(
     }
 }
 
-fn utf8_len(text: &str) -> usize {
-    text.chars().count()
+/// Characters in a token's bytes, counted by lead byte as whisper.cpp does: a token can
+/// hold part of a character.
+fn utf8_len(bytes: &[u8]) -> usize {
+    bytes.iter().filter(|&&byte| byte & 0xC0 != 0x80).count()
 }
 
-fn should_split_on_word(text: &str, split_on_word: bool) -> bool {
-    !split_on_word || text.starts_with(' ')
+/// The character `bytes` open with; `None` when they start inside one.
+fn first_char(bytes: &[u8]) -> Option<char> {
+    let head = &bytes[..bytes.len().min(4)];
+    let head = match std::str::from_utf8(head) {
+        Ok(text) => text,
+        Err(error) => std::str::from_utf8(&head[..error.valid_up_to()]).ok()?,
+    };
+    head.chars().next()
+}
+
+/// Whether a line can open with `c` although no space comes before it: Chinese and
+/// Japanese put none between words. Closing punctuation, small kana and the marks that
+/// extend the character before them stay on its line.
+fn opens_cjk_line(c: char) -> bool {
+    let small_kana = "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ";
+    match c {
+        '「' | '『' | '（' | '【' | '《' | '〈' | '〇' => true,
+        '\u{3041}'..='\u{3096}' | '\u{30A1}'..='\u{30FA}' => !small_kana.contains(c),
+        // Half-width katakana without its small kana, length mark and voicing marks.
+        '\u{FF66}' | '\u{FF71}'..='\u{FF9D}' => true,
+        '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}' | '\u{20000}'..='\u{3FFFF}' => true,
+        _ => false,
+    }
+}
+
+/// Whether a line can end after `line` and the next one open with `rest`.
+fn should_split_on_word(line: &[u8], rest: &[u8], split_on_word: bool) -> bool {
+    let after_opening_bracket = || {
+        ["「", "『", "（", "【", "《", "〈"]
+            .iter()
+            .any(|open| line.ends_with(open.as_bytes()))
+    };
+    !split_on_word || rest.first() == Some(&b' ') || (first_char(rest).is_some_and(opens_cjk_line) && !after_opening_bracket())
 }
 
 /// Port of `whisper_wrap_segment`: wrap the last segment in `result` to
@@ -255,7 +288,8 @@ pub(crate) fn wrap_segment(vocab: &Vocab, result: &mut Vec<FullSegment>, max_len
     let mut segment = result.last().cloned().expect("wrap_segment on empty result");
     let mut res = 1usize;
     let mut acc = 0i32;
-    let mut text = String::new();
+    // Joined as bytes: a character can be split across two tokens.
+    let mut text: Vec<u8> = Vec::new();
 
     let mut i = 0usize;
     while i < segment.tokens.len() {
@@ -264,13 +298,21 @@ pub(crate) fn wrap_segment(vocab: &Vocab, result: &mut Vec<FullSegment>, max_len
             i += 1;
             continue;
         }
-        let txt = vocab.token_str(token.id);
-        let cur = utf8_len(&txt) as i32;
+        let txt = vocab.token_bytes(token.id);
+        let cur = utf8_len(txt) as i32;
+        let rest = || {
+            let following = segment.tokens[i..].iter().filter(|token| token.id < vocab.token_eot);
+            following
+                .flat_map(|token| vocab.token_bytes(token.id))
+                .copied()
+                .take(4)
+                .collect::<Vec<_>>()
+        };
 
-        if acc + cur > max_len && i > 0 && should_split_on_word(&txt, split_on_word) {
+        if acc + cur > max_len && i > 0 && should_split_on_word(&text, &rest(), split_on_word) {
             {
                 let last = result.last_mut().unwrap();
-                last.text = std::mem::take(&mut text);
+                last.text = String::from_utf8_lossy(&std::mem::take(&mut text)).into_owned();
                 last.t1 = token.t0;
                 last.tokens.truncate(i);
                 last.speaker_turn_next = false;
@@ -294,11 +336,11 @@ pub(crate) fn wrap_segment(vocab: &Vocab, result: &mut Vec<FullSegment>, max_len
         }
 
         acc += cur;
-        text.push_str(&txt);
+        text.extend_from_slice(txt);
         i += 1;
     }
 
-    result.last_mut().unwrap().text = text;
+    result.last_mut().unwrap().text = String::from_utf8_lossy(&text).into_owned();
     res
 }
 
@@ -366,5 +408,79 @@ mod tests {
     #[test]
     fn a_segment_that_follows_without_a_pause_starts_where_the_last_ended() {
         assert_eq!(word_times(600, 584, 784, &[])[0].0, 600);
+    }
+    /// The lines `pieces`, one token each, wrap into.
+    fn wrapped(pieces: &[&[u8]], max_len: i32) -> Vec<String> {
+        let vocab = Vocab::new(pieces.iter().map(|piece| piece.to_vec()).collect(), 51_864);
+        let tokens = (0..pieces.len() as i32).map(|id| TokenData {
+            id,
+            t0: i64::from(id) * 10,
+            t1: i64::from(id) * 10 + 10,
+            ..TokenData::empty()
+        });
+        let mut result = vec![FullSegment {
+            t0: 0,
+            t1: pieces.len() as i64 * 10,
+            text: String::from_utf8_lossy(&pieces.concat()).into_owned(),
+            no_speech_prob: 0.0,
+            tokens: tokens.collect(),
+            speaker_turn_next: false,
+        }];
+        assert_eq!(wrap_segment(&vocab, &mut result, max_len, true), result.len());
+        assert!(result.windows(2).all(|pair| pair[0].t1 == pair[1].t0));
+        result.into_iter().map(|segment| segment.text).collect()
+    }
+
+    fn wrapped_text(pieces: &[&str], max_len: i32) -> Vec<String> {
+        wrapped(&pieces.iter().map(|piece| piece.as_bytes()).collect::<Vec<_>>(), max_len)
+    }
+
+    #[test]
+    fn japanese_and_chinese_wrap_without_spaces() {
+        let pieces = [
+            "今日",
+            "は",
+            "とても",
+            "いい",
+            "天気",
+            "です",
+            "。",
+            "散歩",
+            "に",
+            "行き",
+            "ましょう",
+            "。",
+        ];
+        assert_eq!(
+            wrapped_text(&pieces, 8),
+            ["今日はとてもいい", "天気です。散歩に", "行きましょう。"]
+        );
+        assert_eq!(
+            wrapped_text(&["我们", "明天", "早上", "去", "公园"], 4),
+            ["我们明天", "早上去", "公园"]
+        );
+    }
+
+    #[test]
+    fn a_line_never_opens_with_what_belongs_to_the_one_before() {
+        assert_eq!(wrapped_text(&["行く", "。", "ちょ", "っと"], 2), ["行く。", "ちょっと"]);
+        assert_eq!(wrapped_text(&["コ", "ー", "ヒ", "ー"], 1), ["コー", "ヒー"]);
+        assert_eq!(wrapped_text(&["彼は", "「", "はい", "」", "と"], 3), ["彼は「はい」", "と"]);
+    }
+
+    #[test]
+    fn a_character_split_across_tokens_stays_whole() {
+        let bytes = "食".as_bytes();
+        let pieces: [&[u8]; 4] = ["今日".as_bytes(), &bytes[..2], &bytes[2..], "べる".as_bytes()];
+        assert_eq!(wrapped(&pieces, 2), ["今日", "食", "べる"]);
+    }
+
+    #[test]
+    fn text_with_spaces_wraps_only_at_them() {
+        assert_eq!(wrapped_text(&[" Hel", "lo", " wor", "ld", "."], 6), [" Hello", " world."]);
+        assert_eq!(
+            wrapped_text(&[" 안녕", "하세요", " 여러", "분"], 4),
+            [" 안녕하세요", " 여러분"]
+        );
     }
 }
