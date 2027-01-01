@@ -170,7 +170,7 @@
 	"llmPrompt": "Rapide",
 	"logsFolder": "Dossier des journaux",
 	"maxSentenceLen": "Longueur maximale de la phrase",
-	"maxSpeakers": "Nombre maximum de haut-parleurs",
+	"maxSpeakers": "Nombre maximum de locuteurs",
 	"maxTextCtx": "Contexte maximal",
 	"contextSize": "Taille du contexte",
 	"contextSizeRuleOfThumb": "À titre indicatif, 64K jetons couvrent environ 5 heures de parole ; cela varie selon la langue et le débit.",
