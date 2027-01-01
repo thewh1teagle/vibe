@@ -7,6 +7,7 @@ repository.workspace = true
 description = "Native GGML inference for Zipformer2 transducer ASR"
 
 [dependencies]
+flate2 = "1.1"
 rayon = "1.11"
 rustfft = "6.4"
 thiserror = "2"

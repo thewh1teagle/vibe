@@ -2797,6 +2797,7 @@ dependencies = [
 name = "zipformer-rs"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "ggml-rs-sys",
  "hound",
  "rayon",

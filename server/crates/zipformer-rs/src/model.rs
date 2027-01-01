@@ -14,6 +14,8 @@ use crate::fbank::{Fbank, NUM_BINS, SAMPLE_RATE};
 use crate::load::Weights;
 use crate::search::SearchConfig;
 use crate::segment::{assign_times, split_sentences};
+use crate::tinyasr::{self, LEAD_FRAMES, TAIL_FRAMES};
+use crate::tzf::is_tzf;
 use crate::{Error, Result, Tokenizer};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -61,11 +63,54 @@ pub struct Model {
     tokenizer: Tokenizer,
     fbank: Fbank,
     encoder: Mutex<Encoder>,
-    decoder: Decoder,
-    joiner: Joiner,
-    search: SearchConfig,
+    head: Head,
     pad_value: f32,
     frame_samples: usize,
+}
+
+/// What turns encoder frames into tokens. There is one per model, so its size does not matter.
+#[allow(clippy::large_enum_variant)]
+enum Head {
+    Stateless {
+        decoder: Decoder,
+        joiner: Joiner,
+        search: SearchConfig,
+    },
+    TinyAsr(tinyasr::Head),
+}
+
+impl Head {
+    fn stateless(weights: &Weights, tokenizer: &Tokenizer, info: &ModelInfo) -> Result<Self> {
+        let decoder = Decoder::load(weights)?;
+        let joiner = Joiner::load(weights)?;
+        if decoder.vocab() != tokenizer.len() || joiner.vocab() != tokenizer.len() {
+            return Err(invalid(
+                "tokenizer.ggml.tokens",
+                format!(
+                    "{} pieces, but the decoder embeds {} and the joiner scores {}",
+                    tokenizer.len(),
+                    decoder.vocab(),
+                    joiner.vocab()
+                ),
+            ));
+        }
+        if decoder.dim() != joiner.decoder_dim() || info.encoder_dimension != joiner.encoder_dim() {
+            return Err(Error::Load(format!(
+                "joiner expects encoder {} and decoder {}, the model provides {} and {}",
+                joiner.encoder_dim(),
+                joiner.decoder_dim(),
+                info.encoder_dimension,
+                decoder.dim()
+            )));
+        }
+        let search = SearchConfig {
+            blank_id: tokenizer.blank_id(),
+            unknown_id: tokenizer.unknown_id(),
+            context_size: decoder.context_size(),
+            max_symbols_per_frame: info.max_symbols_per_frame,
+        };
+        Ok(Self::Stateless { decoder, joiner, search })
+    }
 }
 
 fn invalid(key: &'static str, message: String) -> Error {
@@ -119,7 +164,13 @@ impl Model {
     /// Reads the model's description without loading tensor data; fails on
     /// anything but a Zipformer2 transducer.
     pub fn metadata(path: impl AsRef<Path>) -> Result<ModelInfo> {
-        let info = read_info(&Weights::open_metadata(path.as_ref())?)?;
+        let path = path.as_ref();
+        let weights = if is_tzf(path) {
+            tinyasr::open_metadata(path)?
+        } else {
+            Weights::open_metadata(path)?
+        };
+        let info = read_info(&weights)?;
         check_architecture(&info)?;
         Ok(info)
     }
@@ -132,13 +183,17 @@ impl Model {
     pub fn load_with(path: impl AsRef<Path>, use_gpu: bool) -> Result<Self> {
         let started = Instant::now();
         eprintln!("[zipformer][load] begin path={}", path.as_ref().display());
-        let weights = Arc::new(Weights::open(path.as_ref())?);
+        let (weights, tinyasr) = if is_tzf(path.as_ref()) {
+            let (weights, head) = tinyasr::open(path.as_ref())?;
+            (Arc::new(weights), Some(head))
+        } else {
+            (Arc::new(Weights::open(path.as_ref())?), None)
+        };
+        let read_ms = started.elapsed().as_millis();
         let info = read_info(&weights)?;
         check_architecture(&info)?;
         check_frontend(&weights)?;
         let tokenizer = Tokenizer::load(&weights)?;
-        let decoder = Decoder::load(&weights)?;
-        let joiner = Joiner::load(&weights)?;
 
         let frame_samples = (info.frame_seconds * SAMPLE_RATE as f32).round();
         if frame_samples.is_nan() || frame_samples < 1.0 {
@@ -153,37 +208,14 @@ impl Model {
                 "must be at least 1".into(),
             ));
         }
-        if decoder.vocab() != tokenizer.len() || joiner.vocab() != tokenizer.len() {
-            return Err(invalid(
-                "tokenizer.ggml.tokens",
-                format!(
-                    "{} pieces, but the decoder embeds {} and the joiner scores {}",
-                    tokenizer.len(),
-                    decoder.vocab(),
-                    joiner.vocab()
-                ),
-            ));
-        }
-        if decoder.dim() != joiner.decoder_dim() || info.encoder_dimension != joiner.encoder_dim() {
-            return Err(Error::Load(format!(
-                "joiner expects encoder {} and decoder {}, the model provides {} and {}",
-                joiner.encoder_dim(),
-                joiner.decoder_dim(),
-                info.encoder_dimension,
-                decoder.dim()
-            )));
-        }
-
-        let search = SearchConfig {
-            blank_id: tokenizer.blank_id(),
-            unknown_id: tokenizer.unknown_id(),
-            context_size: decoder.context_size(),
-            max_symbols_per_frame: info.max_symbols_per_frame,
+        let head = match tinyasr {
+            Some(head) => Head::TinyAsr(head),
+            None => Head::stateless(&weights, &tokenizer, &info)?,
         };
         let pad_value = weights.meta_f32("stt.frontend.pad_value")?;
         let encoder = Encoder::new(weights, use_gpu)?;
         eprintln!(
-            "[zipformer][load] done elapsed_ms={} variant={} vocabulary={} backend={}",
+            "[zipformer][load] done read_ms={read_ms} elapsed_ms={} variant={} vocabulary={} backend={}",
             started.elapsed().as_millis(),
             info.variant,
             info.vocabulary_size,
@@ -194,9 +226,7 @@ impl Model {
             tokenizer,
             fbank: Fbank::new(),
             encoder: Mutex::new(encoder),
-            decoder,
-            joiner,
-            search,
+            head,
             pad_value,
             frame_samples: frame_samples as usize,
         })
@@ -218,6 +248,9 @@ impl Model {
     /// Accepts `auto` and the model's own languages, by primary subtag
     /// (`he-IL`) and under the legacy code `iw`.
     fn validate_language(&self, language: &str) -> Result<()> {
+        if let Head::TinyAsr(head) = &self.head {
+            return head.language(language).map(|_| ());
+        }
         let primary = language.split(['-', '_']).next().unwrap_or_default().to_ascii_lowercase();
         let primary = if primary == "iw" { "he" } else { primary.as_str() };
         if primary == "auto" || self.info.languages.iter().any(|candidate| candidate == primary) {
@@ -233,7 +266,19 @@ impl Model {
     pub fn transcribe_chunk(&self, samples: &[f32], language: &str) -> Result<Transcription> {
         self.validate_language(language)?;
         let started = Instant::now();
-        let mut features = self.fbank.compute(samples);
+        let chosen = match &self.head {
+            Head::TinyAsr(head) => Some((head, head.language(language)?)),
+            Head::Stateless { .. } => None,
+        };
+        let mut features = match chosen {
+            Some(_) if !samples.is_empty() => {
+                let mut padded = vec![0.0; (LEAD_FRAMES + TAIL_FRAMES) * self.frame_samples + samples.len()];
+                let lead = LEAD_FRAMES * self.frame_samples;
+                padded[lead..lead + samples.len()].copy_from_slice(samples);
+                self.fbank.compute(&padded)
+            }
+            _ => self.fbank.compute(samples),
+        };
         if features.frames == 0 {
             return Ok(Transcription {
                 text: String::new(),
@@ -248,14 +293,26 @@ impl Model {
             .encoder
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .forward(&features)?;
-        if encoded.dim != self.joiner.encoder_dim() || encoded.data.len() != encoded.frames * encoded.dim {
+            .forward(&features, chosen.map(|(_, language)| language.encoder.as_slice()))?;
+        if encoded.dim != self.info.encoder_dimension || encoded.data.len() != encoded.frames * encoded.dim {
             return Err(Error::Ggml("encoder output has an unexpected shape"));
         }
         let encoder_ms = encoder_started.elapsed().as_millis();
 
         let search_started = Instant::now();
-        let mut tokens = crate::search::decode(&self.decoder, &self.joiner, self.search, &encoded.data, |_, _| {});
+        let mut tokens = match (&self.head, chosen) {
+            (_, Some((head, language))) => {
+                let mut tokens = head.decode(language, &encoded.data);
+                for token in &mut tokens {
+                    token.frame = token.frame.saturating_sub(LEAD_FRAMES);
+                }
+                tokens
+            }
+            (Head::Stateless { decoder, joiner, search }, None) => {
+                crate::search::decode(decoder, joiner, *search, &encoded.data, |_, _| {})
+            }
+            (Head::TinyAsr(_), None) => unreachable!("`chosen` is always set for it"),
+        };
         assign_times(&mut tokens, samples.len(), self.frame_samples);
         let ids = tokens.iter().map(|token| token.id).collect::<Vec<_>>();
         eprintln!(

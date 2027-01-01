@@ -80,16 +80,18 @@ impl Encoder {
         self.device.is_some()
     }
 
-    pub(crate) fn forward(&mut self, features: &Features) -> Result<EncoderOutput> {
-        Ok(self.run(features, false)?.output)
+    /// `language` is added to every frame behind the front end, for models that
+    /// serve several languages; it is as wide as the first stack.
+    pub(crate) fn forward(&mut self, features: &Features, language: Option<&[f32]>) -> Result<EncoderOutput> {
+        Ok(self.run(features, language, false)?.output)
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn forward_stages(&mut self, features: &Features) -> Result<EncoderStages> {
-        self.run(features, true)
+    pub(crate) fn forward_stages(&mut self, features: &Features, language: Option<&[f32]>) -> Result<EncoderStages> {
+        self.run(features, language, true)
     }
 
-    fn run(&mut self, features: &Features, keep_stages: bool) -> Result<EncoderStages> {
+    fn run(&mut self, features: &Features, language: Option<&[f32]>, keep_stages: bool) -> Result<EncoderStages> {
         if features.bins != self.bins || features.data.len() != features.frames * features.bins {
             return Err(Error::Ggml("feature shape does not match the model"));
         }
@@ -97,7 +99,7 @@ impl Encoder {
             return Err(Error::Ggml("too few feature frames for the encoder"));
         }
         unsafe {
-            let (mut graph, built, mut inputs) = self.build(features, keep_stages)?;
+            let (mut graph, built, mut inputs) = self.build(features, language, keep_stages)?;
             if !self.runtime.is_cpu() {
                 let missing = self.runtime.unsupported(&graph);
                 if !missing.is_empty() {
@@ -105,7 +107,7 @@ impl Encoder {
                     self.runtime = Runtime::cpu()?;
                     self.device = None;
                     drop(graph);
-                    return self.run(features, keep_stages);
+                    return self.run(features, language, keep_stages);
                 }
             }
             inputs.push((built.features, features.data.clone()));
@@ -118,7 +120,7 @@ impl Encoder {
         }
     }
 
-    unsafe fn build(&self, features: &Features, keep_stages: bool) -> Result<(Graph, Built, Inputs)> {
+    unsafe fn build(&self, features: &Features, language: Option<&[f32]>, keep_stages: bool) -> Result<(Graph, Built, Inputs)> {
         let mut graph = Graph::new()?;
         let mut b = Builder::new(graph.ctx, &self.weights, self.device.as_ref());
         let ctx = b.ctx;
@@ -134,6 +136,13 @@ impl Encoder {
         let time = (*embed).ne[1];
 
         let mut x = embed;
+        if let Some(language) = language {
+            if language.len() as i64 != (*embed).ne[0] {
+                return Err(Error::Ggml("language vector does not match the front end"));
+            }
+            let language = b.input(&[language.len() as i64], language.to_vec());
+            x = sys::ggml_add(ctx, x, language);
+        }
         let mut outputs = Vec::with_capacity(self.stacks.len());
         for (index, stack) in self.stacks.iter().enumerate() {
             x = resize_channels(ctx, x, stack.shape.dim);
