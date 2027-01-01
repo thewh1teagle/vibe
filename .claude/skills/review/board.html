@@ -162,15 +162,17 @@ function place(entry) {
 	const offset = (start, length, room, total) => { const middle = room / 2 - (start + length / 2) * scale; return total * scale <= room ? (room - total * scale) / 2 : Math.min(0, Math.max(room - total * scale, middle)) }
 	const left = offset(area.x, area.w, W, width), top = offset(area.y, area.h, H, height)
 	entry.view.style.transform = `translate(${left}px,${top}px) scale(${scale})`
-	const taken = []
+	const taken = [], boxes = entry.rects.filter((rect) => !rect.missing).map((rect) => ({ x: left + rect.x * scale - 6, y: top + rect.y * scale - 6, w: rect.w * scale + 12, h: rect.h * scale + 12 }))
 	let svg = '<defs><marker id="tip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff5c38"/></marker></defs>'
 	for (const rect of entry.rects) {
 		if (rect.missing) continue
 		const mark = entry.item.visual.marks[rect.index], x = left + rect.x * scale, y = top + rect.y * scale, w = rect.w * scale, h = rect.h * scale
-		const wide = Math.min(W - 16, mark.say.length * 7.3 + 26), below = y + h + 96 < H
+		const wide = Math.min(W - 16, mark.say.length * 7.3 + 26)
 		const cx = Math.max(wide / 2 + 8, Math.min(W - wide / 2 - 8, x + w / 2 + (x + w / 2 < W / 2 ? 70 : -70)))
-		let cy = below ? y + h + 72 : Math.max(24, y - 72)
-		while (taken.some((t) => Math.abs(t.cy - cy) < 40 && Math.abs(t.cx - cx) < (t.wide + wide) / 2 + 8)) cy += below ? 42 : -42
+		// The nearest free spot: not on another label, and not on anything else an arrow points at.
+		const free = (at) => at > 20 && at < H - 20 && !taken.some((t) => Math.abs(t.cy - at) < 38 && Math.abs(t.cx - cx) < (t.wide + wide) / 2 + 8)
+			&& !boxes.some((box) => at + 19 > box.y && at - 19 < box.y + box.h && cx + wide / 2 > box.x && cx - wide / 2 < box.x + box.w)
+		const cy = [y + h + 62, y - 62, y + h + 104, y - 104, y + h + 146].find(free) ?? y + h + 62
 		taken.push({ cx, cy, wide })
 		const fromY = cy > y ? cy - 15 : cy + 15, toY = cy > y ? y + h + 7 : y - 7, toX = Math.max(8, Math.min(W - 8, x + w / 2))
 		svg += `<rect x="${x - 4}" y="${y - 4}" width="${w + 8}" height="${h + 8}" rx="9" fill="none" stroke="#ff5c38" stroke-width="2"/>`
