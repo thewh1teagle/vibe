@@ -79,6 +79,10 @@ export function useSummaries(queue: TranscribeQueue): Summaries {
 	// State updates are not synchronous; these sets close the gap where two callers can start the
 	// same job before `pending` renders.
 	const inFlight = useRef<Set<string>>(new Set())
+	/** The text each summary in flight is made from (`textRun`), by job id. */
+	const summarizing = useRef<Map<string, number>>(new Map())
+	const queueRef = useRef(queue)
+	queueRef.current = queue
 	const autoAttempted = useRef<Set<string>>(new Set())
 	const previousStatuses = useRef<Map<string, Job['status']>>(new Map())
 
@@ -93,8 +97,14 @@ export function useSummaries(queue: TranscribeQueue): Summaries {
 	const summarize = useCallback(
 		async (job: Job, prompt?: string) => {
 			const template = prompt ?? task.prompt
-			if (!template.trim() || !job.segments.length || inFlight.current.has(job.id)) return false
-			inFlight.current.add(job.id)
+			const textRun = job.textRun ?? 0
+			if (!template.trim() || !job.segments.length || summarizing.current.get(job.id) === textRun) return false
+			summarizing.current.set(job.id, textRun)
+			// A run can replace the text meanwhile: this summary is then dropped, and a new one may take its place.
+			const isCurrent = () => {
+				const live = queueRef.current.jobs.find((candidate) => candidate.id === job.id)
+				return summarizing.current.get(job.id) === textRun && (live?.textRun ?? 0) === textRun
+			}
 			setPendingFor(job.id, true)
 			clearError(job.id)
 			setDraft(job.id, '')
@@ -107,31 +117,37 @@ export function useSummaries(queue: TranscribeQueue): Summaries {
 				if (chunks.length > 1) {
 					const parts: string[] = []
 					for (const [index, chunk] of chunks.entries()) {
+						if (!isCurrent()) return false
 						setProgressFor(job.id, { done: index, total: chunks.length })
 						parts.push((await client.ask(fillPrompt(template, { ...values, transcript: chunk }))).trim())
 					}
+					if (!isCurrent()) return false
 					setProgressFor(job.id, { done: chunks.length, total: chunks.length })
 					source = joinParts(parts)
 				}
 				let text = ''
 				await client.stream(fillPrompt(template, { ...values, transcript: source }), (token) => {
 					text += token
-					setDraft(job.id, text)
+					if (isCurrent()) setDraft(job.id, text)
 				})
+				if (!isCurrent()) return false
 				text = text.trim()
 				if (!text) throw new Error(m.summaryFailed())
 				queue.setJobSummary(job.id, text)
 				return true
 			} catch (error) {
 				console.error('summarize failed:', error)
+				if (!isCurrent()) return false
 				setError(job.id, String(error instanceof Error ? error.message : error))
 				toast.error(m.summaryFailed(), { position: 'bottom-center' })
 				return false
 			} finally {
-				inFlight.current.delete(job.id)
-				clearPending(job.id)
-				clearProgress(job.id)
-				clearDraft(job.id)
+				if (summarizing.current.get(job.id) === textRun) {
+					summarizing.current.delete(job.id)
+					clearPending(job.id)
+					clearProgress(job.id)
+					clearDraft(job.id)
+				}
 			}
 		},
 		[

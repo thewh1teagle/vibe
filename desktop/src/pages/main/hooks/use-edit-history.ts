@@ -26,6 +26,9 @@ function ownsUndo(target: EventTarget | null) {
 	return target.tagName === 'TEXTAREA' && target.dataset.untouched === undefined
 }
 
+/** A run that replaced the text starts a new history: older changes do not belong to its lines. */
+const historyKey = (job: Job) => `${job.id}:${job.textRun ?? 0}`
+
 /** The first line two versions of a transcript differ in. */
 function firstDifference(a: Segment[], b: Segment[]) {
 	const at = a.findIndex((segment, index) => segment !== b[index])
@@ -56,14 +59,14 @@ export function useEditHistory({
 
 	const step = useCallback((direction: Direction) => {
 		const { job, queue, onRestore } = latest.current
-		const history = histories.current.get(job.id)
+		const history = histories.current.get(historyKey(job))
 		const change = history?.[direction].pop()
 		if (!history || !change) return false
 		const [from, to] = direction === 'undo' ? (['after', 'before'] as const) : (['before', 'after'] as const)
 		const current = change.kind === 'segments' ? job.segments : (job.speakerNames?.[change.speaker] ?? '')
 		if (current !== change[from]) {
 			// The transcript was replaced some other way; these changes no longer belong to it.
-			histories.current.delete(job.id)
+			histories.current.delete(historyKey(job))
 			return false
 		}
 		if (change.kind === 'segments') queue.setSegments(job.id, change[to])
@@ -75,9 +78,9 @@ export function useEditHistory({
 	}, [])
 
 	const record = useCallback((change: Change) => {
-		const { id } = latest.current.job
-		const undo = histories.current.get(id)?.undo ?? []
-		histories.current.set(id, { undo: [...undo, change].slice(-MAX_CHANGES), redo: [] })
+		const key = historyKey(latest.current.job)
+		const undo = histories.current.get(key)?.undo ?? []
+		histories.current.set(key, { undo: [...undo, change].slice(-MAX_CHANGES), redo: [] })
 	}, [])
 
 	const setSegments = useCallback(
@@ -99,7 +102,7 @@ export function useEditHistory({
 					label: m.undo(),
 					onClick: () => {
 						// Clicking here can first save a line that was still open; that is not the one to undo.
-						const undo = histories.current.get(job.id)?.undo
+						const undo = histories.current.get(historyKey(latest.current.job))?.undo
 						if (undo?.[undo.length - 1] === change) step('undo')
 					},
 				},
@@ -122,7 +125,8 @@ export function useEditHistory({
 	)
 
 	// The toast speaks of the transcript it was shown over.
-	useEffect(() => () => void toast.dismiss(DELETED_TOAST), [job.id])
+	const currentKey = historyKey(job)
+	useEffect(() => () => void toast.dismiss(DELETED_TOAST), [currentKey])
 
 	useEffect(() => {
 		if (!enabled) return

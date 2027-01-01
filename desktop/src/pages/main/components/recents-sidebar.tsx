@@ -305,7 +305,7 @@ function SessionRow({ job, active, onOpen }: { job: Job; active: boolean; onOpen
 				: job.status === 'error'
 					? m.error()
 					: job.status === 'cancelled'
-						? m.cancel()
+						? m.cancelled()
 						: ''
 
 	return (

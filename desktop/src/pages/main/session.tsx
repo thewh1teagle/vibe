@@ -15,6 +15,7 @@ import { useRecordingController } from '~/providers/recording'
 import { usePreferenceProvider, type Preference } from '~/providers/preference'
 import { useAudioDownload } from '~/pages/home/hooks/use-audio-download'
 import { useRecording } from '~/pages/home/hooks/use-recording'
+import { hasUnsavedText } from './hooks/queue-engine'
 import { useDropTarget } from './hooks/use-drop-target'
 import { useSummaries, type Summaries } from './hooks/use-summaries'
 import { useTranscribeQueue, type TranscribeQueue } from './hooks/use-transcribe-queue'
@@ -46,7 +47,7 @@ export interface Session {
 	link: AudioDownload
 	collectingFolder: boolean
 	browse: () => Promise<void>
-	startNew: () => void
+	startNew: () => Promise<void>
 }
 
 const SessionContext = createContext<Session | null>(null)
@@ -187,7 +188,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		await enqueuePaths(picked, 'file')
 	}, [enqueuePaths])
 
-	const startNew = useCallback(() => {
+	const startNew = useCallback(async () => {
+		if (queue.jobs.some((job) => job.saveFailed) && !(await dialog.ask(m.transcriptNotSavedDiscard(), { kind: 'warning' }))) return
 		queue.reset()
 		setPanel('none')
 	}, [queue])
@@ -253,7 +255,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	// Results persist the moment they exist, so closing only warns when something would
 	// actually be lost: a run in flight, or finished results that never reached disk
 	// (saving disabled or failed).
-	const hasUnsavedResults = queue.jobs.some((job) => job.status === 'done' && !job.hydrated && !job.savedPath)
+	const hasUnsavedResults = queue.jobs.some(hasUnsavedText)
 	const recordingGuard = useMemo(
 		() => ({ isLive: () => isLive(recordingController.getSnapshot().phase), stopAndSave: recordingController.stopAndSave }),
 		[recordingController],
