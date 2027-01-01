@@ -255,6 +255,8 @@
 	"recordingRecoveredWarning": "रिकॉर्डिंग कम प्रोसेसिंग के साथ सहेजी गई",
 	"recordingDeviceMissingTitle": "रिकॉर्डिंग डिवाइस कनेक्ट नहीं है",
 	"recordingDeviceMissing": "“{name}” कनेक्ट नहीं है, इसलिए Vibe इसके बजाय “{fallback}” से रिकॉर्ड करता है। दोबारा कनेक्ट होने पर आपका चुना हुआ डिवाइस वापस आ जाएगा।",
+	"recordingDeviceNotOpenedTitle": "दूसरा माइक्रोफ़ोन रिकॉर्ड कर रहा है",
+	"recordingDeviceNotOpened": "“{name}” खोला नहीं जा सका, इसलिए Vibe इसके बजाय “{fallback}” से रिकॉर्ड करता है। कारण: {reason}",
 	"recordingName": "रिकॉर्डिंग का नाम",
 	"recordingNamePlaceholder": "जैसे टीम स्टैंडअप",
 	"projectsFolder": "प्रोजेक्ट फ़ोल्डर",

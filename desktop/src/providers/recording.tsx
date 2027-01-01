@@ -4,7 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { platform } from '@tauri-apps/plugin-os'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { resolveRecordingSources, warnDeviceFallback, type AudioDevice, type RecordingSourceChoice } from '~/lib/audio'
+import { resolveRecordingSources, warnDeviceFallback, warnStartFallbacks, type AudioDevice, type RecordingSourceChoice } from '~/lib/audio'
 import { CONFIG_KEYS } from '~/lib/config-keys'
 import { readConfig, writeConfigNow } from '~/lib/config-store'
 import { dictationSession } from '~/lib/dictation-session'
@@ -82,6 +82,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
 				error: (title, options) => void toast.error(title, { position: 'bottom-center', ...options }),
 			},
 			deviceFallback: warnDeviceFallback,
+			startFallbacks: warnStartFallbacks,
 			reportError: (message) => errorModalRef.current?.({ log: message, open: true }),
 			saveProject: (finish) => {
 				const current = preferenceRef.current

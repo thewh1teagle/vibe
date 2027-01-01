@@ -255,6 +255,8 @@
 	"recordingRecoveredWarning": "Aufnahme mit eingeschränkter Verarbeitung gespeichert",
 	"recordingDeviceMissingTitle": "Aufnahmegerät nicht verbunden",
 	"recordingDeviceMissing": "„{name}“ ist nicht verbunden, daher nimmt Vibe stattdessen mit „{fallback}“ auf. Ihre Auswahl kehrt zurück, sobald das Gerät wieder verbunden ist.",
+	"recordingDeviceNotOpenedTitle": "Ein anderes Mikrofon nimmt auf",
+	"recordingDeviceNotOpened": "„{name}“ konnte nicht geöffnet werden, daher nimmt Vibe stattdessen mit „{fallback}“ auf. Grund: {reason}",
 	"recordingName": "Aufnahmename",
 	"recordingNamePlaceholder": "z. B. Team-Standup",
 	"projectsFolder": "Projektordner",

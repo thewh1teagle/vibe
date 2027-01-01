@@ -255,6 +255,8 @@
 	"recordingRecoveredWarning": "일부 처리를 줄여 녹음을 저장했습니다",
 	"recordingDeviceMissingTitle": "녹음 장치가 연결되지 않음",
 	"recordingDeviceMissing": "“{name}”이(가) 연결되어 있지 않아 Vibe가 대신 “{fallback}”에서 녹음합니다. 다시 연결되면 선택한 장치로 돌아갑니다.",
+	"recordingDeviceNotOpenedTitle": "다른 마이크로 녹음 중",
+	"recordingDeviceNotOpened": "“{name}”을(를) 열 수 없어 Vibe가 대신 “{fallback}”에서 녹음합니다. 이유: {reason}",
 	"recordingName": "녹음 이름",
 	"recordingNamePlaceholder": "예: 팀 스탠드업",
 	"projectsFolder": "프로젝트 폴더",

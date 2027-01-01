@@ -255,6 +255,8 @@
 	"recordingRecoveredWarning": "Запись сохранена с ограниченной обработкой",
 	"recordingDeviceMissingTitle": "Устройство записи не подключено",
 	"recordingDeviceMissing": "«{name}» не подключено, поэтому Vibe записывает с «{fallback}». Ваш выбор вернётся, когда устройство снова подключится.",
+	"recordingDeviceNotOpenedTitle": "Записывает другой микрофон",
+	"recordingDeviceNotOpened": "Не удалось открыть «{name}», поэтому Vibe записывает с «{fallback}». Причина: {reason}",
 	"recordingName": "Название записи",
 	"recordingNamePlaceholder": "например, Планёрка",
 	"projectsFolder": "Папка проектов",

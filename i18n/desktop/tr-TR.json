@@ -255,6 +255,8 @@
 	"recordingRecoveredWarning": "Kayıt, sınırlı işlemeyle kaydedildi",
 	"recordingDeviceMissingTitle": "Kayıt cihazı bağlı değil",
 	"recordingDeviceMissing": "“{name}” bağlı değil, bu yüzden Vibe bunun yerine “{fallback}” cihazından kayıt yapıyor. Yeniden bağlandığında seçiminiz geri gelir.",
+	"recordingDeviceNotOpenedTitle": "Başka bir mikrofon kayıt yapıyor",
+	"recordingDeviceNotOpened": "“{name}” açılamadı, bu yüzden Vibe bunun yerine “{fallback}” cihazından kayıt yapıyor. Neden: {reason}",
 	"recordingName": "Kayıt Adı",
 	"recordingNamePlaceholder": "örn. Ekip Toplantısı",
 	"projectsFolder": "Projeler klasörü",

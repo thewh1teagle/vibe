@@ -255,6 +255,8 @@
 	"recordingRecoveredWarning": "Nahrávka byla uložena s omezeným zpracováním",
 	"recordingDeviceMissingTitle": "Nahrávací zařízení není připojeno",
 	"recordingDeviceMissing": "Zařízení „{name}“ není připojeno, proto Vibe nahrává z „{fallback}“. Vaše volba se obnoví po opětovném připojení.",
+	"recordingDeviceNotOpenedTitle": "Nahrává jiný mikrofon",
+	"recordingDeviceNotOpened": "Zařízení „{name}“ se nepodařilo otevřít, proto Vibe nahrává z „{fallback}“. Důvod: {reason}",
 	"recordingName": "Název nahrávky",
 	"recordingNamePlaceholder": "např. Týmový standup",
 	"projectsFolder": "Složka projektů",

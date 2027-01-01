@@ -255,6 +255,8 @@
 	"recordingRecoveredWarning": "Enregistrement sauvegardé avec un traitement réduit",
 	"recordingDeviceMissingTitle": "Périphérique d'enregistrement déconnecté",
 	"recordingDeviceMissing": "« {name} » n'est pas connecté : Vibe enregistre donc depuis « {fallback} ». Votre choix reviendra à sa reconnexion.",
+	"recordingDeviceNotOpenedTitle": "Un autre micro enregistre",
+	"recordingDeviceNotOpened": "Impossible d'ouvrir « {name} » : Vibe enregistre donc depuis « {fallback} ». Raison : {reason}",
 	"recordingName": "Nom de l'enregistrement",
 	"recordingNamePlaceholder": "ex. Point d'équipe",
 	"projectsFolder": "Dossier des projets",

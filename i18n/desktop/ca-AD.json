@@ -255,6 +255,8 @@
 	"recordingRecoveredWarning": "L'enregistrament s'ha desat amb processament reduït",
 	"recordingDeviceMissingTitle": "Dispositiu d'enregistrament desconnectat",
 	"recordingDeviceMissing": "«{name}» no està connectat, així que Vibe enregistra des de «{fallback}». La teva elecció es recuperarà quan es torni a connectar.",
+	"recordingDeviceNotOpenedTitle": "Està gravant un altre micròfon",
+	"recordingDeviceNotOpened": "No s'ha pogut obrir «{name}», així que Vibe enregistra des de «{fallback}». Motiu: {reason}",
 	"recordingName": "Nom de la gravació",
 	"recordingNamePlaceholder": "p. ex. Reunió d'equip",
 	"projectsFolder": "Carpeta de projectes",
