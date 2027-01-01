@@ -1,6 +1,7 @@
 //! Recording: capture every source to its own crash-safe files, mix them at Stop.
 //!
-//! - `engine`, `live`, `writer`, `finish`, `session`, `manifest`, `wav`, `status`, `io`: the core.
+//! - `engine`, `live`, `pause`, `gate`, `writer`, `finish`, `session`, `manifest`, `wav`, `status`,
+//!   `io`: the core.
 //!   No audio API and no Tauri in them; they run against a fake clock and filesystem in tests.
 //! - `capture`: the cpal streams. `mic_fallback`: what to try when a microphone does not open.
 //!   `linux`: what a PulseAudio/PipeWire server offers.
@@ -11,6 +12,7 @@
 pub mod capture;
 pub mod engine;
 pub mod finish;
+pub mod gate;
 pub mod io;
 // Compiled for tests everywhere, so its logic is checked on the machines that build it.
 #[cfg(any(target_os = "linux", test))]
@@ -19,6 +21,7 @@ pub mod linux;
 pub mod live;
 pub mod manifest;
 pub mod mic_fallback;
+pub mod pause;
 pub mod session;
 pub mod status;
 pub mod wav;
@@ -33,7 +36,7 @@ use capture::{Msg, StreamHandle};
 use engine::{Engine, LiveInfo, Phase};
 use eyre::{eyre, Result};
 use io::{Clock, RealClock, RealFs};
-use live::SessionWriter;
+use live::{Chunk, SessionWriter};
 use serde::Serialize;
 use status::{Event, Events, InterruptedRecording, SourceStatus};
 use std::path::Path;
@@ -83,6 +86,7 @@ impl Events for TauriEvents {
             Event::Status {
                 session_id,
                 elapsed_ms,
+                paused_ms,
                 sources,
             } => {
                 // The pre-3.4 meter event: the loudest source, to the main window.
@@ -90,7 +94,7 @@ impl Events for TauriEvents {
                 app.emit_to("main", "record_level", level.clamp(0.0, 1.0)).ok();
                 app.emit(
                     "record_status",
-                    serde_json::json!({ "sessionId": session_id, "elapsedMs": elapsed_ms, "sources": sources }),
+                    serde_json::json!({ "sessionId": session_id, "elapsedMs": elapsed_ms, "paused": paused_ms.is_some(), "pausedMs": paused_ms, "sources": sources }),
                 )
             }
             Event::Warning { session_id, warning } => {
@@ -312,6 +316,20 @@ pub fn stop(app: &AppHandle) {
     };
 }
 
+/// Pause or resume the live recording and return the state that results, which the caller shows:
+/// the recorder owns it, and a repeated or late request changes nothing.
+fn set_paused(app: &AppHandle, paused: bool) -> RecordingState {
+    let recorder = recorder(app);
+    if recorder.engine.set_paused(paused) {
+        tracing::info!("recording {}", if paused { "paused" } else { "resumed" });
+        // The writer thread brings the files up to date and tells every window.
+        if let Some(live) = lock(&recorder.live).as_ref() {
+            live.wake.send(Msg::Wake).ok();
+        }
+    }
+    current_state(&recorder)
+}
+
 /// The pre-3.4 way to stop: the `stop_record` event. Registered once, for the app's lifetime.
 fn listen_for_legacy_stop(app: &AppHandle, recorder: &Recorder) {
     if recorder.stop_listener.swap(true, Ordering::SeqCst) {
@@ -385,12 +403,21 @@ impl Session {
             Msg::Chunk {
                 source,
                 at_ns,
+                latency_ns,
                 data,
                 peak,
-            } => match stop_ns.filter(|stop_ns| at_ns > *stop_ns) {
-                Some(stop_ns) => writer.push_after_stop(source, stop_ns, at_ns, &data, peak),
-                None => writer.push(source, at_ns, &data, peak),
-            },
+            } => {
+                let chunk = Chunk {
+                    at_ns,
+                    latency_ns,
+                    data: &data,
+                    peak,
+                };
+                match stop_ns.filter(|stop_ns| at_ns > *stop_ns) {
+                    Some(stop_ns) => writer.push_chunk_after_stop(source, stop_ns, chunk),
+                    None => writer.push_chunk(source, chunk),
+                }
+            }
             Msg::Failure {
                 source,
                 failure,
@@ -407,6 +434,7 @@ impl Session {
         let engine = &recorder.engine;
         let mut last_tick_ns = 0u64;
         let mut last_status_ns = 0u64;
+        let mut told_paused = false;
         let exiting = loop {
             match rx.recv_timeout(TICK) {
                 Ok(message) => self.absorb(&mut writer, None, message),
@@ -424,13 +452,16 @@ impl Session {
                 let warnings = writer.tick(now_ns);
                 self.emit_warnings(warnings);
             }
-            if now_ns.saturating_sub(last_status_ns) >= STATUS_INTERVAL_NS {
+            let paused = writer.is_paused();
+            if paused != told_paused || now_ns.saturating_sub(last_status_ns) >= STATUS_INTERVAL_NS {
                 last_status_ns = now_ns;
+                told_paused = paused;
                 let sources = writer.status(now_ns);
                 *lock(&recorder.last_status) = sources.clone();
                 engine.events.emit(Event::Status {
                     session_id: self.info.id.clone(),
                     elapsed_ms: writer.elapsed_ms(now_ns),
+                    paused_ms: writer.paused_ms(now_ns),
                     sources,
                 });
             }
@@ -451,6 +482,8 @@ impl Session {
                 if let Ok(message) = rx.recv_timeout(Duration::from_millis(20)) {
                     self.absorb(&mut writer, Some(stop_ns), message);
                 }
+                let warnings = writer.settle(recorder.clock.now_ns());
+                self.emit_warnings(warnings);
             }
         }
         // Stop the callbacks, then write what they had already queued.
@@ -488,6 +521,13 @@ pub struct RecordingState {
     started_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     sources: Option<Vec<SourceStatus>>,
+    paused: bool,
+    /// How long the pause that is going on has lasted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    paused_ms: Option<u64>,
+    /// Recorded so far, without the pauses.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    elapsed_ms: Option<u64>,
 }
 
 #[tauri::command]
@@ -495,18 +535,35 @@ pub fn stop_recording(app_handle: AppHandle) {
     stop(&app_handle);
 }
 
+#[tauri::command]
+pub fn pause_recording(app_handle: AppHandle) -> RecordingState {
+    set_paused(&app_handle, true)
+}
+
+#[tauri::command]
+pub fn resume_recording(app_handle: AppHandle) -> RecordingState {
+    set_paused(&app_handle, false)
+}
+
 /// For a window that mounts while a recording is already running.
 #[tauri::command]
 pub fn recording_state(app_handle: AppHandle) -> RecordingState {
-    let recorder = recorder(&app_handle);
+    current_state(&recorder(&app_handle))
+}
+
+fn current_state(recorder: &Recorder) -> RecordingState {
     let (state, info) = match recorder.engine.current() {
         Phase::Idle | Phase::Starting => ("idle", None),
         Phase::Recording(info) => ("recording", Some(info)),
         Phase::Finishing(info) => ("finishing", Some(info)),
     };
     let sources = info.as_ref().map(|_| lock(&recorder.last_status).clone());
+    let (paused_ms, elapsed_ms) = recorder.engine.progress();
     RecordingState {
         state,
+        paused: paused_ms.is_some(),
+        paused_ms,
+        elapsed_ms: info.as_ref().map(|_| elapsed_ms),
         session_id: info.as_ref().map(|info| info.id.clone()),
         started_at: info.map(|info| info.started_at),
         sources,

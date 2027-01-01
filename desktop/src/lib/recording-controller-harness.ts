@@ -50,6 +50,8 @@ export function harness(
 	const startFallbacks = vi.fn()
 	const startImpl = vi.fn(async (_devices: AudioDevice[], _name: string | null): Promise<StartRecordOutcome> => ({ deviceFallbacks: [] }))
 	const stopImpl = vi.fn(async () => undefined)
+	const pauseImpl = vi.fn(async (): Promise<RecorderState> => ({ ...recorderState, paused: true }))
+	const resumeImpl = vi.fn(async (): Promise<RecorderState> => ({ ...recorderState, paused: false }))
 	const complete = vi.fn(async (_sessionId: string) => undefined)
 	const recover = vi.fn(async (_sessionId: string) => undefined)
 	const listInterrupted = vi.fn(async () => [] as Awaited<ReturnType<RecordingDeps['recorder']['listInterrupted']>>)
@@ -65,6 +67,8 @@ export function harness(
 		recorder: {
 			start: startImpl,
 			stop: stopImpl,
+			pause: pauseImpl,
+			resume: resumeImpl,
 			state: async () => {
 				options.onStateRead?.()
 				return recorderState
@@ -113,6 +117,8 @@ export function harness(
 		startFallbacks,
 		startImpl,
 		stopImpl,
+		pauseImpl,
+		resumeImpl,
 		complete,
 		recover,
 		listInterrupted,

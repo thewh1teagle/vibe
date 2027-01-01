@@ -24,6 +24,8 @@ struct MemFile {
     /// The first bytes of the file; the rest is only counted when `keep_bytes` is set.
     data: Vec<u8>,
     len: u64,
+    /// What a power cut would leave.
+    synced: u64,
 }
 
 #[derive(Default)]
@@ -124,13 +126,14 @@ impl FsFile for MemHandle {
     }
 
     fn sync_data(&mut self) -> io::Result<()> {
-        self.inner.lock().unwrap().step().and_then(|dying| {
-            if dying {
-                Err(io::Error::other("the process died during this sync"))
-            } else {
-                Ok(())
-            }
-        })
+        let mut inner = self.inner.lock().unwrap();
+        if inner.step()? {
+            return Err(io::Error::other("the process died during this sync"));
+        }
+        if let Some(file) = inner.files.get_mut(&self.path) {
+            file.synced = file.len;
+        }
+        Ok(())
     }
 }
 
@@ -165,6 +168,14 @@ impl MemFs {
         inner.crashed = false;
         inner.crash_at = None;
         inner.full_for = None;
+    }
+
+    /// The power goes: of every file only what was synced is left.
+    pub fn cut_power(&self) {
+        for file in self.inner.lock().unwrap().files.values_mut() {
+            file.len = file.synced;
+            file.data.truncate(file.synced as usize);
+        }
     }
 
     /// Make appends and creates fail under paths containing `marker`; `None` frees the disk.

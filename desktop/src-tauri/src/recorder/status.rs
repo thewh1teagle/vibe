@@ -108,6 +108,8 @@ pub enum Event {
     Status {
         session_id: String,
         elapsed_ms: u64,
+        /// How long the pause that is going on has lasted; `None` while recording.
+        paused_ms: Option<u64>,
         sources: Vec<SourceStatus>,
     },
     Warning {
@@ -158,6 +160,12 @@ impl Meter {
         if peak >= DIGITAL_SILENCE_PEAK {
             self.last_signal_ns = Some(at_ns);
         }
+    }
+
+    /// A buffer that was thrown away because the recording is paused: the device is alive, and
+    /// what it heard is not looked at.
+    pub fn on_dropped_chunk(&mut self, at_ns: u64) {
+        self.last_chunk_ns = Some(at_ns);
     }
 
     pub fn session_peak(&self) -> f32 {

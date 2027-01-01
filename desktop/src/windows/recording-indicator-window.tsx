@@ -1,12 +1,14 @@
-import { Square, X } from 'lucide-react'
+import { Pause, Play, Square, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { SegmentMeter, SourceIcon, isWarning, sourceNote, sourceNoteLabel, type SourceNote } from '~/components/recording-meter'
-import { formatElapsed, sourceLabel } from '~/lib/recording-messages'
+import { formatElapsed, pausedInfo, sourceLabel } from '~/lib/recording-messages'
 import {
 	clampLevel,
 	hideRecordingIndicator,
 	listenRecorder,
+	pauseRecording,
 	recordingState,
+	resumeRecording,
 	stopRecording,
 	type RecordWarningEvent,
 	type SourceRole,
@@ -23,9 +25,12 @@ interface IndicatorState {
 	sources: SourceStatus[]
 	problems: Partial<Record<SourceRole, Problem>>
 	saving: boolean
+	paused: boolean
+	/** How long it has been paused. Every status brings it up to date. */
+	pausedMs: number
 }
 
-const EMPTY: IndicatorState = { sessionId: null, sources: [], problems: {}, saving: false }
+const EMPTY: IndicatorState = { sessionId: null, sources: [], problems: {}, saving: false, paused: false, pausedMs: 0 }
 
 /** A `record_warning` that marks one source as certainly not recorded; anything else leaves it alone. */
 export function problemOf(warning: Pick<RecordWarningEvent, 'role' | 'kind'>): { role: SourceRole; problem: Problem } | null {
@@ -62,7 +67,7 @@ function Source({ role, note, level }: { role: SourceRole; note: SourceNote; lev
 
 /**
  * The floating pill shown while recording with the main window hidden: one meter per source, the
- * clock, Stop, and X. Rust creates, shows and hides the window; this only draws what the recorder
+ * clock, Pause, Stop, and X. Rust creates, shows and hides the window; this only draws what the recorder
  * reports. It never takes focus, so nothing here is focused on mount.
  */
 export default function RecordingIndicatorWindow() {
@@ -92,24 +97,29 @@ export default function RecordingIndicatorWindow() {
 			.then((initial) => {
 				if (cancelled || initial.state === 'idle') return
 				const startedAt = initial.startedAt ? new Date(initial.startedAt).getTime() : Number.NaN
-				setClock(Number.isNaN(startedAt) ? 0 : Math.max(0, Date.now() - startedAt), initial.state === 'recording')
+				const sinceStart = Number.isNaN(startedAt) ? 0 : Math.max(0, Date.now() - startedAt)
+				setClock(initial.elapsedMs ?? sinceStart, initial.state === 'recording' && !initial.paused)
 				setState((previous) => ({
 					...previous,
 					sessionId: initial.sessionId ?? null,
 					sources: initial.sources ?? [],
 					saving: initial.state === 'finishing',
+					paused: initial.paused === true,
+					pausedMs: initial.pausedMs ?? 0,
 				}))
 			})
 			.catch(console.error)
 		const unlisten = listenRecorder({
 			onStatus: (event) => {
-				setClock(Math.max(0, event.elapsedMs), true)
+				setClock(Math.max(0, event.elapsedMs), !event.paused)
 				// A new session starts clean: last recording's warnings are not this one's.
 				setState((previous) => ({
 					sessionId: event.sessionId,
 					sources: event.sources,
 					problems: previous.sessionId === event.sessionId ? previous.problems : {},
 					saving: false,
+					paused: event.paused === true,
+					pausedMs: event.pausedMs ?? 0,
 				}))
 			},
 			onWarning: (event) => {
@@ -148,6 +158,18 @@ export default function RecordingIndicatorWindow() {
 		const source = state.sources.find((candidate) => candidate.role === role)
 		return { role, note: sourceNote(role, source ? { state: source.state, problem: state.problems[role] } : undefined), level: clampLevel(source?.level) }
 	})
+	const paused = state.paused && !state.saving
+	const pauseLabel = paused ? m.recordingResume() : m.recordingPause()
+	const togglePause = () =>
+		void (paused ? resumeRecording() : pauseRecording())
+			.then((next) => {
+				if (next.state !== 'recording') return
+				if (next.elapsedMs !== undefined) clockRef.current = { elapsedMs: next.elapsedMs, at: Date.now(), running: !next.paused }
+				setState((previous) =>
+					previous.sessionId === next.sessionId ? { ...previous, paused: next.paused === true, pausedMs: next.pausedMs ?? 0 } : previous,
+				)
+			})
+			.catch(console.error)
 	const warning = notes.find((entry) => isWarning(entry.note))
 
 	return (
@@ -159,31 +181,58 @@ export default function RecordingIndicatorWindow() {
 			 */}
 			<div
 				role="status"
-				aria-label={m.recordingInProgress()}
+				aria-label={paused ? m.recordingPaused() : m.recordingInProgress()}
 				className={cn(
 					'flex h-12 w-full min-w-0 items-center gap-2.5 overflow-hidden rounded-full border bg-zinc-950 ps-3.5 pe-2 text-sm font-medium text-zinc-50 shadow-[0_12px_35px_rgba(0,0,0,0.32),0_2px_8px_rgba(0,0,0,0.22)]',
 					warning ? 'border-amber-400/80 ring-2 ring-amber-400/45' : 'border-white/10',
 				)}>
 				{/* Still between recordings: the window is only hidden, and an endless animation would go on. */}
-				<span
-					aria-hidden
-					className={cn(
-						'h-2.5 w-2.5 shrink-0 rounded-full bg-red-500 shadow-[0_0_0_4px_rgba(239,68,68,0.18)]',
-						state.sessionId && 'motion-safe:animate-pulse',
-					)}
-				/>
+				{paused ? (
+					<Pause aria-hidden className="h-3.5 w-3.5 shrink-0 fill-current text-amber-400" />
+				) : (
+					<span
+						aria-hidden
+						className={cn(
+							'h-2.5 w-2.5 shrink-0 rounded-full bg-red-500 shadow-[0_0_0_4px_rgba(239,68,68,0.18)]',
+							state.sessionId && 'motion-safe:animate-pulse',
+						)}
+					/>
+				)}
+				{/* No meters while paused: nothing is being recorded, and the word must not be missed.
+				    How long it has lasted reminds of a pause that was forgotten. */}
 				<span data-part="sources" className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden">
-					{notes.map((entry, index) => (
-						<span key={entry.role} className="flex min-w-0 items-center gap-2.5">
-							{index > 0 && <span aria-hidden className="h-5 w-px shrink-0 bg-white/12" />}
-							<Source role={entry.role} note={entry.note} level={state.saving ? 0 : entry.level} />
-						</span>
-					))}
+					{paused ? (
+						<>
+							<span title={pausedInfo(state.sources)} className="min-w-0 truncate text-amber-400">
+								{m.recordingPaused()}
+							</span>
+							<span data-part="paused-for" dir="ltr" className="shrink-0 font-mono text-[13px] tabular-nums text-amber-400">
+								{formatElapsed(Math.floor(state.pausedMs / 1000))}
+							</span>
+						</>
+					) : (
+						notes.map((entry, index) => (
+							<span key={entry.role} className="flex min-w-0 items-center gap-2.5">
+								{index > 0 && <span aria-hidden className="h-5 w-px shrink-0 bg-white/12" />}
+								<Source role={entry.role} note={entry.note} level={state.saving ? 0 : entry.level} />
+							</span>
+						))
+					)}
 				</span>
 				<span aria-hidden className="h-5 w-px shrink-0 bg-white/12" />
-				<span role="timer" dir="ltr" className="shrink-0 font-mono text-[13px] tabular-nums">
+				<span role="timer" dir="ltr" className={cn('shrink-0 font-mono text-[13px] tabular-nums', paused && 'text-zinc-400')}>
 					{formatElapsed(seconds)}
 				</span>
+				<button
+					type="button"
+					tabIndex={-1}
+					aria-label={pauseLabel}
+					title={pauseLabel}
+					disabled={state.saving}
+					onClick={togglePause}
+					className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/12 text-zinc-50 transition-colors duration-150 hover:bg-white/20 disabled:cursor-default disabled:opacity-60">
+					{paused ? <Play className="h-3 w-3 fill-current" /> : <Pause className="h-3 w-3 fill-current" />}
+				</button>
 				<button
 					type="button"
 					tabIndex={-1}

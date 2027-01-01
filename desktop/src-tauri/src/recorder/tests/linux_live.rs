@@ -96,6 +96,7 @@ fn system_audio_is_recorded_through_the_default_sinks_monitor() {
             at_ns,
             data,
             peak,
+            ..
         }) = rx.recv_timeout(Duration::from_millis(20))
         {
             chunks += 1;
