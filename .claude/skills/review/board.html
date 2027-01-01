@@ -89,7 +89,7 @@ pre mark { color: inherit; border-radius: 4px; padding: 2px 4px; background: col
 .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 24px; } .ask b { font-size: 17px; font-weight: 600; margin-inline-end: 8px; }
 .ask button { padding: 7px 14px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--line); } .ask button:hover { background: var(--hover); } .ask button.on { background: var(--ink); color: var(--paper); }
 #chat, .chat { flex: none; max-height: 30vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 14px 36px 2px; border-top: 1px solid var(--line); } #chat:empty { display: none; } #chat .options { align-self: flex-start; max-width: 100%; font-size: 14px; }
-#chat p, .chat p { margin: 0; width: fit-content; max-width: 76%; padding: 9px 15px; border-radius: 16px; background: var(--hover); white-space: pre-wrap; overflow-wrap: anywhere; } #chat .you, .chat .you { background: var(--ink); color: var(--paper); border-end-start-radius: 5px; } #chat .claude, .chat .claude { align-self: flex-end; border-end-end-radius: 5px; }
+#chat p, .chat p { margin: 0; width: fit-content; max-width: 76%; padding: 9px 15px; border-radius: 16px; background: var(--hover); white-space: pre-wrap; overflow-wrap: anywhere; } #chat .you, .chat .you { background: var(--ink); color: var(--paper); border-end-start-radius: 5px; } #chat .agent, .chat .agent { align-self: flex-end; border-end-end-radius: 5px; }
 #chat .busy, .chat .busy { display: flex; align-items: center; gap: 10px; color: var(--dim); } #chat .busy i, .chat .busy i { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--text); border-radius: 50%; animation: spin .8s linear infinite; }
 
 footer { padding: 12px 36px 24px; display: flex; gap: 10px; align-items: center; } footer:empty { display: none; }
@@ -118,14 +118,14 @@ footer .merge { background: var(--ink); color: var(--paper); font-weight: 600; p
 <aside id="talk" hidden></aside><button id="bubble"></button>
 <script>
 const WORDS = {
-	en: { agents: (n) => n === 1 ? '1 agent' : `${n} agents`, left: (n) => `~${n} min`, soon: 'almost there', round: 'Merged this round, agents at work, and when the last one should finish', drop: 'Remove the image', other: '✏️ Other…', bulk: (n) => `Approve the ${n} simple ones`, sure: (n) => `Approve these ${n}?`, cancel: 'Cancel', before: 'Before', after: 'After', ready: 'To review', busy: 'In progress', merged: 'Merged', done: 'Done', approve: 'Approve', approveHint: 'Claude merges it as soon as it can: after the PR below it, a conflict or a fix', queuedUp: 'Approved, merged when it is its turn', write: 'Write to Claude', check: 'Check & merge', checkHint: 'Another agent reviews it, fixes what it finds, and then it is merged', close: 'Close', next: 'Next', prev: 'Previous', empty: 'Nothing here',  answered: 'Claude answered', handling: 'Claude is on it', queued: 'Claude will see this when it is back', first: 'After', kinds: { all: 'All', feat: 'Features', fix: 'Fixes' }, later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to Claude',
-		listening: 'Claude gets your clicks', away: 'Claude is busy, clicks are kept', loading: 'Starting the app…', full: 'Whole window', zoom: 'Zoom in', clear: 'Nothing is waiting for you', preparing: 'Claude is still working on this one',
+	en: { agents: (n) => n === 1 ? '1 agent' : `${n} agents`, left: (n) => `~${n} min`, soon: 'almost there', round: 'Merged this round, agents at work, and when the last one should finish', drop: 'Remove the image', other: '✏️ Other…', bulk: (n) => `Approve the ${n} simple ones`, sure: (n) => `Approve these ${n}?`, cancel: 'Cancel', before: 'Before', after: 'After', ready: 'To review', busy: 'In progress', merged: 'Merged', done: 'Done', approve: 'Approve', approveHint: 'The agent merges it as soon as it can: after the PR below it, a conflict or a fix', queuedUp: 'Approved, merged when it is its turn', write: 'Write to the agent', check: 'Check & merge', checkHint: 'Another agent reviews it, fixes what it finds, and then it is merged', close: 'Close', next: 'Next', prev: 'Previous', empty: 'Nothing here',  answered: 'Answered', handling: 'The agent is on it', queued: 'The agent will see this when it is back', first: 'After', kinds: { all: 'All', feat: 'Features', fix: 'Fixes' }, later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to the agent',
+		listening: 'The agent gets your clicks', away: 'The agent is busy, clicks are kept', loading: 'Starting the app…', full: 'Whole window', zoom: 'Zoom in', clear: 'Nothing is waiting for you', preparing: 'The agent is still working on this one',
 		library: 'New dependency', decision: 'Decision', data: 'User data', deploy: 'Goes live on merge', risk: 'Risk', conflict: 'Conflict', instead: 'Instead of', decisions: 'Decisions', questions: 'Questions', checked: 'Tested', of: '/', nocode: 'These lines did not change', old: 'The code changed since it was judged', levels: { ok: 'Nothing surprising', look: 'Worth a look', stop: 'Do not merge' },
-		areas: { ui: 'UI', rust: 'Rust', engine: 'Engine', website: 'Website', ci: 'CI', tests: 'Tests', other: 'Other' }, alarms: { library: 'New library', permission: 'Permission', unsafe: 'unsafe', setting: 'New setting', network: 'Address' }, ci: { ok: 'CI passed', fail: 'CI failed', wait: 'CI running', none: '' }, you: 'You', claude: 'Claude', stale: 'This card changed. Look again.', failed: 'The board did not answer, so this was not sent.' },
-	he: { agents: (n) => n === 1 ? 'סוכן אחד' : `${n} סוכנים`, left: (n) => `~${n} דק׳`, soon: 'עוד רגע', round: 'כמה כבר מוזג, כמה סוכנים עובדים, ומתי האחרון צפוי לסיים', drop: 'להסיר את התמונה', other: '✏️ אחר…', bulk: (n) => `לאשר את ${n} הפשוטים`, sure: (n) => `לאשר את ${n} המסומנים?`, cancel: 'ביטול', before: 'לפני', after: 'אחרי', ready: 'לביקורת', busy: 'בעבודה', merged: 'מוזג', done: 'הסתיים', approve: 'לאשר', approveHint: 'Claude ימזג לבד ברגע שאפשר: אחרי ה-PR שלפניו, התנגשות או תיקון', queuedUp: 'אושר. ימוזג לבד בתורו', write: 'לכתוב ל-Claude', check: 'בדוק ומזג', checkHint: 'סוכן נוסף עובר, מתקן אם צריך, ואז זה ממוזג', close: 'סגירה', next: 'הבא', prev: 'הקודם', empty: 'אין כאן כלום',  answered: 'Claude ענה', handling: 'Claude מטפל בזה', queued: 'Claude יראה את זה כשיחזור', first: 'אחרי', kinds: { all: 'הכול', feat: 'פיצ׳רים', fix: 'תיקונים' }, later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה ל-Claude',
-		listening: 'Claude מקבל את הלחיצות', away: 'Claude עסוק, הלחיצות נשמרות', loading: 'מפעיל את האפליקציה…', full: 'כל החלון', zoom: 'התקרבות', clear: 'שום דבר לא מחכה לך', preparing: 'Claude עדיין עובד על זה',
+		areas: { ui: 'UI', rust: 'Rust', engine: 'Engine', website: 'Website', ci: 'CI', tests: 'Tests', other: 'Other' }, alarms: { library: 'New library', permission: 'Permission', unsafe: 'unsafe', setting: 'New setting', network: 'Address' }, ci: { ok: 'CI passed', fail: 'CI failed', wait: 'CI running', none: '' }, you: 'You', agent: 'Agent', talk: 'Chat', stale: 'This card changed. Look again.', failed: 'The board did not answer, so this was not sent.' },
+	he: { agents: (n) => n === 1 ? 'סוכן אחד' : `${n} סוכנים`, left: (n) => `~${n} דק׳`, soon: 'עוד רגע', round: 'כמה כבר מוזג, כמה סוכנים עובדים, ומתי האחרון צפוי לסיים', drop: 'להסיר את התמונה', other: '✏️ אחר…', bulk: (n) => `לאשר את ${n} הפשוטים`, sure: (n) => `לאשר את ${n} המסומנים?`, cancel: 'ביטול', before: 'לפני', after: 'אחרי', ready: 'לביקורת', busy: 'בעבודה', merged: 'מוזג', done: 'הסתיים', approve: 'לאשר', approveHint: 'הסוכן ימזג לבד ברגע שאפשר: אחרי ה-PR שלפניו, התנגשות או תיקון', queuedUp: 'אושר. ימוזג לבד בתורו', write: 'לכתוב לסוכן', check: 'בדוק ומזג', checkHint: 'סוכן נוסף עובר, מתקן אם צריך, ואז זה ממוזג', close: 'סגירה', next: 'הבא', prev: 'הקודם', empty: 'אין כאן כלום',  answered: 'התקבלה תשובה', handling: 'הסוכן מטפל בזה', queued: 'הסוכן יראה את זה כשיחזור', first: 'אחרי', kinds: { all: 'הכול', feat: 'פיצ׳רים', fix: 'תיקונים' }, later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה לסוכן',
+		listening: 'הסוכן מקבל את הלחיצות', away: 'הסוכן עסוק, הלחיצות נשמרות', loading: 'מפעיל את האפליקציה…', full: 'כל החלון', zoom: 'התקרבות', clear: 'שום דבר לא מחכה לך', preparing: 'הסוכן עדיין עובד על זה',
 		library: 'ספרייה חדשה', decision: 'החלטה', data: 'נתוני משתמשים', deploy: 'עולה לאוויר במיזוג', risk: 'סיכון', conflict: 'קונפליקט', instead: 'במקום', decisions: 'החלטות', questions: 'שאלות', checked: 'נבדק', of: '/', nocode: 'השורות האלה לא השתנו', old: 'הקוד השתנה מאז הביקורת', levels: { ok: 'אין הפתעות', look: 'שווה מבט', stop: 'לא למזג' },
-		areas: { ui: 'UI', rust: 'Rust', engine: 'מנוע', website: 'אתר', ci: 'CI', tests: 'בדיקות', other: 'אחר' }, alarms: { library: 'ספרייה חדשה', permission: 'הרשאה', unsafe: 'unsafe', setting: 'הגדרה חדשה', network: 'כתובת' }, ci: { ok: 'CI עבר', fail: 'CI נכשל', wait: 'CI רץ', none: '' }, you: 'אתה', claude: 'Claude', stale: 'הכרטיס השתנה. כדאי להסתכל שוב.', failed: 'הלוח לא ענה, אז זה לא נשלח.' },
+		areas: { ui: 'UI', rust: 'Rust', engine: 'מנוע', website: 'אתר', ci: 'CI', tests: 'בדיקות', other: 'אחר' }, alarms: { library: 'ספרייה חדשה', permission: 'הרשאה', unsafe: 'unsafe', setting: 'הגדרה חדשה', network: 'כתובת' }, ci: { ok: 'CI עבר', fail: 'CI נכשל', wait: 'CI רץ', none: '' }, you: 'אתה', agent: 'סוכן', talk: 'צ׳אט', stale: 'הכרטיס השתנה. כדאי להסתכל שוב.', failed: 'הלוח לא ענה, אז זה לא נשלח.' },
 }
 const $ = (id) => document.getElementById(id)
 const el = (tag, props = {}, ...kids) => { const node = Object.assign(document.createElement(tag), props); node.append(...kids.filter((kid) => kid != null && kid !== false)); return node }
@@ -265,7 +265,7 @@ addEventListener('message', (event) => {
 		// The scene clicked inside the app; the keyboard belongs to the board until the maintainer clicks there.
 		if (document.activeElement === entry.view) { entry.view.blur(); window.focus() }
 		entry.box.classList.remove('loading')
-		// Tell Claude when a scene or an arrow did not work, so the maintainer never has to.
+		// Tell the agent when a scene or an arrow did not work, so the maintainer never has to.
 		entry.problems = event.data.problems ?? []
 		const problems = [...frames.values()].filter((other) => other.item.id === entry.item.id).flatMap((other) => other.problems ?? [])
 		if (entry.side === 'after' || problems.length) void fetch('/api/act', { method: 'POST', headers: { 'X-Board': '1' }, body: JSON.stringify({ do: 'scene', id: entry.item.id, problems }) })
@@ -295,7 +295,7 @@ function visual(item) {
 	return sides
 }
 function tile(item) {
-	const last = item.thread?.at(-1), said = last?.who === 'claude' && last.text
+	const last = item.thread?.at(-1), said = last?.who === 'agent' && last.text
 	const box = el('button', { onclick: () => go(item.id) }, el('b', { textContent: item.title || item.id }), item.why && el('p', { className: 'why', textContent: item.why }),
 		['fixing', 'working'].includes(item.status) && said && el('p', { textContent: said }),
 		el('small', {}, last && !['merged', 'closed'].includes(item.status) && el('span', { className: said ? 'good' : 'warn', textContent: said ? T.answered : T.handling }), el('i', { className: `dot ${item.verdict?.level ?? ''}` }), item.pr ? `#${item.pr}` : item.minutes ? `~${item.minutes} ${T.minutes}` : '', item.pr && item.ci === 'fail' && el('span', { className: 'bad', textContent: T.ci.fail })))
@@ -472,7 +472,7 @@ function takesImages(input) {
 	}
 }
 const talks = (item) => item && !['merged', 'closed', 'approved'].includes(item.status)
-/** Answers in one click, written for this card: with Claude's last answer, or on the card itself. The rest is typed. */
+/** Answers in one click, written for this card: with the agent's last answer, or on the card itself. The rest is typed. */
 function chips(item, lines, waiting) {
 	const offered = lines.at(-1)?.options, asked = lines.filter((line) => line.who === 'you').map((line) => line.text)
 	const list = offered ?? (waiting ? [] : (item.replies ?? []).filter((text) => !asked.includes(text)))
@@ -480,12 +480,12 @@ function chips(item, lines, waiting) {
 	return el('div', { className: 'options' }, ...list.map((text) => el('button', { textContent: text, onclick: once(() => act({ do: 'comment', id: item.id, text })) })),
 		el('button', { textContent: T.other, onclick: () => document.querySelector('footer textarea').focus() }))
 }
-/** The talk about this card. It stays with it, and waits while Claude works. */
+/** The talk about this card. It stays with it, and waits while the agent works. */
 function chat(item) {
 	const box = $('chat'), lines = item?.thread ?? [], waiting = lines.at(-1)?.who === 'you' && !['merged', 'closed'].includes(item.status), key = JSON.stringify([item?.id, item?.status, item?.replies, lines, waiting, listening, state.unsent.includes(item?.id), state.lang])
 	if (box.dataset.key === key) return
 	box.dataset.key = key
-	box.replaceChildren(...lines.map((line) => bubble(line)), ...(waiting ? [el('p', { className: 'claude busy' }, el('i'), !listening && state.unsent.includes(item.id) ? T.queued : T.handling)] : []), ...(talks(item) ? [chips(item, lines, waiting)] : []))
+	box.replaceChildren(...lines.map((line) => bubble(line)), ...(waiting ? [el('p', { className: 'agent busy' }, el('i'), !listening && state.unsent.includes(item.id) ? T.queued : T.handling)] : []), ...(talks(item) ? [chips(item, lines, waiting)] : []))
 	box.scrollTop = box.scrollHeight
 }
 /** The talk about the whole round. A question opens it over whatever is on screen; a note only marks the button. */
@@ -494,7 +494,7 @@ function talk() {
 	const box = $('talk'), lines = state.talk ?? [], open = lines.some((line) => line.options && !line.choice)
 	if (heard !== null && lines.length < heard) heard = 0
 	if (heard === null) heard = lines.length
-	const fresh = lines.slice(heard).filter((line) => line.who === 'claude')
+	const fresh = lines.slice(heard).filter((line) => line.who === 'agent')
 	if (fresh.some((line) => line.options)) talking = true
 	unread = !talking && (unread || fresh.length > 0)
 	heard = lines.length
@@ -505,7 +505,7 @@ function talk() {
 		node.style.transformOrigin = document.dir === 'rtl' ? 'bottom left' : 'bottom right'
 		if (!calm.matches) node.animate([{ opacity: 0, transform: talking ? 'translateY(12px) scale(.85)' : 'scale(.7)' }, {}], { duration: talking ? 300 : 200, easing: SPRING })
 	}
-	$('bubble').replaceChildren(...(open || unread ? [el('i')] : []), 'Claude')
+	$('bubble').replaceChildren(...(open || unread ? [el('i')] : []), T.talk)
 	const waiting = lines.at(-1)?.who === 'you', key = JSON.stringify([lines, waiting, listening, state.unsent.includes(null), state.lang])
 	if (box.dataset.key === key) { if (opened) end(); return }
 	box.dataset.key = key
@@ -520,8 +520,8 @@ function talk() {
 	}
 	const list = el('div', { className: 'chat' }, ...lines.flatMap((line, index) => [bubble(line),
 		...(line.options ? [el('div', { className: 'options' }, ...line.options.map((option) => el('button', { className: line.choice === option ? 'on' : '', disabled: Boolean(line.choice), textContent: option, onclick: once(() => { talking = false; void act({ do: 'reply', line: index, text: option }) }) })), !line.choice && el('button', { textContent: T.other, onclick: () => input.focus() }))] : [])]),
-		...(waiting ? [el('p', { className: 'claude busy' }, el('i'), !listening && state.unsent.includes(null) ? T.queued : T.handling)] : []))
-	box.replaceChildren(el('h3', {}, 'Claude', el('button', { textContent: '✕', title: T.close, onclick: () => { talking = false; talk() } })), list, input.thumb ?? '', input)
+		...(waiting ? [el('p', { className: 'agent busy' }, el('i'), !listening && state.unsent.includes(null) ? T.queued : T.handling)] : []))
+	box.replaceChildren(el('h3', {}, T.talk, el('button', { textContent: '✕', title: T.close, onclick: () => { talking = false; talk() } })), list, input.thumb ?? '', input)
 	end()
 	if (had) input.focus()
 }

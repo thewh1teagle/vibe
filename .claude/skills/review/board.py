@@ -410,7 +410,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             root = build(side_sha(card, side)).resolve()
         except Exception as error:
-            # Reported like a broken scene, so Claude sees it and the frame does not wait forever.
+            # Reported like a broken scene, so the agent sees it and the frame does not wait forever.
             failed = json.dumps({"done": True, "rects": [], "problems": [f"build failed ({side}): {str(error)[:200]}"]}).replace("<", "\\u003c")
             page = f"<pre>{html.escape(str(error)[:1500])}</pre><script>parent.postMessage({failed}, '*')</script>"
             return self.reply(500, page.encode(), "text/html")
@@ -531,7 +531,7 @@ def put(source):
         for card in cards:
             old = find(state, card["id"])
             if card.get("changed"):  # said in the chat of the card, where it was asked for
-                card["thread"] = [*((old or {}).get("thread") or []), {"who": "claude", "text": card.pop("changed")}]
+                card["thread"] = [*((old or {}).get("thread") or []), {"who": "agent", "text": card.pop("changed")}]
             if old:
                 status = card.pop("status", None)
                 old.update(card)
@@ -557,13 +557,13 @@ def set_status(card_id, status, say, options=(), minutes=None):
         if minutes:
             work(state, card, minutes)
         if say:
-            card.setdefault("thread", []).append({"who": "claude", "text": say, **({"options": options} if options else {})})
+            card.setdefault("thread", []).append({"who": "agent", "text": say, **({"options": options} if options else {})})
     update(change)
 
 
 def say(text, options):
     def change(state):
-        state.setdefault("talk", []).append({"who": "claude", "text": text, **({"options": options} if options else {})})
+        state.setdefault("talk", []).append({"who": "agent", "text": text, **({"options": options} if options else {})})
     update(change)
 
 
