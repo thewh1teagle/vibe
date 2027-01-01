@@ -7,7 +7,7 @@ use tauri_plugin_store::StoreExt;
 
 const WINDOW_LABEL: &str = "dictation-indicator";
 const ENABLED_KEY: &str = "dictation_indicator_enabled";
-const WIDTH: f64 = 280.0;
+const WIDTH: f64 = 320.0;
 const HEIGHT: f64 = 64.0;
 const BOTTOM_MARGIN: f64 = 48.0;
 
@@ -18,6 +18,8 @@ pub struct DictationIndicatorPayload {
     pub status: String,
     pub output: Option<String>,
     pub message: Option<String>,
+    /// The microphone that records instead of the one that was asked for.
+    pub replacement_microphone: Option<String>,
 }
 
 #[derive(Default)]

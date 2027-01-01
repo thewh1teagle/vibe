@@ -16,6 +16,10 @@ pub struct AudioDevice {
     pub is_input: bool,
     pub id: String,
     pub name: String,
+    /// Set by the webview on a microphone nobody picked: the system default, which another
+    /// microphone may replace if it does not open. Absent means the user chose this device.
+    #[serde(default, skip_serializing)]
+    pub follows_default: bool,
 }
 
 /// What a listed cpal device needs to get a stable id: its backend id when cpal has one, else its
@@ -101,19 +105,21 @@ fn list_devices(host: &cpal::Host) -> Result<Vec<(Device, DeviceInfo)>> {
         .collect())
 }
 
-/// A requested device that was not connected, and the default device recorded instead.
+/// A requested device that is not being recorded, and the one recorded instead. Without a
+/// `reason` it was not connected and the system default stands in; with one it did not open.
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceFallback {
     pub requested: String,
     pub used: String,
     pub is_input: bool,
+    pub reason: Option<String>,
 }
 
 #[derive(Serialize, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct StartRecordOutcome {
-    /// Saved devices that were missing; the UI warns about each one.
+    /// Devices that were replaced; the UI warns about each one.
     pub device_fallbacks: Vec<DeviceFallback>,
 }
 
@@ -134,6 +140,7 @@ pub(crate) fn pick_device(host: &cpal::Host, requested: &AudioDevice) -> Result<
                 requested: requested.name.clone(),
                 used: device_name(&device),
                 is_input: requested.is_input,
+                reason: None,
             });
             if let Some(fallback) = &fallback {
                 tracing::warn!(
@@ -174,6 +181,7 @@ fn pulse_audio_devices(host: &cpal::Host) -> Result<Vec<AudioDevice>> {
                 is_input: entry.is_input,
                 id: entry.id,
                 name: entry.name,
+                follows_default: false,
             })
             .collect(),
     )
@@ -217,6 +225,7 @@ pub fn get_audio_devices() -> CommandResult<Vec<AudioDevice>> {
                 is_input: info.is_input,
                 id,
                 name: info.name,
+                follows_default: false,
             }
         })
         .collect();

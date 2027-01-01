@@ -38,11 +38,11 @@ describe('resolveRecordingSources', () => {
 	})
 
 	it('uses the system default of each direction when nothing was saved', () => {
-		expect(shortcut(all, { inputId: null, outputId: null }).devices).toEqual([builtIn, speakers])
+		expect(shortcut(all, { inputId: null, outputId: null }).devices).toEqual([{ ...builtIn, followsDefault: true }, speakers])
 	})
 
 	it('respects "None": the shortcut does not add a source the Record tab excludes', () => {
-		expect(shortcut(all, { inputId: null, outputId: '' }).devices).toEqual([builtIn])
+		expect(shortcut(all, { inputId: null, outputId: '' }).devices).toEqual([{ ...builtIn, followsDefault: true }])
 		expect(shortcut(all, { inputId: '', outputId: null }).devices).toEqual([speakers])
 		expect(shortcut(all, { inputId: '', outputId: '' }).devices).toEqual([])
 	})
@@ -82,7 +82,7 @@ describe('resolveRecordingSources', () => {
 				{ inputId: 'alsa:default', outputId: 'alsa:hw:CARD=PCH,DEV=0' },
 				{ platform: 'linux' },
 			)
-			expect(resolved.devices).toEqual([pulseMic, pulseSink])
+			expect(resolved.devices).toEqual([{ ...pulseMic, followsDefault: true }, pulseSink])
 			expect(resolved.missing).toEqual([])
 			expect(isLegacyLinuxDeviceId('alsa:default', 'linux')).toBe(true)
 			expect(isLegacyLinuxDeviceId('pulseaudio:x', 'linux')).toBe(false)
@@ -96,7 +96,7 @@ describe('resolveRecordingSources', () => {
 		it('reports no system audio when the list has no output entries (no sound server)', () => {
 			const resolved = resolveRecordingSources([pulseMic], { inputId: null, outputId: null }, { platform: 'linux' })
 			expect(resolved.systemAudioAvailable).toBe(false)
-			expect(resolved.devices).toEqual([pulseMic])
+			expect(resolved.devices).toEqual([{ ...pulseMic, followsDefault: true }])
 			expect(resolved.missing).toEqual([])
 			expect(resolveRecordingSources([pulseMic, pulseSink], { inputId: null, outputId: null }, { platform: 'linux' }).systemAudioAvailable).toBe(true)
 		})
