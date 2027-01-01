@@ -44,6 +44,23 @@ fn has_matching_extension(path: &Path, patterns: &[String]) -> bool {
         .any(|pattern| pattern.trim_start_matches('.').eq_ignore_ascii_case(extension))
 }
 
+/// How long a folder may take to answer before it counts as gone.
+const FOLDER_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Whether a folder is there right now. Asking about a share that lost its connection can hang for
+/// a minute, so the question runs off the main thread and no answer in time means no.
+#[tauri::command]
+pub async fn is_folder_available(path: PathBuf) -> bool {
+    answers_in_time(FOLDER_CHECK_TIMEOUT, move || path.is_dir()).await
+}
+
+async fn answers_in_time(limit: std::time::Duration, check: impl FnOnce() -> bool + Send + 'static) -> bool {
+    matches!(
+        tokio::time::timeout(limit, tokio::task::spawn_blocking(check)).await,
+        Ok(Ok(true))
+    )
+}
+
 #[tauri::command]
 pub fn get_path_dst(src: String, suffix: String) -> CommandResult<String> {
     let src = PathBuf::from(src);
@@ -180,8 +197,28 @@ fn macos_open_panel(extensions: &[String]) -> Option<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::has_matching_extension;
+    use super::{answers_in_time, has_matching_extension, is_folder_available};
     use std::path::Path;
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn only_a_folder_that_exists_is_available() {
+        let folder = std::env::temp_dir();
+        assert!(is_folder_available(folder.clone()).await);
+        assert!(!is_folder_available(folder.join("vibe-no-such-folder")).await);
+    }
+
+    #[tokio::test]
+    async fn a_folder_that_does_not_answer_counts_as_gone() {
+        let (release, blocked) = std::sync::mpsc::channel::<()>();
+        // Stands in for a dead network share: it only answers once the caller has given up.
+        let check = move || {
+            let _ = blocked.recv();
+            true
+        };
+        assert!(!answers_in_time(Duration::from_millis(20), check).await);
+        drop(release);
+    }
 
     #[test]
     fn matches_the_extension_whatever_its_case() {

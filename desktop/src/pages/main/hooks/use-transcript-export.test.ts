@@ -5,9 +5,12 @@ import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useTranscriptExport } from './use-transcript-export'
 
-const disk = vi.hoisted(() => ({ writeTextFile: vi.fn(), exists: vi.fn() }))
+const disk = vi.hoisted(() => ({ writeTextFile: vi.fn(), isFolderAvailable: vi.fn() }))
 const config = vi.hoisted(() => ({ values: {} as Record<string, unknown> }))
 
+vi.mock('@tauri-apps/api/core', () => ({
+	invoke: async (command: string, args: unknown) => (command === 'is_folder_available' ? disk.isFolderAvailable(args) : undefined),
+}))
 vi.mock('@tauri-apps/api/path', () => ({
 	dirname: async (path: string) => path.slice(0, path.lastIndexOf('/')),
 	downloadDir: async () => '/downloads',
@@ -15,7 +18,7 @@ vi.mock('@tauri-apps/api/path', () => ({
 }))
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({ writeText: vi.fn() }))
 vi.mock('@tauri-apps/plugin-dialog', () => ({ save: async ({ defaultPath }: { defaultPath: string }) => defaultPath }))
-vi.mock('@tauri-apps/plugin-fs', () => ({ writeTextFile: disk.writeTextFile, exists: disk.exists, writeFile: vi.fn() }))
+vi.mock('@tauri-apps/plugin-fs', () => ({ writeTextFile: disk.writeTextFile, writeFile: vi.fn() }))
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 vi.mock('~/lib/app', () => ({ openPath: vi.fn() }))
 vi.mock('~/lib/config-store', () => ({
@@ -49,15 +52,15 @@ describe('saving an export', () => {
 
 	it('suggests the folder of the last export', async () => {
 		config.values['transcript.exportFolder'] = '/work/notes'
-		disk.exists.mockResolvedValue(true)
+		disk.isFolderAvailable.mockResolvedValue(true)
 		await exporter().save()
 		expect(disk.writeTextFile).toHaveBeenCalledWith('/work/notes/talk.txt', 'Hello')
 		expect(config.values['transcript.exportFolder']).toBe('/work/notes')
 	})
 
 	it.each([
-		['is gone', () => disk.exists.mockResolvedValue(false)],
-		['cannot be checked', () => disk.exists.mockRejectedValue('forbidden path')],
+		['is gone or does not answer', () => disk.isFolderAvailable.mockResolvedValue(false)],
+		['cannot be checked', () => disk.isFolderAvailable.mockRejectedValue('command failed')],
 	])('goes back to Downloads when that folder %s', async (_, arrange) => {
 		vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 		config.values['transcript.exportFolder'] = '/Volumes/usb'

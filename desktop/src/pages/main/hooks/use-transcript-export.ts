@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core'
 import { dirname, downloadDir, join } from '@tauri-apps/api/path'
 import * as clipboard from '@tauri-apps/plugin-clipboard-manager'
 import * as dialog from '@tauri-apps/plugin-dialog'
@@ -35,7 +36,8 @@ interface UseTranscriptExportOptions {
 /** The folder of the last export while it is still there, then Downloads, then the transcript's own. */
 async function suggestedFolder(last: string | null, mediaPath: string) {
 	try {
-		if (last && (await fs.exists(last))) return last
+		// Not `fs.exists`: that runs on the main thread, where a dead network share freezes the window.
+		if (last && (await invoke<boolean>('is_folder_available', { path: last }))) return last
 	} catch (error) {
 		console.warn('failed to check the last export folder:', error)
 	}
