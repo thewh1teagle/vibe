@@ -260,7 +260,7 @@ mod platform {
     ///
     /// Enumerating every process is by far the most expensive thing this module does, so it is
     /// confined to the one case that needs the result: matching a browser window title to find
-    /// Meet. Zoom and Teams are identified by the consent-store key alone, and an idle machine
+    /// Meet or Cal Video. Zoom and Teams are identified by the consent-store key alone, and an idle machine
     /// never pays for it at all.
     ///
     /// A browser runs its executable once per tab and helper, and only one of those owns the

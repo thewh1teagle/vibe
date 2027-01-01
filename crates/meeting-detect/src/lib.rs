@@ -131,9 +131,9 @@ struct DetectionSnapshot {
     owners: Vec<&'static str>,
 }
 
-/// `scan_titles` enables the browser window-title lookup that identifies Meet and Cal Video. Callers that already
-/// know the answer, or that are willing to wait for the next scan, pass `false` to skip the most
-/// expensive part of a poll.
+/// `scan_titles` enables the browser window-title lookup that identifies Meet and Cal Video. Callers
+/// that already know the answer, or that are willing to wait for the next scan, pass `false` to skip
+/// the most expensive part of a poll.
 fn poll(scan_titles: bool) -> DetectionSnapshot {
     let usage = mic::current_usage();
     if !usage.active {
@@ -501,6 +501,37 @@ mod tests {
         assert_eq!(receiver.recv_timeout(Duration::from_secs(1)).unwrap(), meet);
         // Browser title loss is suppressed; the next emitted state is the stable mic release.
         assert!(!receiver.recv_timeout(Duration::from_secs(1)).unwrap().recording);
+    }
+
+    #[test]
+    fn a_held_cal_video_call_keeps_its_name_and_ends_with_the_microphone() {
+        let call = attributed(Source::CalVideo);
+        // The desktop app picks the name and icon by this.
+        assert_eq!(serde_json::to_value(&call).unwrap()["source"], "calvideo");
+        let mut polls = 0_u32;
+        let watcher = watch_with(Duration::from_millis(1), debounce(10, 50), {
+            let call = call.clone();
+            move |_| {
+                polls += 1;
+                // In the call, then in another tab for longer than the debounce, then hung up.
+                match polls {
+                    1 => snapshot(call.clone(), true),
+                    2..=6 => snapshot(MeetingState::inactive(), true),
+                    _ => snapshot(MeetingState::inactive(), false),
+                }
+            }
+        });
+
+        let started = Instant::now();
+        assert_eq!(watcher.recv_timeout(Duration::from_secs(5)).unwrap(), call);
+        assert_eq!(
+            watcher.recv_timeout(Duration::from_secs(5)).unwrap(),
+            MeetingState::inactive()
+        );
+        assert!(
+            started.elapsed() > Duration::from_millis(250),
+            "the tab switch ended the call"
+        );
     }
 
     #[test]

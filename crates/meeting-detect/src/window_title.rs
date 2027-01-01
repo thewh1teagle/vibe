@@ -13,9 +13,58 @@ pub(crate) fn is_meet_title(title: &str) -> bool {
     title == "Google Meet" || title.starts_with("Meet – ") || title.starts_with("Meet - ")
 }
 
-/// Cal Video titles its meeting page "Cal.com Video"; on Windows the browser appends its own name.
+/// What Cal.com's meeting page is titled: `${APP_NAME} Video`, in every language and without the
+/// booking's name. The app name is "Cal.com" on the hosted service and "Cal.diy" by default when
+/// self-hosted. Its other pages put the name last, as in "Cal Video | Cal.com".
+const CAL_VIDEO_TITLES: &[&str] = &["Cal.com Video", "Cal.diy Video"];
+
+/// The title is two plain words that an article or a search for them can start with too, so what
+/// follows has to be what a browser adds, not just anything.
 pub(crate) fn is_cal_video_title(title: &str) -> bool {
-    title.trim().starts_with("Cal.com Video")
+    // Edge writes its own name with a zero-width space in it.
+    let title = title.replace('\u{200b}', "");
+    // Chrome on macOS ends the title with a speaker while any tab plays sound, as a call does.
+    let title = title.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '🔊' | '🔇'));
+    CAL_VIDEO_TITLES
+        .iter()
+        .filter_map(|name| title.trim_start().strip_prefix(name))
+        .any(is_browser_suffix)
+}
+
+/// Whether `suffix` is only what a supported browser appends to the title of a page.
+fn is_browser_suffix(suffix: &str) -> bool {
+    // macOS browsers append nothing, except Firefox in a private window.
+    if matches!(
+        suffix,
+        "" | " - Google Chrome" | " - Brave" | " - Arc" | " — Private Browsing"
+    ) {
+        return true;
+    }
+    // "Page — Profile — Mozilla Firefox", the profile only when there are several.
+    if let Some((rest, browser)) = suffix.rsplit_once(" — ") {
+        return (browser.starts_with("Mozilla Firefox") || browser.starts_with("Firefox ")) && is_profile(rest, " — ");
+    }
+    // "Page and 3 more pages - Profile - Microsoft Edge", the count only when there are more tabs.
+    if let Some((rest, browser)) = suffix.rsplit_once(" - ") {
+        let profile = rest.find(" - ").unwrap_or(rest.len());
+        let (pages, profile) = rest.split_at(profile);
+        return browser.starts_with("Microsoft Edge") && (pages.is_empty() || is_page_count(pages)) && is_profile(profile, " - ");
+    }
+    false
+}
+
+/// Nothing, or one name behind `separator`.
+fn is_profile(text: &str, separator: &str) -> bool {
+    text.is_empty() || text.strip_prefix(separator).is_some_and(|name| !name.contains(separator))
+}
+
+/// Edge's " and 3 more pages" is translated, so only its shape is checked: a number between words.
+fn is_page_count(text: &str) -> bool {
+    let words: Vec<_> = text.split_whitespace().collect();
+    words.len() > 2
+        && words[1..words.len() - 1]
+            .iter()
+            .any(|word| word.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 fn source_for_title(title: &str) -> Option<Source> {
@@ -282,15 +331,66 @@ mod tests {
     }
 
     #[test]
-    fn recognizes_cal_video_titles_with_or_without_the_browser_suffix() {
-        assert!(is_cal_video_title("Cal.com Video"));
-        assert!(is_cal_video_title("Cal.com Video - Google Chrome"));
-        assert!(is_cal_video_title("Cal.com Video – Brave"));
-        assert!(!is_cal_video_title("No meeting found | Cal.com"));
-        assert!(!is_cal_video_title("Cal.com | Scheduling"));
-        assert_eq!(source_for_title("Cal.com Video"), Some(Source::CalVideo));
+    fn recognizes_cal_video_meetings_in_every_supported_browser() {
+        for title in [
+            // macOS: the page title alone, with Chrome's sound marker during the call.
+            "Cal.com Video",
+            "  Cal.com Video  ",
+            "Cal.com Video 🔊",
+            "Cal.com Video 🔇",
+            "Cal.com Video — Private Browsing",
+            // Windows and Linux.
+            "Cal.com Video - Google Chrome",
+            "Cal.com Video - Brave",
+            "Cal.com Video - Arc",
+            "Cal.com Video — Mozilla Firefox",
+            "Cal.com Video — Mozilla Firefox Private Browsing",
+            "Cal.com Video — Work — Mozilla Firefox",
+            "Cal.com Video — Firefox Developer Edition",
+            "Cal.com Video - Microsoft\u{200b} Edge",
+            "Cal.com Video - Personal - Microsoft\u{200b} Edge",
+            "Cal.com Video - [InPrivate] - Microsoft\u{200b} Edge",
+            "Cal.com Video and 3 more pages - Personal - Microsoft\u{200b} Edge",
+            "Cal.com Video und 12 weitere Seiten - Persönlich - Microsoft\u{200b} Edge",
+            // Self-hosted.
+            "Cal.diy Video",
+            "Cal.diy Video - Google Chrome",
+        ] {
+            assert!(is_cal_video_title(title), "{title}");
+            assert_eq!(source_for_title(title), Some(Source::CalVideo), "{title}");
+        }
+    }
+
+    #[test]
+    fn other_cal_com_pages_and_mentions_of_cal_video_are_not_meetings() {
+        for title in [
+            // Cal.com itself: the app page, the call's own before and after pages, booking, settings.
+            "Cal Video | Cal.com",
+            "No meeting found | Cal.com",
+            "This meeting has not started yet | Cal.com - Google Chrome",
+            "30 Min Meeting | Ada Lovelace | Cal.com",
+            "Bookings | Cal.com — Mozilla Firefox",
+            "Calendars | Cal.com",
+            "Settings | Cal.com - Personal - Microsoft\u{200b} Edge",
+            "Cal.com | Open Scheduling Infrastructure",
+            // Pages about it, including ones that start with the same words.
+            "Cal.com Video - Google Search",
+            "Cal.com Video - Google Search - Google Chrome",
+            "Cal.com Video - Google Search — Mozilla Firefox",
+            "Cal.com Video - Search - Personal - Microsoft\u{200b} Edge",
+            "Cal.com Video - YouTube 🔊",
+            "Cal.com Video - Brave Search",
+            "Cal.com Video — an open source alternative to Zoom",
+            "Cal.com Video: how to set it up - Google Chrome",
+            "Cal.com Video review - Brave",
+            "Cal.com Video 101 - Personal - Microsoft\u{200b} Edge",
+            "Cal.com Videos",
+            "How to use Cal.com Video - Google Chrome",
+            "Inbox (3) - Invitation: Cal.com Video - Gmail",
+        ] {
+            assert_eq!(source_for_title(title), None, "{title}");
+        }
         assert_eq!(source_for_title("Meet – Daily standup"), Some(Source::Meet));
-        assert_eq!(source_for_title("Inbox"), None);
     }
 
     #[test]

@@ -145,7 +145,8 @@ pub fn open_system_audio_settings() {
 }
 
 /// Screen Recording, on macOS, is what lets Vibe read a browser window's title — the only way a
-/// Google Meet call can be recognised. Zoom and Teams come from the process list and need nothing.
+/// Google Meet or Cal Video call can be recognised. Zoom and Teams come from the process list and
+/// need nothing.
 #[tauri::command]
 pub fn get_screen_recording_permission_status() -> PermissionStatus {
     #[cfg(target_os = "macos")]
