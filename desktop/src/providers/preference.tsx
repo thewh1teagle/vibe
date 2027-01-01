@@ -5,7 +5,7 @@ import * as config from '~/lib/config'
 import { DEFAULT_AUTO_EXPORT, type AutoExportSettings } from '~/lib/auto-export'
 import { CONFIG_KEYS } from '~/lib/config-keys'
 import { KEEP_AWAKE, startKeepAwake, stopKeepAwake } from '~/lib/keep-awake'
-import { usePersisted, writeConfigNow } from '~/lib/config-store'
+import { deleteConfig, usePersisted, writeConfigNow } from '~/lib/config-store'
 import { TextFormat } from '~/components/format-select'
 import { ModifyState } from '~/lib/types'
 import { supportedLanguages } from '~/lib/i18n'
@@ -40,12 +40,6 @@ export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
 	theme: 'light',
 	showTimestamps: false,
 	showSpeakers: true,
-}
-
-export interface AdvancedTranscribeOptions {
-	includeSubFolders: boolean
-	skipIfExists: boolean
-	saveNextToAudioFile: boolean
 }
 
 // Define the type of preference
@@ -98,9 +92,6 @@ export interface Preference {
 	setYtDlpLastUpdateCheck: ModifyState<number>
 	ytDlpDeclinedVersion: string | null
 	setYtDlpDeclinedVersion: ModifyState<string | null>
-
-	advancedTranscribeOptions: AdvancedTranscribeOptions
-	setAdvancedTranscribeOptions: ModifyState<AdvancedTranscribeOptions>
 
 	diarizeEnabled: boolean
 	setDiarizeEnabled: ModifyState<boolean>
@@ -245,11 +236,6 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	const [shouldCheckYtDlpVersion, setShouldCheckYtDlpVersion] = usePersisted<boolean>(CONFIG_KEYS.shouldCheckYtDlpVersion, true)
 	const [ytDlpLastUpdateCheck, setYtDlpLastUpdateCheck] = usePersisted<number>(CONFIG_KEYS.ytDlpLastUpdateCheck, 0)
 	const [ytDlpDeclinedVersion, setYtDlpDeclinedVersion] = usePersisted<string | null>(CONFIG_KEYS.ytDlpDeclinedVersion, null)
-	const [advancedTranscribeOptions, setAdvancedTranscribeOptions] = usePersisted<AdvancedTranscribeOptions>(CONFIG_KEYS.advancedOptions, {
-		includeSubFolders: false,
-		saveNextToAudioFile: true,
-		skipIfExists: true,
-	})
 
 	const [recentLanguages, setRecentLanguages] = usePersisted<{ code: string; ts: number }[]>(CONFIG_KEYS.recentLanguages, [])
 	const [diarizeEnabled, setDiarizeEnabled] = usePersisted<boolean>(CONFIG_KEYS.diarizeEnabled, false)
@@ -271,7 +257,15 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	const [gpuDevice, setGpuDevice] = usePersisted<number | null>(CONFIG_KEYS.gpuDevice, null)
 	const [noGpu, setNoGpu] = usePersisted<boolean>(CONFIG_KEYS.noGpu, false)
 	const [unloadTimeoutMinutes, setUnloadTimeoutMinutes] = usePersisted<number>(CONFIG_KEYS.unloadTimeoutMinutes, 5)
-	const [cpuVariant, setCpuVariant] = usePersisted<CpuVariant>(CONFIG_KEYS.cpuVariant, 'auto')
+	const [cpuVariant, setStoredCpuVariant] = usePersisted<CpuVariant>(CONFIG_KEYS.cpuVariant, 'auto')
+	const setCpuVariant: ModifyState<CpuVariant> = useCallback(
+		(value) => {
+			// The user's own choice outlives an update; only the app's fallback is undone by one.
+			deleteConfig(CONFIG_KEYS.cpuVariantFallback)
+			setStoredCpuVariant(value)
+		},
+		[setStoredCpuVariant],
+	)
 	const [saveTranscripts, setSaveTranscripts] = usePersisted<boolean>(CONFIG_KEYS.saveTranscripts, true)
 	const [meetingDetectionEnabled, setMeetingDetectionEnabled] = usePersisted<boolean>(CONFIG_KEYS.meetingDetectionEnabled, false)
 	const [autoTranscribeAfterRecording, setAutoTranscribeAfterRecording] = usePersisted<boolean>(CONFIG_KEYS.autoTranscribeAfterRecording, false)
@@ -439,8 +433,6 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 		setYtDlpDeclinedVersion,
 		autoExport,
 		setAutoExport,
-		advancedTranscribeOptions,
-		setAdvancedTranscribeOptions,
 		recentLanguages,
 		setRecentLanguages,
 		diarizeEnabled,

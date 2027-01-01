@@ -1,6 +1,6 @@
 ## Privacy Policy
 
-_Last updated: 2026-02-08_
+_Last updated: 2027-01-01_
 
 Thank you for choosing **Vibe**! We are committed to ensuring your privacy and data security. This policy outlines how **Vibe** handles data and user privacy.
 
@@ -16,8 +16,10 @@ Thank you for choosing **Vibe**! We are committed to ensuring your privacy and d
 
 **Vibe** collects anonymous, privacy-friendly analytics through [Aptabase](https://aptabase.com/) to help us identify and fix errors. This includes:
 
-- Event names (e.g. transcription started, failed)
-- Error messages (no file names or content)
+- Event names (e.g. transcription started, failed, model failed to load or download)
+- Error codes and messages, with file names and paths removed
+- Technical facts about a transcription: its length, how long it took, the file type (e.g. mp3), the engine, the name of a public model (never of your own model file), and whether the GPU or the CPU was used
+- A random ID for the installation and one for each transcription, not derived from you or your computer
 - OS name, app version, and country (coarse, no IP stored)
 
 No personal data, file contents, transcription text, or identifying information is ever collected. Analytics can be disabled at any time in **Settings**.

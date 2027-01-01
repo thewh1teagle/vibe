@@ -5,7 +5,7 @@
 //! the same file. Nothing here knows about the app, the models folder or what the file is — the
 //! caller verifies the finished file and decides what a failure means.
 
-use eyre::{eyre, Context};
+use eyre::eyre;
 use futures_util::StreamExt;
 use reqwest::header::{ACCEPT_ENCODING, CONTENT_RANGE, ETAG, IF_RANGE, LAST_MODIFIED, RANGE};
 use reqwest::StatusCode;
@@ -14,6 +14,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+
+use crate::recorder::io::is_disk_full;
 
 /// What to download and where.
 pub(super) struct Transfer<'a> {
@@ -28,6 +30,8 @@ pub(super) struct Transfer<'a> {
     pub hash_checked: bool,
     /// Ignore what is on disk and start over.
     pub from_zero: bool,
+    /// Bytes that can still be written to the drive of a folder; `None` when that is not known.
+    pub free_space: fn(&Path) -> Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -69,8 +73,18 @@ pub(super) enum TransferEnd {
 pub(super) enum TransferError {
     /// The connection kept failing. The `.part` is kept: the next try continues it.
     Interrupted(String),
+    /// The drive has no room for what is missing. The `.part` is kept here too.
+    DiskFull(DiskFull),
     /// Not a matter of trying again: every URL refused, or the disk did.
     Failed(eyre::Report),
+}
+
+/// How far a drive is from holding the rest of a download.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct DiskFull {
+    /// Bytes still to be written, when the size of the file is known.
+    pub needed: Option<u64>,
+    pub available: u64,
 }
 
 /// What the server said about the file a `.part` belongs to, for downloads with no hash to check.
@@ -168,6 +182,7 @@ enum Attempt {
     Restart(String),
     /// This URL answered that it will not serve the file.
     Rejected(StatusCode),
+    DiskFull(DiskFull),
     Fatal(eyre::Report),
 }
 
@@ -222,6 +237,7 @@ pub(super) async fn transfer(
         let (progressed, reason) = match attempt {
             Attempt::Done => return Ok(TransferEnd::Completed { resumed }),
             Attempt::Fatal(report) => return Err(TransferError::Failed(report)),
+            Attempt::DiskFull(full) => return Err(TransferError::DiskFull(full)),
             Attempt::Rejected(status) => {
                 tracing::warn!("download source {} of {} answered {status}", url_index + 1, job.urls.len());
                 rejected[url_index] = Some(status);
@@ -330,6 +346,7 @@ async fn attempt(
         .get(CONTENT_RANGE)
         .and_then(|value| value.to_str().ok())
         .and_then(parse_content_range);
+    let mut new_meta = None;
     let total = match status {
         StatusCode::PARTIAL_CONTENT => {
             let Some((Some(start), total)) = content_range else {
@@ -356,21 +373,20 @@ async fn attempt(
                 }
             }
             if !job.hash_checked {
-                let header = |name| {
-                    response
-                        .headers()
-                        .get(name)
-                        .and_then(|value| value.to_str().ok())
-                        .map(str::to_string)
-                };
-                write_meta(
-                    partial,
-                    &PartMeta {
+                new_meta = Some({
+                    let header = |name| {
+                        response
+                            .headers()
+                            .get(name)
+                            .and_then(|value| value.to_str().ok())
+                            .map(str::to_string)
+                    };
+                    PartMeta {
                         url: url.to_string(),
                         etag: header(ETAG),
                         last_modified: header(LAST_MODIFIED),
-                    },
-                );
+                    }
+                });
             }
             job.expected_size.or(response.content_length().filter(|length| *length > 0))
         }
@@ -398,9 +414,40 @@ async fn attempt(
         status => return Attempt::Rejected(status),
     };
 
+    // Before anything on disk is touched, so that what an earlier run left can still be continued.
+    if let (Some(total), Some(free)) = (total, partial.parent().and_then(job.free_space)) {
+        // Starting over gives back the room the old bytes take.
+        let reclaimed = if offset == 0 {
+            std::fs::metadata(partial).map_or(0, |metadata| metadata.len())
+        } else {
+            0
+        };
+        let needed = total.saturating_sub(offset);
+        let available = free.saturating_add(reclaimed);
+        if needed > available {
+            return Attempt::DiskFull(DiskFull {
+                needed: Some(needed),
+                available,
+            });
+        }
+    }
+    // The drive can still fill up on the way, from this download or from anything else.
+    let write_failed = |error: std::io::Error, on_disk: u64, what: &str| {
+        if is_disk_full(&error) {
+            return Attempt::DiskFull(DiskFull {
+                needed: total.map(|total| total.saturating_sub(on_disk)),
+                available: partial.parent().and_then(crate::disk_space::free_now).unwrap_or(0),
+            });
+        }
+        Attempt::Fatal(eyre::Report::new(error).wrap_err(format!("{what} {}", partial.display())))
+    };
+
+    if let Some(meta) = new_meta {
+        write_meta(partial, &meta);
+    }
     if offset == 0 {
         if let Err(error) = truncate(partial) {
-            return Attempt::Fatal(eyre::Report::new(error).wrap_err(format!("Failed to create file {}", partial.display())));
+            return write_failed(error, 0, "Failed to create file");
         }
     }
     let mut file = match std::fs::OpenOptions::new().append(true).open(partial) {
@@ -423,9 +470,7 @@ async fn attempt(
             Ok(Some(Err(error))) => break Some(format!("{error:#}")),
             Ok(Some(Ok(chunk))) => {
                 if let Err(error) = file.write_all(&chunk) {
-                    return Attempt::Fatal(
-                        eyre::Report::new(error).wrap_err(format!("Error while writing to file {}", partial.display())),
-                    );
+                    return write_failed(error, on_disk, "Error while writing to file");
                 }
                 on_disk += chunk.len() as u64;
                 *received += chunk.len() as u64;
@@ -445,8 +490,8 @@ async fn attempt(
     };
     // What arrived stays on disk either way: the next request continues after it.
     let flushed = file.flush().and_then(|()| file.sync_all());
-    if let Err(error) = flushed.context(format!("Failed to flush file {} to disk", partial.display())) {
-        return Attempt::Fatal(error);
+    if let Err(error) = flushed {
+        return write_failed(error, on_disk, "Failed to flush to disk the file");
     }
     let progressed = on_disk > offset;
     if let Some(reason) = interruption {

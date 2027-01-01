@@ -37,7 +37,7 @@ export default function DictationIndicatorWindow() {
 		transcribing: { icon: <LoaderCircle className="h-4 w-4 animate-spin text-blue-400" />, label: m.dictationIndicatorTranscribing() },
 		completed: {
 			icon: <Check className="h-4 w-4 text-emerald-400" />,
-			label: state.output === 'type' ? m.dictationIndicatorInserted() : m.dictationIndicatorCopied(),
+			label: state.output === 'type' || state.output === 'both' ? m.dictationIndicatorInserted() : m.dictationIndicatorCopied(),
 		},
 		error: { icon: <AlertTriangle className="h-4 w-4 text-red-400" />, label: state.message || m.dictationIndicatorError() },
 	}[state.status]
@@ -48,7 +48,14 @@ export default function DictationIndicatorWindow() {
 				<img src={logoUrl} alt="" className="h-6 w-6 shrink-0 rounded-full" />
 				<span className="h-5 w-px bg-white/12" />
 				<span className="shrink-0">{content.icon}</span>
-				<span className="truncate">{content.label}</span>
+				{state.status === 'recording' && state.replacementMicrophone ? (
+					<span className="min-w-0 text-xs leading-4">
+						<span className="block truncate text-amber-300">{m.recordingDeviceNotOpenedTitle()}</span>
+						<bdi className="block truncate text-zinc-400">{state.replacementMicrophone}</bdi>
+					</span>
+				) : (
+					<span className="truncate">{content.label}</span>
+				)}
 			</div>
 		</div>
 	)

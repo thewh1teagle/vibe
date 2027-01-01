@@ -9,7 +9,7 @@ export const serverErrorCodes = {
 	OUT_OF_MEMORY: 'out_of_memory',
 	/** A GPU backend failure; the backend retries the run once on the CPU by itself. */
 	GPU_ERROR: 'gpu_error',
-	/** No space left for the converted audio. Nothing queued behind it can run either. */
+	/** No space left: for the converted audio, where nothing queued behind it can run either, or for a download. */
 	DISK_FULL: 'disk_full',
 	/** The engine binary is not on disk (usually quarantined by antivirus software). */
 	SERVER_BINARY_MISSING: 'server_binary_missing',
@@ -76,4 +76,17 @@ export function isDownloadInterrupted(error: unknown): boolean {
 	if (errorCodeOf(error) === serverErrorCodes.DOWNLOAD_INTERRUPTED) return true
 	const text = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
 	return text.includes(serverErrorCodes.DOWNLOAD_INTERRUPTED)
+}
+
+/** What `download_model` reports about a drive without room for the rest of the file. Sizes in bytes. */
+export interface DownloadDiskFull {
+	/** `null` when the server never said how large the file is. */
+	needed: number | null
+	available: number
+	folder: string
+}
+
+/** The details of a download that stopped on a full disk. The partial file is kept, so a retry resumes. */
+export function downloadDiskFull(error: unknown): DownloadDiskFull | null {
+	return errorCodeOf(error) === serverErrorCodes.DISK_FULL && typeof (error as { folder?: unknown }).folder === 'string' ? (error as DownloadDiskFull) : null
 }

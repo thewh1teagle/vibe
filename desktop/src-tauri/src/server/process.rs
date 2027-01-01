@@ -1,4 +1,4 @@
-use super::exit::{death_detail, describe_exit, exit_hint, is_illegal_instruction, DeathPhase};
+use super::exit::{death_detail, describe_exit, exit_hint, is_illegal_instruction, is_killed, DeathPhase};
 use super::{LoadError, ReadySignal, ServerProcess, StderrTail};
 use crate::cmd::config::CpuVariant;
 use eyre::{bail, Context, ContextCompat, Result};
@@ -271,6 +271,11 @@ impl ServerProcess {
         self.exit_status().is_some_and(is_illegal_instruction)
     }
 
+    /// Stopped by the system rather than by a fault of its own.
+    pub fn was_killed(&mut self) -> bool {
+        self.exit_status().is_some_and(is_killed)
+    }
+
     /// Bounded wait for the collector to reach EOF before snapshotting: the child
     /// being reaped does not mean its output has been read yet.
     async fn stderr_after_exit(&self) -> String {
@@ -307,6 +312,20 @@ impl ServerProcess {
         Some(format!("{context}{detail}"))
     }
 
+    /// Whether the server answers a load that allows the GPU with the CPU copy it already holds.
+    /// It does for the same model and device, until its unload timeout drops the copy.
+    async fn keeps_cpu_copy(&self, path: &str, gpu_device: Option<i32>) -> bool {
+        let same_on_cpu = self.loaded_model.as_ref().is_some_and(|model| {
+            // The server reads a missing device as -1.
+            !model.gpu && model.path == path && model.gpu_device.unwrap_or(-1) == gpu_device.unwrap_or(-1)
+        });
+        if !same_on_cpu {
+            return false;
+        }
+        let ready = self.client.get(format!("{}/ready", self.base_url())).send().await;
+        ready.is_ok_and(|response| response.status().is_success())
+    }
+
     /// Load a model. The error says what the server answered (its code decides whether a CPU
     /// fallback makes sense) or that the process died under the load.
     pub async fn load_model(&mut self, path: &str, gpu_device: Option<i32>, no_gpu: bool) -> Result<(), LoadError> {
@@ -319,11 +338,17 @@ impl ServerProcess {
         if no_gpu {
             body["no_gpu"] = serde_json::json!(true);
         }
+        let gpu = !no_gpu && !self.keeps_cpu_copy(path, gpu_device).await;
 
+        let phase = if no_gpu {
+            DeathPhase::LoadingOnCpu
+        } else {
+            DeathPhase::Loading
+        };
         let mut last_error = None;
         for attempt in 0..3 {
             if attempt > 0 {
-                if let Some(report) = self.death_report(DIED, DeathPhase::Loading).await {
+                if let Some(report) = self.death_report(DIED, phase).await {
                     return Err(LoadError::died(report));
                 }
                 tracing::debug!("retrying load_model (attempt {})", attempt + 1);
@@ -335,7 +360,7 @@ impl ServerProcess {
                     self.loaded_model = Some(super::LoadedModel {
                         path: path.to_string(),
                         gpu_device,
-                        gpu: !no_gpu,
+                        gpu,
                     });
                     return Ok(());
                 }
@@ -347,7 +372,7 @@ impl ServerProcess {
             }
         }
 
-        if let Some(report) = self.death_report(DIED, DeathPhase::Loading).await {
+        if let Some(report) = self.death_report(DIED, phase).await {
             return Err(LoadError::died(report));
         }
         let mut message = format!(
@@ -489,5 +514,59 @@ mod confine_tests {
         let mut cmd = Command::new("vibe-server");
         confine_child(&mut cmd, Path::new("vibe-server"), Path::new("/staging"));
         assert_eq!(cmd.get_current_dir(), None);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod load_tests {
+    use super::{build_client, ServerProcess, StderrTail};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::process::Command;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    /// A server that accepts every load, and is ready for as long as `holds_model` says.
+    fn server(holds_model: Arc<AtomicBool>) -> ServerProcess {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut request = [0u8; 4096];
+                let length = stream.read(&mut request).unwrap_or(0);
+                let unloaded = request[..length].starts_with(b"GET /ready") && !holds_model.load(Ordering::Relaxed);
+                let status = if unloaded { "503 Service Unavailable" } else { "200 OK" };
+                let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            }
+        });
+        ServerProcess {
+            port,
+            unload_timeout_minutes: 5,
+            cpu_variant: crate::cmd::config::CpuVariant::Auto,
+            child: Command::new("/bin/sh").args(["-c", "exec sleep 30"]).spawn().unwrap(),
+            exit_status: None,
+            client: build_client().unwrap(),
+            stderr_buf: Arc::new(Mutex::new(StderrTail::default())),
+            loaded_model: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cpu_copy_the_server_kept_is_not_called_gpu() {
+        let holds_model = Arc::new(AtomicBool::new(true));
+        let mut server = server(holds_model.clone());
+        let mut loads_on_gpu = async |path: &str, device: Option<i32>, no_gpu: bool| {
+            server.load_model(path, device, no_gpu).await.unwrap();
+            server.loaded_model().unwrap().gpu
+        };
+        assert!(loads_on_gpu("/m/a.bin", None, false).await);
+        assert!(!loads_on_gpu("/m/a.bin", None, true).await, "the fallback");
+        assert!(!loads_on_gpu("/m/a.bin", None, false).await, "the next run");
+        assert!(!loads_on_gpu("/m/a.bin", Some(-1), false).await, "and every later one");
+        assert!(loads_on_gpu("/m/b.bin", None, false).await, "another model is loaded anew");
+
+        assert!(!loads_on_gpu("/m/b.bin", None, true).await);
+        holds_model.store(false, Ordering::Relaxed);
+        assert!(loads_on_gpu("/m/b.bin", None, false).await, "the copy was unloaded");
     }
 }
