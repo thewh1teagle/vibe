@@ -1,3 +1,10 @@
+//! The floating dictation indicator: shows what a dictation is doing, never takes focus.
+//!
+//! The commands only record what was asked and then have the main thread make the window match
+//! ([`apply`]). They must stay async. A sync command runs on the main thread inside a WebView2
+//! event handler, and building a webview there never returns on Windows
+//! (<https://github.com/tauri-apps/wry/issues/583>): the whole app would freeze.
+
 use crate::cmd::config::config_store;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -9,7 +16,7 @@ const WIDTH: f64 = 320.0;
 const HEIGHT: f64 = 64.0;
 const BOTTOM_MARGIN: f64 = 48.0;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DictationIndicatorPayload {
     pub session_id: u64,
@@ -20,9 +27,61 @@ pub struct DictationIndicatorPayload {
     pub replacement_microphone: Option<String>,
 }
 
+/// What was asked for last. [`apply`] reads it when it runs, so a request that was overtaken
+/// before its turn on the main thread leaves no trace on screen.
+#[derive(Default)]
+struct Requests {
+    current: Option<DictationIndicatorPayload>,
+}
+
+/// What the window has to look like now.
+#[derive(Debug, PartialEq)]
+enum Target {
+    /// Turned off in Settings: no window.
+    Closed,
+    /// Nothing to say: the window is ready, out of sight.
+    Hidden,
+    Shown(DictationIndicatorPayload),
+}
+
+impl Requests {
+    fn show(&mut self, state: DictationIndicatorPayload) {
+        self.current = Some(state);
+    }
+
+    /// False when another session has taken the indicator over: its state stays.
+    fn hide(&mut self, session_id: u64) -> bool {
+        let ours = self.current.as_ref().is_some_and(|state| state.session_id == session_id);
+        if ours {
+            self.current = None;
+        }
+        ours
+    }
+
+    /// Turning the indicator off also forgets its state, so turning it on again shows nothing old.
+    fn target(&mut self, enabled: bool) -> Target {
+        if !enabled {
+            self.current = None;
+            return Target::Closed;
+        }
+        self.current.clone().map_or(Target::Hidden, Target::Shown)
+    }
+}
+
 #[derive(Default)]
 pub struct DictationIndicatorRuntime {
-    current: Mutex<Option<DictationIndicatorPayload>>,
+    /// Held only to read or change the value, never while touching a window: building one runs the
+    /// message loop on Windows, and a command that arrives meanwhile takes this lock on the same
+    /// thread.
+    requests: Mutex<Requests>,
+}
+
+fn with_requests<T>(app: &tauri::AppHandle, work: impl FnOnce(&mut Requests) -> T) -> Result<T, String> {
+    app.state::<DictationIndicatorRuntime>()
+        .requests
+        .lock()
+        .map(|mut requests| work(&mut requests))
+        .map_err(|error| error.to_string())
 }
 
 pub fn is_enabled(app: &tauri::AppHandle) -> bool {
@@ -112,53 +171,42 @@ fn position_window(app: &tauri::AppHandle, window: &WebviewWindow) -> Result<(),
     Ok(())
 }
 
-#[tauri::command]
-pub fn get_dictation_indicator_enabled(app: tauri::AppHandle) -> bool {
-    is_enabled(&app)
+/// Make the window match the last request. Main thread only, which is also what keeps two requests
+/// from building the window twice: the event loop runs one of these at a time, and none while
+/// `initialize` is building it.
+fn apply(app: &tauri::AppHandle) -> Result<(), String> {
+    let enabled = is_enabled(app);
+    let target = with_requests(app, |requests| requests.target(enabled))?;
+    let window = app.get_webview_window(WINDOW_LABEL);
+    match (target, window) {
+        (Target::Closed, Some(window)) => window.close().map_err(|error| error.to_string()),
+        (Target::Closed, None) => Ok(()),
+        (Target::Hidden, Some(window)) => window.hide().map_err(|error| error.to_string()),
+        (Target::Hidden, None) => create_window(app).map(|_| ()),
+        (Target::Shown(state), Some(window)) => show_window(app, &window, state),
+        (Target::Shown(state), None) => show_window(app, &create_window(app)?, state),
+    }
 }
 
-#[tauri::command]
-pub fn set_dictation_indicator_enabled(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
-    let store = config_store(&app).map_err(|error| error.to_string())?;
-    store.set(ENABLED_KEY, serde_json::Value::Bool(enabled));
-    crate::cmd::config::save_store(&app).map_err(|error| error.to_string())?;
-    if !enabled {
-        *app.state::<DictationIndicatorRuntime>()
-            .current
-            .lock()
-            .map_err(|error| error.to_string())? = None;
-        if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
-            window.close().map_err(|error| error.to_string())?;
-        }
-    } else if app.get_webview_window(WINDOW_LABEL).is_none() {
-        create_window(&app)?;
-    }
-    Ok(())
+/// Run [`apply`] from the event loop and wait for its result. Fails, rather than waits forever,
+/// when the app quits first.
+///
+/// Only for async commands: called on the main thread, `run_on_main_thread` would run it in place.
+async fn update_window(app: &tauri::AppHandle) -> Result<(), String> {
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = sender.send(apply(&handle));
+    })
+    .map_err(|error| error.to_string())?;
+    receiver.await.map_err(|error| error.to_string())?
 }
 
-#[tauri::command]
-pub fn show_dictation_indicator(app: tauri::AppHandle, state: DictationIndicatorPayload) -> Result<(), String> {
-    tracing::info!(
-        "Showing dictation indicator: status={}, session={}",
-        state.status,
-        state.session_id
-    );
-    if !is_enabled(&app) {
-        tracing::info!("Dictation indicator show skipped because it is disabled");
-        return Ok(());
-    }
-    *app.state::<DictationIndicatorRuntime>()
-        .current
-        .lock()
-        .map_err(|error| error.to_string())? = Some(state.clone());
-    let window = match app.get_webview_window(WINDOW_LABEL) {
-        Some(window) => window,
-        None => create_window(&app)?,
-    };
+fn show_window(app: &tauri::AppHandle, window: &WebviewWindow, state: DictationIndicatorPayload) -> Result<(), String> {
     window
         .set_size(LogicalSize::new(WIDTH, HEIGHT))
         .map_err(|error| error.to_string())?;
-    if let Err(error) = position_window(&app, &window) {
+    if let Err(error) = position_window(app, window) {
         tracing::error!("Could not position dictation indicator: {error}");
     }
     window.show().map_err(|error| error.to_string())?;
@@ -188,12 +236,41 @@ pub fn show_dictation_indicator(app: tauri::AppHandle, state: DictationIndicator
 }
 
 #[tauri::command]
+pub fn get_dictation_indicator_enabled(app: tauri::AppHandle) -> bool {
+    is_enabled(&app)
+}
+
+#[tauri::command]
+pub async fn set_dictation_indicator_enabled(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = config_store(&handle).map_err(|error| error.to_string())?;
+        store.set(ENABLED_KEY, serde_json::Value::Bool(enabled));
+        crate::cmd::config::save_store(&handle).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    update_window(&app).await
+}
+
+#[tauri::command]
+pub async fn show_dictation_indicator(app: tauri::AppHandle, state: DictationIndicatorPayload) -> Result<(), String> {
+    tracing::info!(
+        "Showing dictation indicator: status={}, session={}",
+        state.status,
+        state.session_id
+    );
+    if !is_enabled(&app) {
+        tracing::info!("Dictation indicator show skipped because it is disabled");
+        return Ok(());
+    }
+    with_requests(&app, |requests| requests.show(state))?;
+    update_window(&app).await
+}
+
+#[tauri::command]
 pub fn get_dictation_indicator_state(app: tauri::AppHandle) -> Result<Option<DictationIndicatorPayload>, String> {
-    app.state::<DictationIndicatorRuntime>()
-        .current
-        .lock()
-        .map(|state| state.clone())
-        .map_err(|error| error.to_string())
+    with_requests(&app, |requests| requests.current.clone())
 }
 
 #[tauri::command]
@@ -206,15 +283,66 @@ pub fn dictation_indicator_ready(window: tauri::WebviewWindow) {
 }
 
 #[tauri::command]
-pub fn hide_dictation_indicator(app: tauri::AppHandle, session_id: u64) -> Result<(), String> {
+pub async fn hide_dictation_indicator(app: tauri::AppHandle, session_id: u64) -> Result<(), String> {
     tracing::info!("Hiding dictation indicator: session={session_id}");
-    let runtime = app.state::<DictationIndicatorRuntime>();
-    let mut current = runtime.current.lock().map_err(|error| error.to_string())?;
-    if current.as_ref().is_some_and(|state| state.session_id == session_id) {
-        *current = None;
-        if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
-            window.hide().map_err(|error| error.to_string())?;
-        }
+    if with_requests(&app, |requests| requests.hide(session_id))? {
+        update_window(&app).await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(session_id: u64, status: &str) -> DictationIndicatorPayload {
+        DictationIndicatorPayload {
+            session_id,
+            status: status.into(),
+            output: None,
+            message: None,
+            replacement_microphone: None,
+        }
+    }
+
+    /// Tauri runs a sync command on the main thread, inside a webview event handler, where building
+    /// the window freezes the app on Windows. Does not compile if one of these stops being async.
+    #[test]
+    fn the_window_is_never_touched_from_a_webview_event_handler() {
+        fn is_async<A, F: std::future::Future>(_: fn(tauri::AppHandle, A) -> F) {}
+        is_async(set_dictation_indicator_enabled);
+        is_async(show_dictation_indicator);
+        is_async(hide_dictation_indicator);
+    }
+
+    #[test]
+    fn the_last_request_wins_however_late_the_window_is_updated() {
+        let mut requests = Requests::default();
+        assert_eq!(requests.target(true), Target::Hidden);
+        // Both were asked for before the main thread got to the first one.
+        requests.show(state(1, "recording"));
+        requests.show(state(1, "transcribing"));
+        assert_eq!(requests.target(true), Target::Shown(state(1, "transcribing")));
+        assert_eq!(requests.target(true), Target::Shown(state(1, "transcribing")));
+        requests.show(state(1, "completed"));
+        assert!(requests.hide(1));
+        assert_eq!(requests.target(true), Target::Hidden);
+    }
+
+    #[test]
+    fn hiding_a_finished_dictation_leaves_the_next_one_on_screen() {
+        let mut requests = Requests::default();
+        requests.show(state(1, "completed"));
+        requests.show(state(2, "recording"));
+        assert!(!requests.hide(1));
+        assert_eq!(requests.target(true), Target::Shown(state(2, "recording")));
+    }
+
+    #[test]
+    fn turning_the_indicator_off_forgets_what_it_showed() {
+        let mut requests = Requests::default();
+        requests.show(state(1, "recording"));
+        assert_eq!(requests.target(false), Target::Closed);
+        assert_eq!(requests.target(true), Target::Hidden);
+    }
 }
