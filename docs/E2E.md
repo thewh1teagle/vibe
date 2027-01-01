@@ -58,13 +58,12 @@ Give the app a file (same as dropping it on the window; transcription starts):
 chore e2e js "window.__TAURI__.event.emit('tauri://drag-drop', {paths:['$PWD/server/fixtures/single.wav'], position:{x:300,y:300}}); return 1"
 ```
 
-Deep link. The OS routes `vibe://` to the installed app, so send the event the app listens to:
+Deep link, or a file opened with Vibe. The OS routes both to the installed app, so start the test build a
+second time; it hands its arguments to the running one and leaves:
 
 ```sh
-# macOS
-chore e2e js "window.__TAURI__.event.emit('deep-link://new-url', ['vibe://download/?url=https://…']); return 1"
-# Windows / Linux
-chore e2e js "window.__TAURI__.event.emit('single-instance', ['vibe', 'vibe://download/?url=https://…']); return 1"
+target/e2e/debug/vibe 'vibe://download/?url=https://…'
+target/e2e/debug/vibe "$PWD/server/fixtures/single.wav"
 ```
 
 Native dialogs (`ask`, `confirm`, save panels) are not in the webview. On macOS read and click them

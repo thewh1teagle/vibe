@@ -20,6 +20,7 @@ mod handoff;
 mod keepawake;
 mod logging;
 mod meeting_prompt;
+mod opened;
 mod recorder;
 mod recording_indicator;
 mod server;
@@ -28,7 +29,6 @@ mod startup_cleanup;
 mod transcript;
 mod tray;
 mod updater;
-use tauri::Emitter;
 
 #[cfg(target_os = "macos")]
 mod dock;
@@ -46,7 +46,7 @@ mod linux_graphics;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod linux_media;
 
-use eyre::{eyre, Result};
+use eyre::Result;
 use tauri::Manager;
 use tauri_plugin_window_state::StateFlags;
 
@@ -73,6 +73,7 @@ async fn main() -> Result<()> {
         .manage(tray::TrayState::default())
         .manage(keepawake::KeepAwake::new())
         .manage(updater::Updater::default())
+        .manage(opened::Opened::default())
         .manage(tokio::sync::Mutex::<Option<handoff::HandoffState>>::new(None))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_http::init())
@@ -80,7 +81,10 @@ async fn main() -> Result<()> {
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             tracing::debug!("{}, {argv:?}, {cwd}", app.package_info().name);
             tray::show_main_window(app);
-            app.emit("single-instance", argv).map_err(|e| eyre!("{:?}", e)).log_error();
+            let args: Vec<String> = argv.into_iter().skip(1).collect();
+            if !cli::is_cli_args(args.clone()) {
+                opened::add(app, args, std::path::Path::new(&cwd));
+            }
         }))
         .setup(|app| {
             // Before `setup`: it reports what the updater finds at launch (`update_applied`,
@@ -171,7 +175,7 @@ async fn main() -> Result<()> {
             cmd::app::get_logs,
             cmd::files::open_path,
             cmd::files::get_save_path,
-            cmd::files::get_argv,
+            opened::take_opened,
             cmd::files::get_default_projects_path,
             cmd::audio::get_audio_devices,
             cmd::audio::start_record,
@@ -242,6 +246,12 @@ async fn main() -> Result<()> {
             if !has_visible_windows {
                 tray::show_main_window(app);
             }
+        }
+        // macOS hands over files and links as an event, never as arguments.
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Opened { urls } => {
+            tray::show_main_window(app);
+            opened::add(app, urls.iter().map(ToString::to_string), std::path::Path::new("/"));
         }
         tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => on_exit(app),
         _ => {}
