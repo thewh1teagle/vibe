@@ -649,6 +649,8 @@
 	"batchFinishedHeadline": "האצווה הסתיימה · {total} קבצים תוך {minutes} דקות",
 	"batchFinishedFiles": "{count} קבצים תומללו",
 	"batchFinishedExported": "{count} תמלולים יוצאו",
+	"fileMissing": "הקובץ הועבר או נמחק",
+	"filesMissingSkipped": "קבצים שדולגו כי הועברו או נמחקו: {count}",
 	"batchShowDetails": "הצגת פרטים",
 	"batchHideDetails": "הסתרת פרטים",
 	"openFolder": "פתיחת תיקייה",

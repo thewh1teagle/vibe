@@ -628,6 +628,8 @@
 	"batchFinishedHeadline": "Batch finished · {total} files in {minutes} min",
 	"batchFinishedFiles": "{count} files transcribed",
 	"batchFinishedExported": "{count} transcripts exported",
+	"fileMissing": "This file was moved or deleted",
+	"filesMissingSkipped": "Skipped files that were moved or deleted: {count}",
 	"batchShowDetails": "Show details",
 	"batchHideDetails": "Hide details",
 	"openFolder": "Open folder",

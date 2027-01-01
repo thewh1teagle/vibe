@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
+import { trackTranscribeFailed } from '~/lib/analytics'
 import { reportEngineMissing } from '~/lib/engine'
 import { ErrorModalContext } from '~/providers/error-modal'
 import { reconcileProjectName, useTranscribeQueue } from './use-transcribe-queue'
@@ -15,11 +16,15 @@ const tauri = vi.hoisted(() => ({
 	finishTranscribe: null as ((value: unknown) => void) | null,
 	failTranscribe: null as ((error: unknown) => void) | null,
 	loadModelError: null as unknown,
+	loadModelCalls: 0,
+	missing: [] as string[],
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({
 	invoke: vi.fn(async (command: string, args: Record<string, unknown>) => {
+		if (command === 'missing_files') return (args.paths as string[]).filter((path) => tauri.missing.includes(path))
 		if (command === 'load_model') {
+			tauri.loadModelCalls += 1
 			if (tauri.loadModelError) throw tauri.loadModelError
 			return 'ok'
 		}
@@ -298,5 +303,51 @@ describe('errors that stop the run', () => {
 		expect(setErrorModal).not.toHaveBeenCalled()
 		expect(tauri.transcribeCalls).toHaveLength(0)
 		tauri.loadModelError = null
+	})
+})
+
+describe('files that are gone', () => {
+	const files = ['a', 'b', 'c', 'd'].map((name) => ({ name: `${name}.wav`, path: `/media/${name}.wav` }))
+	const paths = () => tauri.transcribeCalls.map((call) => (call.options as { path: string }).path)
+
+	async function start(missing: string[]) {
+		tauri.listeners.clear()
+		tauri.transcribeCalls.length = 0
+		tauri.loadModelCalls = 0
+		tauri.missing = missing
+		vi.mocked(toast.error).mockClear()
+		vi.mocked(trackTranscribeFailed).mockClear()
+		const { result } = renderHook(() => useTranscribeQueue())
+		await waitFor(() => expect(tauri.listeners.has('transcribe_restart')).toBe(true))
+		act(() => result.current.enqueue(files))
+		return result
+	}
+
+	it('skips them before the run with one message, and transcribes the rest', async () => {
+		const result = await start(['/media/a.wav', '/media/c.wav'])
+		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(1))
+		expect(result.current.jobs.map((job) => job.status)).toEqual(['error', 'running', 'error', 'queued'])
+		expect(result.current.jobs[0].error).toBe('This file was moved or deleted')
+		expect(result.current.batch?.total).toBe(2)
+		expect(toast.error).toHaveBeenCalledTimes(1)
+		expect(toast.error).toHaveBeenLastCalledWith('Skipped files that were moved or deleted: 2', expect.anything())
+
+		// One more goes while the queue works: the same message counts it.
+		tauri.missing = ['/media/d.wav']
+		await act(async () => tauri.finishTranscribe?.({ segments: [segment('b')] }))
+		await waitFor(() => expect(result.current.running).toBe(false))
+		expect(result.current.jobs.map((job) => job.status)).toEqual(['error', 'done', 'error', 'error'])
+		expect(paths()).toEqual(['/media/b.wav'])
+		expect(toast.error).toHaveBeenLastCalledWith('Skipped files that were moved or deleted: 3', expect.objectContaining({ id: 'files-missing' }))
+		expect(trackTranscribeFailed).not.toHaveBeenCalled()
+	})
+
+	it('does not load the model when nothing is left to transcribe', async () => {
+		const result = await start(files.map((file) => file.path))
+		await waitFor(() => expect(result.current.running).toBe(false))
+		expect(result.current.jobs.every((job) => job.status === 'error')).toBe(true)
+		expect(tauri.loadModelCalls).toBe(0)
+		expect(toast.error).toHaveBeenCalledTimes(1)
+		tauri.missing = []
 	})
 })

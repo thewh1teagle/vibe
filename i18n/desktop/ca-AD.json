@@ -628,6 +628,8 @@
 	"batchFinishedHeadline": "Lot acabat · {total} fitxers en {minutes} min",
 	"batchFinishedFiles": "{count} fitxers transcrits",
 	"batchFinishedExported": "{count} transcripcions exportades",
+	"fileMissing": "Aquest fitxer s'ha mogut o suprimit",
+	"filesMissingSkipped": "Fitxers omesos perquè s'han mogut o suprimit: {count}",
 	"batchShowDetails": "Mostra els detalls",
 	"batchHideDetails": "Amaga els detalls",
 	"openFolder": "Obre la carpeta",

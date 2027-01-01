@@ -628,6 +628,8 @@
 	"batchFinishedHeadline": "Lote terminado · {total} archivos en {minutes} min",
 	"batchFinishedFiles": "{count} archivos transcritos",
 	"batchFinishedExported": "{count} transcripciones exportadas",
+	"fileMissing": "Este archivo se ha movido o eliminado",
+	"filesMissingSkipped": "Archivos omitidos porque se han movido o eliminado: {count}",
 	"batchShowDetails": "Mostrar detalles",
 	"batchHideDetails": "Ocultar detalles",
 	"openFolder": "Abrir carpeta",

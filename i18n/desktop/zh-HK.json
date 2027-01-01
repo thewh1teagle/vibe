@@ -628,6 +628,8 @@
 	"batchFinishedHeadline": "批次已完成 · {total} 個檔案，耗時 {minutes} 分鐘",
 	"batchFinishedFiles": "已轉錄 {count} 個檔案",
 	"batchFinishedExported": "已匯出 {count} 份轉錄文字",
+	"fileMissing": "此檔案已被移動或刪除",
+	"filesMissingSkipped": "已略過被移動或刪除的檔案：{count}",
 	"batchShowDetails": "顯示詳情",
 	"batchHideDetails": "隱藏詳情",
 	"openFolder": "開啟資料夾",

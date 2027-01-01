@@ -628,6 +628,8 @@
 	"batchFinishedHeadline": "一括処理が完了 · {minutes} 分で {total} ファイル",
 	"batchFinishedFiles": "{count} ファイルを文字起こししました",
 	"batchFinishedExported": "{count} 件の文字起こしをエクスポートしました",
+	"fileMissing": "このファイルは移動または削除されています",
+	"filesMissingSkipped": "移動または削除されたためスキップしたファイル: {count}",
 	"batchShowDetails": "詳細を表示",
 	"batchHideDetails": "詳細を隠す",
 	"openFolder": "フォルダを開く",

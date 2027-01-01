@@ -44,6 +44,17 @@ fn has_matching_extension(path: &Path, patterns: &[String]) -> bool {
         .any(|pattern| pattern.trim_start_matches('.').eq_ignore_ascii_case(extension))
 }
 
+/// The given paths that are certainly gone. A file that is there but cannot be reached (no
+/// permission, an unplugged network drive) is not one of them: it fails later with its own error.
+#[tauri::command]
+pub async fn missing_files(paths: Vec<String>) -> Vec<String> {
+    paths.into_iter().filter(|path| is_missing(Path::new(path))).collect()
+}
+
+fn is_missing(path: &Path) -> bool {
+    matches!(std::fs::metadata(path), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+}
+
 #[tauri::command]
 pub fn get_path_dst(src: String, suffix: String) -> CommandResult<String> {
     let src = PathBuf::from(src);
@@ -180,7 +191,7 @@ fn macos_open_panel(extensions: &[String]) -> Option<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::has_matching_extension;
+    use super::{has_matching_extension, is_missing};
     use std::path::Path;
 
     #[test]
@@ -196,5 +207,35 @@ mod tests {
         let patterns = vec!["mp3".to_string()];
         assert!(!has_matching_extension(Path::new("/tmp/notesmp3"), &patterns));
         assert!(!has_matching_extension(Path::new("/tmp/notes.pdf"), &patterns));
+    }
+
+    fn test_folder(name: &str) -> std::path::PathBuf {
+        let folder = std::env::temp_dir().join(format!("vibe-files-{name}-{}", crate::ffmpeg::random_string(10)));
+        std::fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    #[test]
+    fn only_a_file_that_is_gone_counts_as_missing() {
+        let folder = test_folder("missing");
+        let file = folder.join("a.wav");
+        assert!(is_missing(&file));
+        std::fs::write(&file, b"x").unwrap();
+        assert!(!is_missing(&file));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_behind_a_closed_folder_is_not_missing() {
+        use std::os::unix::fs::PermissionsExt;
+        let closed = test_folder("closed");
+        let file = closed.join("a.wav");
+        std::fs::write(&file, b"x").unwrap();
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let missing = is_missing(&file);
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::remove_dir_all(&closed).unwrap();
+        assert!(!missing);
     }
 }

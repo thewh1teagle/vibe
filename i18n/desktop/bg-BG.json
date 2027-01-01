@@ -628,6 +628,8 @@
 	"batchFinishedHeadline": "Партидата приключи · {total} файла за {minutes} мин",
 	"batchFinishedFiles": "транскрибирани файла: {count}",
 	"batchFinishedExported": "експортирани транскрипции: {count}",
+	"fileMissing": "Този файл е преместен или изтрит",
+	"filesMissingSkipped": "Пропуснати файлове, които са преместени или изтрити: {count}",
 	"batchShowDetails": "Покажи подробности",
 	"batchHideDetails": "Скрий подробностите",
 	"openFolder": "Отвори папката",

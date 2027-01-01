@@ -628,6 +628,8 @@
 	"batchFinishedHeadline": "Dávka dokončena · {total} souborů za {minutes} min",
 	"batchFinishedFiles": "přepsáno souborů: {count}",
 	"batchFinishedExported": "exportováno přepisů: {count}",
+	"fileMissing": "Tento soubor byl přesunut nebo smazán",
+	"filesMissingSkipped": "Přeskočené soubory, které byly přesunuty nebo smazány: {count}",
 	"batchShowDetails": "Zobrazit podrobnosti",
 	"batchHideDetails": "Skrýt podrobnosti",
 	"openFolder": "Otevřít složku",

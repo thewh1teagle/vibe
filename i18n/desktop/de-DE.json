@@ -628,6 +628,8 @@
 	"batchFinishedHeadline": "Stapel abgeschlossen · {total} Dateien in {minutes} Min.",
 	"batchFinishedFiles": "{count} Dateien transkribiert",
 	"batchFinishedExported": "{count} Transkripte exportiert",
+	"fileMissing": "Diese Datei wurde verschoben oder gelöscht",
+	"filesMissingSkipped": "Übersprungene Dateien, die verschoben oder gelöscht wurden: {count}",
 	"batchShowDetails": "Details anzeigen",
 	"batchHideDetails": "Details ausblenden",
 	"openFolder": "Ordner öffnen",

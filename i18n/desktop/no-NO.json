@@ -628,6 +628,8 @@
 	"batchFinishedHeadline": "Bunken er ferdig · {total} filer på {minutes} min",
 	"batchFinishedFiles": "{count} filer transkribert",
 	"batchFinishedExported": "{count} transkripsjoner eksportert",
+	"fileMissing": "Denne filen er flyttet eller slettet",
+	"filesMissingSkipped": "Filer hoppet over fordi de er flyttet eller slettet: {count}",
 	"batchShowDetails": "Vis detaljer",
 	"batchHideDetails": "Skjul detaljer",
 	"openFolder": "Åpne mappen",

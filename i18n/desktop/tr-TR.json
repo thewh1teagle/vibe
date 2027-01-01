@@ -628,6 +628,8 @@
 	"batchFinishedHeadline": "Toplu iş bitti · {minutes} dk içinde {total} dosya",
 	"batchFinishedFiles": "{count} dosya deşifre edildi",
 	"batchFinishedExported": "{count} deşifre dışa aktarıldı",
+	"fileMissing": "Bu dosya taşınmış veya silinmiş",
+	"filesMissingSkipped": "Taşındığı veya silindiği için atlanan dosyalar: {count}",
 	"batchShowDetails": "Ayrıntıları göster",
 	"batchHideDetails": "Ayrıntıları gizle",
 	"openFolder": "Klasörü aç",
