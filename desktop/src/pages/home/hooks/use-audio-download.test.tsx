@@ -12,6 +12,7 @@ vi.mock('@tauri-apps/api', () => ({ event: { emit: vi.fn() } }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => []) }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => undefined) }))
 vi.mock('~/lib/ytdlp', () => ({
+	exists: async () => true,
 	splitMediaLinks: (text: string) => ({ links: text ? [text] : [], rest: [] }),
 	parseMediaLinks: (text: string) => (text ? [text] : []),
 	downloadAudio: vi.fn(async () => '/staging/audio.m4a'),

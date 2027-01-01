@@ -125,6 +125,11 @@ mod tests {
         assert_eq!(resolve("talk.mp3", cwd).as_deref(), Some("/home/a/talk.mp3"));
         assert_eq!(resolve("/b/100%.mp3", cwd).as_deref(), Some("/b/100%.mp3"));
         assert_eq!(resolve("file:///b/talk%201.mp3", cwd).as_deref(), Some("/b/talk 1.mp3"));
+        // "שיחה 50%.mp3", the way Finder and Linux file managers hand it over.
+        assert_eq!(
+            resolve("file:///b/%D7%A9%D7%99%D7%97%D7%94%2050%25.mp3", cwd).as_deref(),
+            Some("/b/שיחה 50%.mp3")
+        );
         assert_eq!(
             resolve("vibe://download/?url=x", cwd).as_deref(),
             Some("vibe://download/?url=x")

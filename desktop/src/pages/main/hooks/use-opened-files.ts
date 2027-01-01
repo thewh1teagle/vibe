@@ -7,7 +7,8 @@ export function useOpenedFiles(onPaths: (paths: string[]) => void, ready: boolea
 
 	useEffect(() => {
 		if (!ready || files.length === 0) return
-		setFiles([])
+		// Only these: more may have arrived since this render.
+		setFiles((previous) => previous.filter((file) => !files.includes(file)))
 		onPaths(files.map((file) => file.path))
 	}, [files, onPaths, ready, setFiles])
 }

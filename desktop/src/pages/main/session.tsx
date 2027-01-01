@@ -67,6 +67,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	const summaries = useSummaries(queue)
 	const [panel, setPanel] = useState<IdlePanel>('none')
 	const [collectingFolder, setCollectingFolder] = useState(false)
+	const [modelChecked, setModelChecked] = useState(false)
 	const recoveryRef = useRef<Promise<number>>(Promise.resolve(0))
 	const [recoveredRecordings, setRecoveredRecordings] = useState<Record<string, RecoveredRecording>>({})
 
@@ -115,8 +116,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		[enqueuePaths],
 	)
 	const dragging = useDropTarget(addFiles)
-	// Without a model the setup page comes first, and the files wait for it.
-	useOpenedFiles(addFiles, Boolean(preference.modelPath) || preference.skippedSetup)
+	// Without a model the setup page comes first, and the files wait for it. The saved path alone is no
+	// proof: its file may be gone, and leaving for setup would drop what was queued here.
+	useOpenedFiles(addFiles, modelChecked)
 
 	/** Downloaded files remain explicitly URL-sourced after they land on disk. */
 	const transcribeDownloads = useCallback(
@@ -229,12 +231,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				reportCorruptModels(installed.filter((model) => !model.valid))
 				if (models.length === 0) {
 					preference.setModelPath(null)
-					if (!preference.skippedSetup) navigate('/setup')
-					return
-				}
-				if (!preference.modelPath || !models.some((model) => model.path === preference.modelPath)) {
+					if (!preference.skippedSetup) {
+						navigate('/setup')
+						return
+					}
+				} else if (!preference.modelPath || !models.some((model) => model.path === preference.modelPath)) {
 					preference.setModelPath(models[0].path)
 				}
+				setModelChecked(true)
 			} catch (error) {
 				console.error(error)
 				navigate('/setup')
