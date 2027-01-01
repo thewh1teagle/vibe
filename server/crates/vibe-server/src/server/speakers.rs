@@ -228,9 +228,16 @@ mod tests {
     #[test]
     fn trailing_words_far_from_every_turn_stay_unassigned() {
         let turns = [turn(0.0, 1.0, 0)];
-        let segment = segment(vec![word(10, 90, " yes"), word(500, 560, " these"), word(560, 620, " academics")]);
+        let segment = segment(vec![
+            word(10, 90, " yes"),
+            word(500, 560, " these"),
+            word(560, 620, " academics"),
+        ]);
         let result = attribute(&segment, &turns);
-        assert_eq!(spans(&result), [(Some(0), 10, 90, "yes"), (None, 500, 620, "these academics")]);
+        assert_eq!(
+            spans(&result),
+            [(Some(0), 10, 90, "yes"), (None, 500, 620, "these academics")]
+        );
     }
 
     fn texts(words: &[Word]) -> Vec<&str> {

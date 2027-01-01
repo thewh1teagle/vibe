@@ -106,7 +106,10 @@ pub(crate) fn compute_token_level_timestamps(
                 ts.t_last = t0;
                 ts.tid_last = vocab.token_beg;
             } else {
-                tokens[0].t0 = ts.t_last;
+                // whisper.cpp starts at `t_last` alone. After a pause that puts the
+                // segment's first words in the silence, or at the end of the previous
+                // turn, and diarization then gives them to the previous speaker.
+                tokens[0].t0 = ts.t_last.max(t0);
             }
         }
 
@@ -114,7 +117,12 @@ pub(crate) fn compute_token_level_timestamps(
 
         tokens[j].vlen = voice_length(&vocab.token_str(tokens[j].id));
 
-        if tokens[j].pt > thold_pt && tokens[j].ptsum > thold_ptsum && tokens[j].tid > ts.tid_last && tt <= t1 {
+        // An anchor before the segment would pull its first words back into the pause.
+        if tokens[j].pt > thold_pt
+            && tokens[j].ptsum > thold_ptsum
+            && tokens[j].tid > ts.tid_last
+            && (tokens[0].t0..=t1).contains(&tt)
+        {
             if j > 0 {
                 tokens[j - 1].t1 = tt;
             }
@@ -292,4 +300,71 @@ pub(crate) fn wrap_segment(vocab: &Vocab, result: &mut Vec<FullSegment>, max_len
 
     result.last_mut().unwrap().text = text;
     res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::TokenData;
+
+    /// A segment of one-word tokens closed by its end timestamp, over audio loud from
+    /// `t0` to `t1` and silent before. `anchors` are `(token, centiseconds)` pairs the
+    /// model is sure of.
+    fn word_times(t_last: i64, t0: i64, t1: i64, anchors: &[(usize, i64)]) -> Vec<(i64, i64)> {
+        let vocab = Vocab::new([" And", " did", " they", " say"].map(|word| word.into()).to_vec(), 51_864);
+        let timestamp = |t: i64| vocab.token_beg + (t / 2) as i32;
+        let mut tokens = (0..4)
+            .map(|id| TokenData {
+                id,
+                ..TokenData::empty()
+            })
+            .chain([TokenData {
+                id: timestamp(t1),
+                tid: timestamp(t1),
+                ..TokenData::empty()
+            }])
+            .collect::<Vec<_>>();
+        for &(index, t) in anchors {
+            tokens[index].tid = timestamp(t);
+            tokens[index].pt = 1.0;
+            tokens[index].ptsum = 1.0;
+        }
+        let mut segment = FullSegment {
+            t0,
+            t1,
+            text: " And did they say".into(),
+            no_speech_prob: 0.0,
+            tokens,
+            speaker_turn_next: false,
+        };
+        let mut energy = vec![0.0; 160 * (t1 as usize + 100)];
+        energy[160 * t0 as usize..160 * t1 as usize].fill(1.0);
+        let mut state = TimestampState {
+            t_beg: 0,
+            t_last,
+            tid_last: vocab.token_beg,
+        };
+        compute_token_level_timestamps(&vocab, &energy, &mut state, &mut segment, 0.01, 0.01);
+        assert_eq!(state.t_last, t1);
+        segment.tokens[..4].iter().map(|token| (token.t0, token.t1)).collect()
+    }
+
+    #[test]
+    fn the_first_word_after_a_pause_starts_with_its_segment() {
+        let times = word_times(476, 584, 784, &[]);
+        assert!(times[0].0 >= 583 && times[0].1 > 600, "{times:?}");
+        assert!(times.windows(2).all(|pair| pair[0].1 <= pair[1].0), "{times:?}");
+    }
+
+    #[test]
+    fn an_anchor_in_the_pause_before_the_segment_is_ignored() {
+        assert_eq!(word_times(476, 584, 784, &[(1, 500)]), word_times(476, 584, 784, &[]));
+        // One inside the segment still counts.
+        assert_ne!(word_times(476, 584, 784, &[(1, 700)]), word_times(476, 584, 784, &[]));
+    }
+
+    #[test]
+    fn a_segment_that_follows_without_a_pause_starts_where_the_last_ended() {
+        assert_eq!(word_times(600, 584, 784, &[])[0].0, 600);
+    }
 }
