@@ -498,6 +498,7 @@ function talk() {
 	if (fresh.some((line) => line.options)) talking = true
 	unread = !talking && (unread || fresh.length > 0)
 	heard = lines.length
+	const opened = talking && box.hidden, end = () => { const list = box.querySelector('.chat'); if (list) list.scrollTop = list.scrollHeight }
 	if (box.hidden === talking) {
 		box.hidden = !talking; $('bubble').hidden = talking
 		const node = talking ? box : $('bubble')
@@ -506,7 +507,7 @@ function talk() {
 	}
 	$('bubble').replaceChildren(...(open || unread ? [el('i')] : []), 'Claude')
 	const waiting = lines.at(-1)?.who === 'you', key = JSON.stringify([lines, waiting, listening, state.unsent.includes(null), state.lang])
-	if (box.dataset.key === key) return
+	if (box.dataset.key === key) { if (opened) end(); return }
 	box.dataset.key = key
 	const typed = box.querySelector('textarea'), had = document.activeElement === typed
 	const input = typed ?? el('textarea')
@@ -521,7 +522,7 @@ function talk() {
 		...(line.options ? [el('div', { className: 'options' }, ...line.options.map((option) => el('button', { className: line.choice === option ? 'on' : '', disabled: Boolean(line.choice), textContent: option, onclick: once(() => { talking = false; void act({ do: 'reply', line: index, text: option }) }) })), !line.choice && el('button', { textContent: T.other, onclick: () => input.focus() }))] : [])]),
 		...(waiting ? [el('p', { className: 'claude busy' }, el('i'), !listening && state.unsent.includes(null) ? T.queued : T.handling)] : []))
 	box.replaceChildren(el('h3', {}, 'Claude', el('button', { textContent: '✕', title: T.close, onclick: () => { talking = false; talk() } })), list, input.thumb ?? '', input)
-	list.scrollTop = list.scrollHeight
+	end()
 	if (had) input.focus()
 }
 const nextUp = () => { const list = items(); return list[(list.findIndex((item) => item.id === current) + 1) % list.length] }
