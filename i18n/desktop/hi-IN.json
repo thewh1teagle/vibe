@@ -604,6 +604,8 @@
 	"assignSpeaker": "वक्ता निर्धारित करें",
 	"newSpeaker": "नया वक्ता",
 	"speakerOfThisLine": "यह पंक्ति",
+	"mergeSpeaker": "दूसरे वक्ता के साथ मिलाएँ",
+	"speakersMerged": "वक्ता मिला दिए गए",
 	"linkOfTotal": "{total} में से {current}",
 	"linksSkipped": "{total} में से {count} लिंक डाउनलोड नहीं हो सके",
 	"linkErrorRateLimited": "साइट अभी डाउनलोड सीमित कर रही है। बाद में फिर से कोशिश करें।",

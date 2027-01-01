@@ -399,14 +399,14 @@ export async function resolveProjectAudio(jsonPath: string, record: TranscriptRe
 
 /**
  * Rewrite the segments of an already stored transcript, keeping every other field untouched.
- * Used by inline editing, which changes text only.
+ * Used by inline editing, which changes text only, and by merging two speakers, which also changes their names.
  * @returns whether the file now holds the new segments (never throws).
  */
-export async function updateTranscriptSegments(path: string, segments: Segment[]): Promise<boolean> {
+export async function updateTranscriptSegments(path: string, segments: Segment[], speakerNames?: SpeakerNames): Promise<boolean> {
 	try {
 		const record = await readTranscript(path)
 		if (!record) return false
-		await writeRecordAtomic(path, { ...record, segments })
+		await writeRecordAtomic(path, { ...record, segments, ...(speakerNames ? { speakerNames } : {}) })
 		return true
 	} catch (error) {
 		console.warn('failed to update transcript segments:', path, error)

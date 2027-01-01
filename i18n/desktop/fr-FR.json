@@ -615,6 +615,8 @@
 	"assignSpeaker": "Attribuer un locuteur",
 	"newSpeaker": "Nouveau locuteur",
 	"speakerOfThisLine": "Cette ligne",
+	"mergeSpeaker": "Fusionner avec un autre locuteur",
+	"speakersMerged": "Locuteurs fusionnés",
 	"linkOfTotal": "{current} sur {total}",
 	"linksSkipped": "{count} liens sur {total} n'ont pas pu être téléchargés",
 	"linkErrorRateLimited": "Le site limite les téléchargements en ce moment. Réessayez plus tard.",

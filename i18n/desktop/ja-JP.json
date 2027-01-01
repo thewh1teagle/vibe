@@ -615,6 +615,8 @@
 	"assignSpeaker": "話者を割り当て",
 	"newSpeaker": "新しい話者",
 	"speakerOfThisLine": "この行",
+	"mergeSpeaker": "別の話者と統合",
+	"speakersMerged": "話者を統合しました",
 	"linkOfTotal": "{total} 件中 {current} 件目",
 	"linksSkipped": "{total} 件中 {count} 件のリンクをダウンロードできませんでした",
 	"linkErrorRateLimited": "サイトが現在ダウンロードを制限しています。後でもう一度お試しください。",
