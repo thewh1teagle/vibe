@@ -1,17 +1,24 @@
 import { invoke } from '@tauri-apps/api/core'
+import { ask } from '@tauri-apps/plugin-dialog'
 import * as fsExt from '@tauri-apps/plugin-fs'
-import { load } from '@tauri-apps/plugin-store'
-import * as config from './config'
+import { m } from '~/paraglide/messages.js'
+import { openConfigStore } from './config-store'
 import { NamedPath } from './types'
 
 export function openSettingsSection(scrollTo: string) {
 	window.dispatchEvent(new CustomEvent('vibe:open-settings', { detail: { scrollTo } }))
 }
 
+/** `#settings` opens Settings on its first page, `#settings/models` on that section. */
+export function settingsFromHash(hash: string): { section?: string } | null {
+	const match = hash.match(/^#settings(?:\/([\w-]+))?$/)
+	return match ? { section: match[1] } : null
+}
+
 export async function resetApp() {
 	const modelPath = localStorage.getItem('model_path')
 	try {
-		const store = await load(config.storeFilename)
+		const store = await openConfigStore()
 		await store.clear()
 		if (modelPath) {
 			try {
@@ -26,6 +33,11 @@ export async function resetApp() {
 		localStorage.clear()
 		location.href = '/setup'
 	}
+}
+
+/** The only way a button may reset the app: everything is erased, so the user confirms first. */
+export async function askAndResetApp() {
+	if (await ask(m.resetAskDialog(), { kind: 'info' })) await resetApp()
 }
 
 /** Longest title GitHub shows without truncating it in issue lists. */

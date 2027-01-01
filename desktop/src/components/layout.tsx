@@ -5,15 +5,15 @@ import { useLocation } from 'react-router-dom'
 import { getTextDirection } from '~/paraglide/runtime.js'
 import { m } from '~/paraglide/messages.js'
 import { Button } from '~/components/ui/button'
-import { useSettingsMenu } from '~/lib/settings-menu'
+import { settingsFromHash } from '~/lib/app'
 import { cn } from '~/lib/style'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
-import { usePreferenceProvider } from '~/providers/preference'
 import { UpdaterContext } from '~/providers/updater'
 import SettingsModal from './settings-modal'
 import PageTransition from './page-transition'
 import ModelDownloadPrompt from './model-download-prompt'
 import UpdateBanner from './update-banner'
+import { useAppShortcut } from '~/lib/app-shortcut'
 
 /**
  * The topbar lives here but the Recents sidebar belongs to the main page, so the toggle travels as
@@ -90,19 +90,22 @@ interface LayoutProps {
 	sidebar?: ReactNode
 	/** Full-width bar docked at the very bottom of the window (player). */
 	bottomBar?: ReactNode
+	/** Small status at the end of the title bar strip. */
+	titlebarEnd?: ReactNode
 }
 
-export default function Layout({ children, sidebar, bottomBar }: LayoutProps) {
+export default function Layout({ children, sidebar, bottomBar, titlebarEnd }: LayoutProps) {
 	const [settingsVisible, setSettingsVisible] = useState(false)
 	const [settingsScrollTo, setSettingsScrollTo] = useState<string | undefined>(undefined)
 	// Only the main page renders a Recents sidebar, so only it gets the toggle.
 	const showSidebarToggle = useLocation().pathname === '/'
-	useSettingsMenu(usePreferenceProvider().displayLanguage)
 
 	function openSettings(scrollTo?: string) {
 		setSettingsScrollTo(scrollTo)
 		setSettingsVisible(true)
 	}
+
+	useAppShortcut('settings', () => openSettings(), { whileTyping: true })
 
 	useEffect(() => {
 		// Vibrancy: the macOS window is transparent; html/body must not paint over it.
@@ -115,9 +118,8 @@ export default function Layout({ children, sidebar, bottomBar }: LayoutProps) {
 			openSettings(scrollTo)
 		}
 		window.addEventListener('vibe:open-settings', onOpenSettings)
-		if (window.location.hash === '#settings') {
-			openSettings()
-		}
+		const requested = settingsFromHash(window.location.hash)
+		if (requested) openSettings(requested.section)
 		return () => window.removeEventListener('vibe:open-settings', onOpenSettings)
 	}, [])
 
@@ -136,7 +138,10 @@ export default function Layout({ children, sidebar, bottomBar }: LayoutProps) {
 			<div className="flex min-h-0 flex-1" style={{ direction: 'ltr' }}>
 				{sidebar}
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background" style={{ direction: getTextDirection() }}>
-					<header data-tauri-drag-region className="flex h-14 shrink-0 items-center justify-end gap-4 pe-4"></header>
+					{/* On the physical right in every locale: the recording bar is centred on this strip. */}
+					<header data-tauri-drag-region style={{ direction: 'ltr' }} className="flex h-14 shrink-0 items-center justify-end gap-4 pe-4">
+						{titlebarEnd}
+					</header>
 					{/* Below the drag strip, so the titlebar and traffic lights stay put; above every page's content. */}
 					<UpdateBanner />
 					{/*

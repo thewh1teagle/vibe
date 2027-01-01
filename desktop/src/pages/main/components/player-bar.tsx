@@ -236,8 +236,9 @@ export default function PlayerBar({ job }: { job: Job }) {
 			initial={{ opacity: 0, y: 12 }}
 			animate={{ opacity: 1, y: 0 }}
 			transition={{ duration: 0.2, ease: 'easeOut' }}
-			className="sticky bottom-0 z-10 flex h-16 shrink-0 items-center gap-4 border-t border-border bg-background/85 px-4 backdrop-blur-md">
-			<div className="hidden min-w-0 basis-[150px] flex-col justify-center sm:flex">
+			className="@container sticky bottom-0 z-10 flex h-16 shrink-0 items-center gap-4 border-t border-border bg-background/85 px-4 backdrop-blur-md">
+			{/* Beside an open sidebar there is no room for both, and the title is already above the transcript. */}
+			<div className="hidden min-w-0 basis-[150px] flex-col justify-center @2xl:flex">
 				<div className="truncate text-[13px] font-medium text-foreground">{job.name}</div>
 				<Tooltip>
 					<TooltipTrigger asChild>

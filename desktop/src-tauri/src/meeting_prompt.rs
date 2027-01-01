@@ -1,4 +1,4 @@
-use crate::config::STORE_FILENAME;
+use crate::cmd::config::config_store;
 use meeting_detect::{MeetingState, Source};
 use serde::Serialize;
 use std::sync::mpsc::{self, RecvTimeoutError, TryRecvError};
@@ -7,7 +7,6 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 use tauri::webview::PageLoadEvent;
 use tauri::{Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
-use tauri_plugin_store::StoreExt;
 
 #[cfg(target_os = "macos")]
 use tauri_nspanel::{CollectionBehavior, ManagerExt, PanelLevel, StyleMask, WebviewWindowExt};
@@ -135,10 +134,13 @@ struct RuntimeInner {
 #[derive(Default)]
 pub struct MeetingPromptRuntime {
     inner: Mutex<RuntimeInner>,
+    /// One enable or disable at a time. Never taken on the main thread: disabling waits for the
+    /// worker, and the worker may itself be waiting for the main thread to move the prompt.
+    switching: Mutex<()>,
 }
 
 fn is_enabled(app: &tauri::AppHandle) -> bool {
-    app.store(STORE_FILENAME)
+    config_store(app)
         .ok()
         .and_then(|store| store.get(ENABLED_KEY))
         .and_then(|value| value.as_bool())
@@ -195,13 +197,6 @@ fn create_window(app: &tauri::AppHandle) -> Result<WebviewWindow, String> {
     }
 
     Ok(window)
-}
-
-fn ensure_window(app: &tauri::AppHandle) -> Result<(), String> {
-    if app.get_webview_window(WINDOW_LABEL).is_none() {
-        create_window(app)?;
-    }
-    Ok(())
 }
 
 fn position_window(app: &tauri::AppHandle, window: &WebviewWindow) -> Result<(), String> {
@@ -341,19 +336,35 @@ fn stop_worker(app: &tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Install runtime state and start polling only when the persisted opt-in is enabled.
+/// Build the prompt window, install runtime state, and start polling only when the persisted
+/// opt-in is enabled.
 pub fn initialize(app: &tauri::AppHandle) -> Result<(), String> {
-    if app.try_state::<MeetingPromptRuntime>().is_none() {
-        app.manage(MeetingPromptRuntime::default());
-    }
     // Build the interactive panel while Vibe is launching. It stays hidden and costs no detector
     // polling while the feature is disabled; retaining it is what lets macOS deliver clicks later
     // without activating the app or bringing the main window over the meeting.
-    ensure_window(app)?;
+    let window = create_window(app);
+    // Only now: building a webview on Windows runs the message loop, so the main window's page can
+    // already call `set_meeting_detection_enabled` meanwhile. Without the runtime that call only
+    // saves the choice, which is read below, and no worker can look for a half-built window.
+    app.manage(MeetingPromptRuntime::default());
     if is_enabled(app) {
         start_worker(app)?;
     }
-    Ok(())
+    window.map(|_| ())
+}
+
+/// Start or stop the detector, whichever the saved setting says. Blocks; not for the main thread.
+fn apply_enabled(app: &tauri::AppHandle) -> Result<(), String> {
+    let Some(runtime) = app.try_state::<MeetingPromptRuntime>() else {
+        // Still launching: `initialize` reads the setting.
+        return Ok(());
+    };
+    let _switching = runtime.switching.lock().map_err(|error| error.to_string())?;
+    if is_enabled(app) {
+        start_worker(app)
+    } else {
+        stop_worker(app)
+    }
 }
 
 #[tauri::command]
@@ -361,18 +372,21 @@ pub fn get_meeting_detection_enabled(app: tauri::AppHandle) -> bool {
     is_enabled(&app)
 }
 
+/// The page calls this on every launch, possibly while `initialize` is still building the prompt.
+///
+/// Must stay async. A sync command runs on the main thread, inside a webview event handler, where
+/// building a webview never returns on Windows and where waiting for the worker can deadlock: the
+/// app hung at startup whenever detection was on (#1784).
 #[tauri::command]
-pub fn set_meeting_detection_enabled(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
-    let store = app.store(STORE_FILENAME).map_err(|error| error.to_string())?;
-    store.set(ENABLED_KEY, serde_json::Value::Bool(enabled));
-    crate::cmd::config::save_store(&app).map_err(|error| error.to_string())?;
-    if enabled {
-        ensure_window(&app)?;
-        start_worker(&app)
-    } else {
-        stop_worker(&app)?;
-        Ok(())
-    }
+pub async fn set_meeting_detection_enabled(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = config_store(&app).map_err(|error| error.to_string())?;
+        store.set(ENABLED_KEY, serde_json::Value::Bool(enabled));
+        crate::cmd::config::save_store(&app).map_err(|error| error.to_string())?;
+        apply_enabled(&app)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -444,6 +458,14 @@ mod tests {
             recording: active,
             source: active.then_some(Source::Zoom),
         }
+    }
+
+    /// Tauri runs a sync command on the main thread, and this one hung the app there (#1784).
+    /// Does not compile if the command stops being async.
+    #[test]
+    fn switching_detection_stays_off_the_main_thread() {
+        fn is_async<F: std::future::Future>(_: fn(tauri::AppHandle, bool) -> F) {}
+        is_async(set_meeting_detection_enabled);
     }
 
     #[test]

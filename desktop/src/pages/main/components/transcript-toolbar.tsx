@@ -1,21 +1,28 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { ChevronDown, Download, NotebookPen, Pencil, PilcrowLeft, PilcrowRight, Plus, Search, Settings2, Sparkles, X } from 'lucide-react'
+import { Check, ChevronDown, Copy, Download, NotebookPen, Pencil, PilcrowLeft, PilcrowRight, Plus, Search, Settings2, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import { usePreferenceProvider } from '~/providers/preference'
 import { Button } from '~/components/ui/button'
 import ResummarizeDialog from '~/components/resummarize-dialog'
+import { shortcutKeyLabels } from '~/components/shortcut-recorder'
 import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover'
 import { Spinner } from '~/components/ui/spinner'
 import { Switch } from '~/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
+import { ShortcutHint } from '~/components/shortcut-hint'
+import { ariaShortcut, useAppShortcut } from '~/lib/app-shortcut'
 import { cn } from '~/lib/style'
 import type { TextFormat } from '~/components/format-select'
 import type { Job } from '../hooks/use-transcribe-queue'
 import type { LinesMode } from '~/lib/transcript-grouping'
 import type { TranscriptTab, TranscriptTextSize, TranscriptViewOptions } from '../hooks/use-transcript-view'
+import { useCopyTranscript } from '../hooks/use-copy-transcript'
+import type { TranscriptSearch } from '../hooks/use-transcript-search'
 import { useTranscriptExport } from '../hooks/use-transcript-export'
+import { OPEN_EXPORT_EVENT } from './job-notices'
 import TranscriptExportDialog from './transcript-export-dialog'
+import { TranscriptSearchField } from './transcript-search-field'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
 import { useSession } from '../session'
 
@@ -62,7 +69,9 @@ function ViewOptions({ options }: { options: TranscriptViewOptions }) {
 									onClick={() => options.setLines(lines.value)}
 									className={cn(
 										'flex-1 cursor-pointer rounded-full py-1 text-[12px] font-medium transition-colors duration-150',
-										options.lines === lines.value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+										options.lines === lines.value
+											? 'bg-background text-foreground shadow-sm'
+											: 'text-muted-foreground hover:text-foreground',
 									)}>
 									{lines.label()}
 								</button>
@@ -137,7 +146,7 @@ function SummaryMenu({ job, tab, setTab }: { job: Job | null; tab: TranscriptTab
 	const summaryError = job ? summaries.errors[job.id] : undefined
 	const hasSummary = Boolean(job?.summary)
 	const hasText = (job?.segments.length ?? 0) > 0
-	const canSummarize = summaries.enabled && hasText && job?.status !== 'running'
+	const canSummarize = summaries.enabled && hasText && job?.status !== 'running' && job?.status !== 'queued'
 	const actionLabel =
 		!canSummarize && hasSummary
 			? m.summaryTab()
@@ -163,9 +172,10 @@ function SummaryMenu({ job, tab, setTab }: { job: Job | null; tab: TranscriptTab
 				<Tooltip>
 					<TooltipTrigger asChild>
 						<PopoverTrigger asChild>
-							<Button variant="ghost" size="sm" className="rounded-full px-3 text-[13px] font-medium" aria-label={actionLabel}>
+							{/* The longest label gives way first when the toolbar is narrow; the tooltip still says it in full. */}
+							<Button variant="ghost" size="sm" className="min-w-0 rounded-full px-3 text-[13px] font-medium" aria-label={actionLabel}>
 								{summarizing ? <Spinner className="h-3.5 w-3.5" /> : <NotebookPen className="h-3.5 w-3.5" />}
-								{actionLabel}
+								<span className="truncate">{actionLabel}</span>
 							</Button>
 						</PopoverTrigger>
 					</TooltipTrigger>
@@ -229,15 +239,13 @@ function SummaryMenu({ job, tab, setTab }: { job: Job | null; tab: TranscriptTab
 
 export default function TranscriptToolbar({
 	job,
-	query,
-	setQuery,
+	search,
 	options,
 	tab,
 	setTab,
 }: {
 	job: Job | null
-	query: string
-	setQuery: (value: string) => void
+	search: TranscriptSearch
 	options: TranscriptViewOptions
 	tab: TranscriptTab
 	setTab: (tab: TranscriptTab) => void
@@ -253,6 +261,7 @@ export default function TranscriptToolbar({
 	const [exportDirection, setExportDirection] = useState(preference.textAreaDirection)
 	const [searching, setSearching] = useState(false)
 	const searchRef = useRef<HTMLInputElement>(null)
+	const copier = useCopyTranscript({ job, tab, options })
 	const exporter = useTranscriptExport({
 		enabled: exportOpen,
 		direction: exportDirection,
@@ -285,9 +294,27 @@ export default function TranscriptToolbar({
 		setExportOpen(true)
 	}
 
+	function openSearch() {
+		// The search runs over the transcript, so it cannot start from the summary.
+		setTab('transcript')
+		setSearching(true)
+		if (searching) {
+			searchRef.current?.focus()
+			searchRef.current?.select()
+		} else if (document.activeElement instanceof HTMLElement) {
+			// The field appears only after the buttons fade out; until then, typing must not land in an open line.
+			document.activeElement.blur()
+		}
+	}
+
+	useEffect(() => {
+		window.addEventListener(OPEN_EXPORT_EVENT, openExport)
+		return () => window.removeEventListener(OPEN_EXPORT_EVENT, openExport)
+	})
+
 	function closeSearch() {
 		setSearching(false)
-		setQuery('')
+		search.setQuery('')
 	}
 
 	async function saveExport() {
@@ -296,10 +323,11 @@ export default function TranscriptToolbar({
 
 	const hasText = (job?.segments.length ?? 0) > 0
 	const hasExportContent = hasText || Boolean(job?.summary)
+	useAppShortcut('find', openSearch, { enabled: hasText, whileTyping: true })
 
 	return (
 		<>
-			<div className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-1 border-b border-border bg-background/85 px-4 backdrop-blur-md">
+			<div className="@container sticky top-0 z-10 flex min-h-14 shrink-0 items-center gap-1 border-b border-border bg-background/85 px-4 backdrop-blur-md">
 				<AnimatePresence initial={false} mode="wait">
 					{searching ? (
 						<motion.div
@@ -309,23 +337,7 @@ export default function TranscriptToolbar({
 							exit={{ opacity: 0, y: -4 }}
 							transition={{ duration: 0.15, ease: 'easeOut' }}
 							className="flex w-full items-center gap-2">
-							<Search className="h-4 w-4 shrink-0 text-muted-foreground" />
-							<input
-								ref={searchRef}
-								autoFocus
-								autoComplete="off"
-								autoCorrect="off"
-								autoCapitalize="none"
-								spellCheck={false}
-								value={query}
-								onChange={(event) => setQuery(event.target.value)}
-								onKeyDown={(event) => event.key === 'Escape' && closeSearch()}
-								placeholder={m.searchTranscript()}
-								className="h-9 w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
-							/>
-							<Button variant="ghost" size="iconSm" onClick={closeSearch} className="rounded-full">
-								<X className="h-4 w-4" />
-							</Button>
+							<TranscriptSearchField search={search} inputRef={searchRef} onClose={closeSearch} />
 						</motion.div>
 					) : (
 						<motion.div
@@ -334,8 +346,9 @@ export default function TranscriptToolbar({
 							animate={{ opacity: 1, y: 0 }}
 							exit={{ opacity: 0, y: -4 }}
 							transition={{ duration: 0.15, ease: 'easeOut' }}
-							className="flex w-full items-center gap-1">
-							{queue.jobs.length > 1 ? (
+							// Beside the file rail and the sidebar there is no room for one row: wrap, never clip.
+							className="flex w-full min-w-0 items-center gap-1 @max-sm:flex-wrap @max-sm:py-2">
+							{!job?.opened && queue.files.length > 1 ? (
 								/* A batch: the same word, with everything that writes files behind it. */
 								<DropdownMenu>
 									<DropdownMenuTrigger asChild>
@@ -377,34 +390,76 @@ export default function TranscriptToolbar({
 								</Button>
 							)}
 
-							<Button
-								variant="ghost"
-								size="sm"
-								onClick={() => setSearching(true)}
-								disabled={!hasText}
-								className="rounded-full px-3 text-[13px] font-medium">
-								<Search className="h-3.5 w-3.5" />
-							</Button>
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<Button
+										variant="ghost"
+										size="sm"
+										onClick={() => void copier.copy()}
+										disabled={!copier.canCopy}
+										aria-keyshortcuts="Meta+Shift+C Control+Shift+C"
+										className="rounded-full px-3 text-[13px] font-medium">
+										{copier.copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
+										{m.exportCopy()}
+									</Button>
+								</TooltipTrigger>
+								<TooltipContent>
+									{m.exportCopy()} <span dir="ltr">{shortcutKeyLabels('CmdOrCtrl+Shift+C').join(' ')}</span>
+								</TooltipContent>
+							</Tooltip>
+
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<Button
+										variant="ghost"
+										size="sm"
+										onClick={openSearch}
+										disabled={!hasText}
+										aria-label={m.searchTranscript()}
+										aria-keyshortcuts={ariaShortcut('find')}
+										className="rounded-full px-3 text-[13px] font-medium">
+										<Search className="h-3.5 w-3.5" />
+									</Button>
+								</TooltipTrigger>
+								<TooltipContent>
+									{m.searchTranscript()}
+									<ShortcutHint name="find" />
+								</TooltipContent>
+							</Tooltip>
 
 							<SummaryMenu job={job} tab={tab} setTab={setTab} />
 
 							<ViewOptions options={options} />
 
-							<div className="ms-auto flex items-center gap-1">
-								{queue.running && (
+							<div className="ms-auto flex min-w-0 items-center gap-1">
+								{(queue.running || queue.pause) && !job?.opened && (
 									<Button
 										variant="ghost"
 										size="sm"
 										onClick={queue.cancelAll}
 										disabled={queue.isAborting}
-										className={cn('rounded-full px-3 text-[13px] font-medium text-muted-foreground hover:text-destructive')}>
-										{queue.isAborting ? m.aborting() : m.cancel()}
+										className="min-w-0 rounded-full px-3 text-[13px] font-medium text-muted-foreground hover:text-destructive">
+										<span className="truncate">{queue.isAborting ? m.aborting() : m.cancel()}</span>
 									</Button>
 								)}
-								<Button variant="ghost" size="sm" onClick={startNew} className="rounded-full px-3 text-[13px] font-medium">
-									<Plus className="h-3.5 w-3.5" />
-									{m.newSession()}
-								</Button>
+								<Tooltip>
+									<TooltipTrigger asChild>
+										<Button
+											variant="ghost"
+											size="sm"
+											onClick={startNew}
+											aria-label={m.newTranscription()}
+											aria-keyshortcuts={ariaShortcut('new')}
+											className="rounded-full px-3 text-[13px] font-medium">
+											<Plus className="h-3.5 w-3.5" />
+											<span className="@max-xl:hidden">{m.newSession()}</span>
+										</Button>
+									</TooltipTrigger>
+									<TooltipContent>
+										{m.newTranscription()}
+										<ShortcutHint name="new" />
+									</TooltipContent>
+								</Tooltip>
 							</div>
 						</motion.div>
 					)}

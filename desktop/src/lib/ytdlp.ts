@@ -2,6 +2,7 @@ import { platform, arch } from '@tauri-apps/plugin-os'
 import { invoke } from '@tauri-apps/api/core'
 import * as fs from '@tauri-apps/plugin-fs'
 import * as path from '@tauri-apps/api/path'
+import { m } from '~/paraglide/messages.js'
 import { ytDlpAssetNames } from './config'
 
 // Resolved on demand rather than at import time: `platform()` reads `window`, so touching
@@ -56,4 +57,37 @@ export function splitMediaLinks(input: string): { links: string[]; rest: string[
 /** Every http(s) link in the box, without repeats. */
 export function parseMediaLinks(input: string): string[] {
 	return splitMediaLinks(input).links
+}
+
+/** Failures of a link, not of Vibe, by the words yt-dlp uses. Checked in order: a private video also asks to sign in. */
+const linkFailures: [RegExp, () => string][] = [
+	[/the link has no audio track/i, () => m.linkErrorNoAudio()],
+	[/HTTP Error 429|too many requests|rate-limited by/i, () => m.linkErrorRateLimited()],
+	[/unsupported URL/i, () => m.linkErrorUnsupported()],
+	[
+		/private video|(video|post|account) is private|video unavailable|video is (not available|unavailable)|no longer available|has been removed|not available (in|from) your (country|location)/i,
+		() => m.linkErrorUnavailable(),
+	],
+	// YouTube words this as a request to sign in, for public videos too; it is about the network.
+	[/not a bot/i, () => m.linkErrorBotCheck()],
+	[/sign in to|log ?in required|--cookies|only available for registered users/i, () => m.linkErrorLogin()],
+]
+
+function failureText(error: unknown) {
+	const text = String(error)
+	return text.slice(Math.max(0, text.indexOf('ERROR:')))
+}
+
+/** The first line of a failure in yt-dlp's own words, for one that is not known. */
+export function linkFailureLine(error: unknown): string {
+	return failureText(error).split('\n', 1)[0].trim()
+}
+
+/**
+ * A short explanation of a failed download, or `null` when it is not a known failure. Only what
+ * follows `ERROR:` counts: yt-dlp also warns about problems it then gets around.
+ */
+export function linkFailureMessage(error: unknown): string | null {
+	const reason = failureText(error)
+	return linkFailures.find(([pattern]) => pattern.test(reason))?.[1]() ?? null
 }

@@ -2,6 +2,7 @@ import type { AutoExportResult } from '~/lib/auto-export'
 import type { Segment, SpeakerNames } from '~/lib/transcript'
 import type { AiThreadEntry, TranscriptRecord } from '~/lib/transcripts-store'
 import type { NamedPath, ProjectSource } from '~/lib/types'
+import type { Preference } from '~/providers/preference'
 
 /** The shapes the transcription queue shares with everything that renders or drives it. */
 
@@ -15,6 +16,9 @@ export interface EnqueueItem extends NamedPath {
 	projectName?: string
 }
 
+/** The choices a file is transcribed with, as they were when it joined the queue. */
+export type JobOptions = Pick<Preference, 'modelPath' | 'modelOptions' | 'diarizeEnabled' | 'stableTimestampsEnabled'>
+
 export interface Job {
 	id: string
 	name: string
@@ -27,15 +31,25 @@ export interface Job {
 	/** The step before the first word, while running; there is no percentage for it. */
 	stage?: JobStage
 	segments: Segment[]
+	/** Set when the job joins the queue, so a later change for another file leaves this one alone. */
+	options?: JobOptions
 	error?: string
+	/** It failed for lack of memory, so a smaller model is the way on. */
+	outOfMemory?: boolean
+	/** Its text could not be written to disk, so this window holds the only copy. */
+	saveFailed?: boolean
 	/** wall clock seconds the transcription took */
 	seconds?: number
 	/** path of the .vibe.json this job was saved to / loaded from, when persisted */
 	savedPath?: string
 	/** true when the job was loaded from the store rather than transcribed in this session */
 	hydrated?: boolean
+	/** Open only to be read: not one of the queue's files, until the user asks to transcribe it. */
+	opened?: boolean
 	/** Last AI summary of this transcript, when one was made. */
 	summary?: string
+	/** Counts how often a run replaced the text, so a summary of the old text can be told apart. */
+	textRun?: number
 	/** Questions asked about this transcript and their answers, oldest first. */
 	thread?: AiThreadEntry[]
 	/** Names the user gave the diarized speakers, by zero-based speaker index. */
@@ -68,6 +82,8 @@ export interface BatchSummary {
 
 export interface TranscribeQueue {
 	jobs: Job[]
+	/** The queue's own files: every job except transcripts opened only to be read. */
+	files: Job[]
 	activeId: string | null
 	selectedId: string | null
 	selectedJob: Job | null
@@ -75,19 +91,35 @@ export interface TranscribeQueue {
 	isAborting: boolean
 	hasResults: boolean
 	selectJob: (id: string) => void
+	/**
+	 * The queue's job to go back to while the user is elsewhere (home, or reading a saved transcript):
+	 * null when they are looking at the queue, or when it holds nothing they have not seen.
+	 */
+	background: Job | null
+	/** Go back to the queue, at the file it is working on. */
+	showRun: () => void
+	/** Take a file that is still waiting out of the queue. One that already has text stays, as cancelled. */
+	removeJob: (jobId: string) => void
 	enqueue: (files: EnqueueItem[]) => void
 	/** Transcribe the media already attached to a hydrated project with no transcript. */
 	transcribeJob: (jobId: string) => void
+	/** Run a failed or cancelled file again. Continues a paused run. */
+	retryJob: (jobId: string) => void
+	/** Write a transcript to the projects folder again after saving it failed. */
+	saveJob: (jobId: string) => Promise<void>
 	/**
-	 * Replace the session with a transcript loaded from the store, shown as a finished job.
+	 * Open a transcript loaded from the store, shown as a finished job. It replaces the session, or
+	 * joins it while the queue still has work or unseen results.
 	 * `audioPath` is the media copy kept in the project folder, when it still has one; it becomes the
 	 * job's path so the player keeps working after the original file moved away.
 	 */
-	hydrate: (record: TranscriptRecord, savedPath: string, audioPath?: string | null, source?: ProjectSource) => string | null
+	hydrate: (record: TranscriptRecord, savedPath: string, audioPath?: string | null, source?: ProjectSource) => string
 	/** Replace a job's lines after an inline edit or a speaker change. Persists to the saved file when it has one. */
 	setSegments: (jobId: string, segments: Segment[]) => void
 	/** Rename the visible project and its persisted record, when one exists. */
 	renameJob: (jobId: string, name: string) => Promise<boolean>
+	/** Rename a saved project, open or not. Files waiting to run on media inside it follow the move. */
+	renameProject: (savedPath: string, name: string) => Promise<boolean>
 	/** Update the visible title while the inline rename editor is open. */
 	previewJobName: (jobId: string, name: string) => void
 	/** Attach an AI summary to a job. Persists to the job's saved file when it has one. */
@@ -98,7 +130,10 @@ export interface TranscribeQueue {
 	setSpeakerName: (jobId: string, speaker: number, name: string) => void
 	cancelCurrent: () => void
 	cancelAll: () => void
+	/** Show home. The queue keeps running; only a finished one the user has seen is cleared. */
 	reset: () => void
+	/** Whether `reset` leaves the files where they are: the queue has work, or results nobody has looked at. */
+	keepsJobs: () => boolean
 	/** Progress across a run of several files, null for a single file or when idle. */
 	batch: BatchProgress | null
 	/** The finished card's content, until dismissed. */

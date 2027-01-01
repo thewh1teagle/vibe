@@ -11,8 +11,10 @@ import {
 	type ModelIntegrity,
 } from './config'
 import { m } from '~/paraglide/messages.js'
+import { getLocale } from '~/paraglide/runtime.js'
 import { lsFiles } from './fs'
-import { isDownloadInterrupted } from './server-errors'
+import { formatModelSize } from './model-catalog'
+import { downloadDiskFull, isDownloadInterrupted } from './server-errors'
 import { NamedPath } from './types'
 
 export const MODEL_EXTENSIONS = ['bin', 'gguf'] as const
@@ -135,9 +137,34 @@ export async function downloadModel(source: string | ModelDownload, options: Dow
 	return result.status === 'completed' ? result.path : null
 }
 
-/** What to tell the user when a download failed: a lost connection is said plainly, the rest verbatim. */
-export function downloadErrorMessage(error: unknown): string {
+/** Rounded up to what is shown, so that freeing the amount in the message is always enough. */
+function roundUpSize(bytes: number) {
+	const step = bytes >= 1e9 ? 1e8 : 1e6
+	return Math.ceil(bytes / step) * step
+}
+
+/** What to do about a download that ended for a reason outside the app, or `null` for any other failure. */
+export function downloadStoppedMessage(error: unknown): string | null {
 	if (isDownloadInterrupted(error)) return m.downloadConnectionLost()
+	const full = downloadDiskFull(error)
+	if (!full) return null
+	// Without an amount when none would help: the size is unknown, or a write failed although the
+	// drive reports enough room (a quota, space macOS had not released yet).
+	if (full.needed === null || full.available >= full.needed) return m.queueDiskFullTitle()
+	// Isolated: sizes and paths read left to right inside a right-to-left sentence too.
+	const ltr = (text: string) => `\u2066${text}\u2069`
+	const size = (bytes: number) => ltr(formatModelSize(roundUpSize(bytes), getLocale()))
+	return m.downloadDiskFull({
+		needed: size(full.needed),
+		missing: size(full.needed - full.available),
+		folder: ltr(full.folder),
+	})
+}
+
+/** What to tell the user when a download failed: a known cause is said plainly, the rest verbatim. */
+export function downloadErrorMessage(error: unknown): string {
+	const stopped = downloadStoppedMessage(error)
+	if (stopped) return stopped
 	if (typeof error === 'object' && error !== null && typeof (error as { message?: unknown }).message === 'string')
 		return (error as { message: string }).message
 	return String(error)
@@ -187,12 +214,37 @@ export interface ModelMetadata {
 
 /** The subset of transcribe options that only some engines honour. */
 interface EngineSpecificOptions {
+	lang?: string
 	init_prompt?: string
 	translate?: boolean
 }
 
+/** Two codes for one language: Whisper says `no`, Nemotron `nb-NO`; `iw` is the old code for Hebrew. */
+const LANGUAGE_ALIASES: Record<string, string> = { nb: 'no', iw: 'he' }
+
 /**
- * Drop the Whisper-only options a model cannot use instead of letting server reject the run.
+ * The model's own code for `lang`, or `null` when it does not know that language. Settings keep plain
+ * codes (`zh`) while Nemotron lists locales (`zh-CN`), so the same language under another region counts.
+ */
+export function supportedLanguage(lang: string, { languages }: ModelCapabilities): string | null {
+	if (!lang || lang === 'auto' || languages.length === 0 || languages.includes(lang)) return lang
+	const primary = (code: string) => {
+		const subtag = code.split(/[-_]/)[0].toLowerCase()
+		return LANGUAGE_ALIASES[subtag] ?? subtag
+	}
+	return languages.find((code) => primary(code) === primary(lang)) ?? null
+}
+
+/** The language to keep in the settings when this model is selected: the same one if the model knows it. */
+export function languageForModel(lang: string, capabilities: ModelCapabilities): string {
+	const known = lang === 'auto' && !capabilities.language_detection ? null : supportedLanguage(lang, capabilities)
+	return known ?? (capabilities.language_detection ? 'auto' : (capabilities.languages[0] ?? 'en'))
+}
+
+/**
+ * Drop the Whisper-only options a model cannot use instead of letting server reject the run, and send
+ * the language as the model names it. A language the model lacks becomes automatic detection where the
+ * model has it; `preflight` is what tells the user.
  * A prompt written for Turbo stays saved in settings, so switching to Parakeet or Nemotron
  * and back needs no retyping. Unknown capabilities (no metadata yet) leave the options alone.
  */
@@ -201,5 +253,6 @@ export function withoutUnsupportedOptions<T extends EngineSpecificOptions>(optio
 	const next = { ...options }
 	if (!capabilities.text_prompts) delete next.init_prompt
 	if (!capabilities.translation) delete next.translate
+	if (next.lang) next.lang = supportedLanguage(next.lang, capabilities) ?? (capabilities.language_detection ? 'auto' : next.lang)
 	return next
 }

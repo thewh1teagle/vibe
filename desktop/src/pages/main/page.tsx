@@ -1,10 +1,12 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
+import { useAppShortcut } from '~/lib/app-shortcut'
 import Layout, { SIDEBAR_STORAGE_KEY, TOGGLE_SIDEBAR_EVENT } from '~/components/layout'
 import IdleHero from './components/idle-hero'
 import PlayerBar from './components/player-bar'
 import RecentsSidebar from './components/recents-sidebar'
+import RunChip from './components/run-chip'
 import SessionView from './components/session-view'
 import { SessionProvider, useSession } from './session'
 
@@ -84,22 +86,24 @@ function MainContent() {
 
 /**
  * Sidebar visibility: user toggle everywhere; entering a multi-file (batch) session
- * closes it ONCE (its own file rail takes the space) but the toggle still reopens it.
+ * closes it ONCE (its own file rail takes the space) but the toggle still reopens it, and it stays
+ * open through a visit to home or to a saved transcript.
  */
 function useShowSidebar() {
 	const sidebarVisible = useSidebarVisible()
 	const { queue } = useSession()
-	const batch = queue.jobs.length > 1
-	const wasBatch = useRef(batch)
+	const batch = queue.files.length > 1
+	const railShown = batch && queue.selectedJob?.opened === false
+	const closedForBatch = useRef(false)
 	const visibleRef = useRef(sidebarVisible)
 	visibleRef.current = sidebarVisible
 
 	useEffect(() => {
-		if (batch && !wasBatch.current && visibleRef.current) {
-			window.dispatchEvent(new CustomEvent(TOGGLE_SIDEBAR_EVENT))
-		}
-		wasBatch.current = batch
-	}, [batch])
+		if (!batch) closedForBatch.current = false
+		if (!railShown || closedForBatch.current) return
+		closedForBatch.current = true
+		if (visibleRef.current) window.dispatchEvent(new CustomEvent(TOGGLE_SIDEBAR_EVENT))
+	}, [batch, railShown])
 
 	return sidebarVisible
 }
@@ -115,10 +119,14 @@ function PlayerSlot() {
 
 function Shell() {
 	const showSidebar = useShowSidebar()
+	const { browse, startNew } = useSession()
+	useAppShortcut('new', startNew)
+	useAppShortcut('open', () => void browse())
 
 	return (
 		<Layout
 			bottomBar={<PlayerSlot />}
+			titlebarEnd={<RunChip />}
 			sidebar={
 				<AnimatePresence initial={false}>
 					{showSidebar && (

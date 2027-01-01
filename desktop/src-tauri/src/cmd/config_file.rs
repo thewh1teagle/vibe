@@ -51,7 +51,7 @@ pub fn is_own_last_write(on_disk: &[u8]) -> bool {
     last.as_deref() == Some(on_disk)
 }
 
-fn sibling(path: &Path, suffix: &str) -> PathBuf {
+pub(super) fn sibling(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_os_string();
     name.push(suffix);
     PathBuf::from(name)
@@ -83,8 +83,13 @@ pub(crate) fn write_file_atomically(path: &Path, contents: &[u8]) -> std::io::Re
     Ok(())
 }
 
+/// The settings in `bytes`, or `None` when they are not the one JSON object the store can load.
+pub(super) fn parse_config(bytes: &[u8]) -> Option<serde_json::Map<String, serde_json::Value>> {
+    serde_json::from_slice(bytes).ok()
+}
+
 fn is_json_object(bytes: &[u8]) -> bool {
-    serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(bytes).is_ok()
+    parse_config(bytes).is_some()
 }
 
 /// Called at launch, before the store reads the file. A file that parses is copied to the backup;
@@ -121,14 +126,26 @@ pub fn recover_config_file(config_dir: &Path) {
     }
 }
 
+/// The one absolute path of `app_config.json`. The store must always be opened by it, never by the
+/// bare filename: the plugin resolves that against the data folder, which on Linux is not the
+/// config folder (#1809).
+pub fn config_path(app: &AppHandle) -> tauri::Result<PathBuf> {
+    Ok(app.path().app_config_dir()?.join(STORE_FILENAME))
+}
+
 /// The settings store, opened with the plugin's autosave off. Call it before anything else opens
-/// the store: whoever opens it first decides how it saves, and later `app.store(...)` calls (and
+/// the store: whoever opens it first decides how it saves, and later [`config_store`] calls (and
 /// the webview's `load`) get this same instance, whatever options they pass.
 pub fn open_store(app: &AppHandle) -> Result<Arc<Store<Wry>>> {
-    app.store_builder(STORE_FILENAME)
+    app.store_builder(config_path(app)?)
         .disable_auto_save()
         .build()
         .map_err(|error| eyre!("{error:?}"))
+}
+
+/// The settings store, for reading or changing a setting.
+pub fn config_store(app: &AppHandle) -> tauri_plugin_store::Result<Arc<Store<Wry>>> {
+    app.store(config_path(app)?)
 }
 
 /// What the file holds for these settings: one JSON object, keys sorted so that two saves of the
@@ -141,8 +158,8 @@ fn serialize_entries(entries: Vec<(String, serde_json::Value)>) -> Result<Vec<u8
 /// Write the store's current values to `app_config.json`, atomically. The replacement for
 /// `store.save()` everywhere in the app.
 pub fn save_store(app: &AppHandle) -> Result<()> {
-    let store = app.store(STORE_FILENAME).map_err(|error| eyre!("{error:?}"))?;
-    let path = app.path().app_config_dir()?.join(STORE_FILENAME);
+    let store = config_store(app).map_err(|error| eyre!("{error:?}"))?;
+    let path = config_path(app)?;
     let _saving = SAVE_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     // Read under the lock: the save that runs last writes the newest values.
     let bytes = serialize_entries(store.entries())?;
@@ -209,9 +226,10 @@ pub fn write_config_atomically(app_handle: AppHandle, contents: String) -> Comma
         return Err(eyre!("config contents are not a JSON object").into());
     }
 
-    let config_dir = app_handle.path().app_config_dir()?;
-    fs::create_dir_all(&config_dir).context("create app config directory")?;
-    let path = config_dir.join(STORE_FILENAME);
+    let path = config_path(&app_handle)?;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).context("create app config directory")?;
+    }
     {
         let _saving = SAVE_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         write_config_file(&path, contents.as_bytes()).context("write the config file")?;

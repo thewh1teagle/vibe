@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
 import { getTextDirection } from '~/paraglide/runtime.js'
+import { useSettingsMenu } from '~/lib/settings-menu'
 import { useTray } from '~/lib/tray'
-import { Route, Routes } from 'react-router-dom'
+import { Route, Routes, useLocation } from 'react-router-dom'
 import UpdateProgress from '~/components/updater-progress'
 import '~/globals.css'
 import SetupPage from '~/pages/setup/page'
@@ -39,10 +40,14 @@ function AppContent() {
 	const { displayLanguage, closeToTray, meetingDetectionEnabled } = usePreferenceProvider()
 	const dir = getTextDirection(displayLanguage)
 	useTray(closeToTray, displayLanguage)
+	// Only the main page can show the settings; first-run setup cannot.
+	useSettingsMenu(useLocation().pathname === '/', displayLanguage)
 
 	useEffect(() => {
 		document.body.dir = dir
-	}, [dir])
+		// Screen readers, hyphenation, CJK glyphs and letter case all follow this, not the text.
+		document.documentElement.lang = displayLanguage
+	}, [dir, displayLanguage])
 
 	useEffect(() => {
 		setMeetingDetectionEnabled(meetingDetectionEnabled).catch((error) => console.error('Failed to sync meeting detection:', error))
