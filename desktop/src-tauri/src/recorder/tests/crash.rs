@@ -36,8 +36,9 @@ struct Progress {
 }
 
 /// Record 1.5 s (the system source goes quiet for 0.6 s in the middle), stop, mix, save.
-/// Returns as soon as the filesystem reports the process dead.
-fn session(world: &World) -> Progress {
+/// Returns as soon as the filesystem reports the process dead. `pauses` presses Pause and
+/// Resume twice on the way, and stops while paused.
+fn session(world: &World, pauses: bool) -> Progress {
     let mut progress = Progress::default();
     if world.engine.reserve().is_err() {
         return progress;
@@ -50,6 +51,9 @@ fn session(world: &World) -> Progress {
     progress.frames = vec![0, 0];
     for step in 1..=150u64 {
         let now = world.clock.advance(10 * MS);
+        if pauses && [20, 45, 90, 105, 130].contains(&step) {
+            assert!(world.engine.set_paused(!matches!(step, 45 | 105)));
+        }
         writer.push(0, now, &tone(&specs[0].format, 480), 0.2);
         if !(40..100).contains(&step) {
             writer.push(1, now, &tone(&specs[1].format, 480), 0.2);
@@ -153,9 +157,9 @@ fn recover_and_check(dead: &World, progress: &Progress, label: &str) {
     assert!(next.fs.paths().is_empty(), "{label}: {:?}", next.fs.paths());
 }
 
-fn total_operations() -> u64 {
+fn total_operations(pauses: bool) -> u64 {
     let world = World::configured(MemFs::new(), config());
-    let progress = session(&world);
+    let progress = session(&world, pauses);
     assert!(progress.finished && progress.saved, "the script itself works: {progress:?}");
     assert!(world.fs.paths().is_empty());
     world.fs.ops()
@@ -163,18 +167,27 @@ fn total_operations() -> u64 {
 
 #[test]
 fn a_crash_at_any_write_loses_nothing_that_was_written() {
-    let total = total_operations();
-    assert!(total > 300, "the script exercises {total} operations");
+    for pauses in [false, true] {
+        a_crash_at_any_write(pauses);
+    }
+}
+
+fn a_crash_at_any_write(pauses: bool) {
+    let total = total_operations(pauses);
+    assert!(
+        total > if pauses { 150 } else { 300 },
+        "the script exercises {total} operations"
+    );
     let mut died_while_recording = 0;
     for op in 1..=total {
         let world = World::configured(MemFs::new(), config());
         world.fs.crash_at(op);
-        let progress = session(&world);
+        let progress = session(&world, pauses);
         assert!(world.fs.crashed(), "operation {op} of {total} was reached");
         if !progress.finished && progress.id.is_some() {
             died_while_recording += 1;
         }
-        recover_and_check(&world, &progress, &format!("crash at operation {op}"));
+        recover_and_check(&world, &progress, &format!("crash at operation {op}, pauses: {pauses}"));
     }
     assert!(died_while_recording > total / 2, "{died_while_recording} of {total}");
 }
@@ -183,13 +196,14 @@ fn a_crash_at_any_write_loses_nothing_that_was_written() {
 /// still recovers everything.
 #[test]
 fn a_crash_during_recovery_is_recovered_too() {
-    let total = total_operations();
+    let pauses = false;
+    let total = total_operations(pauses);
     // A few deaths spread over the recording and the finish.
     for first in [total / 5, total / 2, total * 3 / 4, total - 12, total - 5] {
         let recovery_operations = {
             let world = World::configured(MemFs::new(), config());
             world.fs.crash_at(first);
-            let progress = session(&world);
+            let progress = session(&world, pauses);
             world.fs.revive();
             let before = world.fs.ops();
             let next = world.relaunch();
@@ -201,7 +215,7 @@ fn a_crash_during_recovery_is_recovered_too() {
         for second in 1..=recovery_operations {
             let world = World::configured(MemFs::new(), config());
             world.fs.crash_at(first);
-            let progress = session(&world);
+            let progress = session(&world, pauses);
             world.fs.revive();
             let recovering = world.relaunch();
             world.fs.crash_at(world.fs.ops() + second);

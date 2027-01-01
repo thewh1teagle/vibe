@@ -29,6 +29,11 @@ export interface RecorderState {
 	/** RFC 3339 */
 	startedAt?: string
 	sources?: SourceStatus[]
+	paused?: boolean
+	/** How long the pause that is going on has lasted. */
+	pausedMs?: number | null
+	/** Recorded so far, pauses left out. */
+	elapsedMs?: number
 }
 
 export interface InterruptedRecording {
@@ -41,7 +46,11 @@ export interface InterruptedRecording {
 
 export interface RecordStatusEvent {
 	sessionId: string
+	/** Recorded so far, pauses left out. */
 	elapsedMs: number
+	paused?: boolean
+	/** How long the pause that is going on has lasted. */
+	pausedMs?: number | null
 	sources: SourceStatus[]
 }
 
@@ -108,6 +117,18 @@ export function startRecord(devices: AudioDevice[], recordingName: string | null
 /** Returns at once; finishing runs in the background and ends with `record_finish`. Idempotent. */
 export function stopRecording() {
 	return invoke<void>('stop_recording')
+}
+
+/**
+ * Pause and resume. Both are idempotent and answer with the state that results: the recorder owns
+ * it, windows only show it. The devices stay open during a pause; what they deliver is dropped.
+ */
+export function pauseRecording() {
+	return invoke<RecorderState>('pause_recording')
+}
+
+export function resumeRecording() {
+	return invoke<RecorderState>('resume_recording')
 }
 
 export function recordingState() {

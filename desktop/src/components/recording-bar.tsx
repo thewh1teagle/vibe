@@ -1,8 +1,9 @@
-import { Square } from 'lucide-react'
+import { Pause, Play, Square } from 'lucide-react'
 import { m } from '~/paraglide/messages.js'
 import { SegmentMeter, SourceIcon, isWarning, sourceNote, sourceNoteLabel } from '~/components/recording-meter'
 import { Spinner } from '~/components/ui/spinner'
-import { formatElapsed, sourceLabel } from '~/lib/recording-messages'
+import { formatElapsed, pausedInfo, sourceLabel } from '~/lib/recording-messages'
+import { cn } from '~/lib/style'
 import { useRecordingController, useRecordingElapsed, useRecordingLevels, useRecordingState } from '~/providers/recording'
 
 function Meters() {
@@ -31,28 +32,50 @@ function Meters() {
 }
 
 /**
- * Stop, wherever the user is: shown while a recording is live and the Record panel is not on
+ * Pause and Stop, wherever the user is: shown while a recording is live and the Record panel is not on
  * screen — an open transcript, another tab, the setup page (#1772).
  */
 export default function RecordingBar() {
 	const controller = useRecordingController()
-	const { phase, panelVisible } = useRecordingState()
+	const { phase, panelVisible, sources, paused: isPaused } = useRecordingState()
 	const seconds = useRecordingElapsed()
 	if (panelVisible || (phase !== 'recording' && phase !== 'saving')) return null
 	const saving = phase === 'saving'
+	const paused = isPaused && !saving
+	const pauseLabel = paused ? m.recordingResume() : m.recordingPause()
 
 	return (
 		// Centred on the physical window in every locale, over the title bar's empty drag strip.
 		<div className="pointer-events-none fixed inset-x-0 top-2.5 z-40 flex justify-center">
 			<div
 				role="status"
-				aria-label={m.recordingInProgress()}
+				aria-label={paused ? m.recordingPaused() : m.recordingInProgress()}
 				className="pointer-events-auto flex h-9 items-center gap-2.5 rounded-full border border-border bg-card/95 ps-3 pe-1 text-[12px] font-medium text-foreground shadow-md backdrop-blur">
-				<span aria-hidden className="h-2 w-2 rounded-full bg-red-500 motion-safe:animate-pulse" />
-				<span dir="ltr" className="font-mono tabular-nums">
+				{paused ? (
+					<Pause aria-hidden className="h-3 w-3 fill-current text-amber-600 dark:text-amber-400" />
+				) : (
+					<span aria-hidden className="h-2 w-2 rounded-full bg-red-500 motion-safe:animate-pulse" />
+				)}
+				<span dir="ltr" className={cn('font-mono tabular-nums', paused && 'text-muted-foreground')}>
 					{formatElapsed(seconds)}
 				</span>
-				<Meters />
+				{paused ? (
+					<span title={pausedInfo(sources)} className="text-amber-600 dark:text-amber-400">
+						{m.recordingPaused()}
+					</span>
+				) : (
+					<Meters />
+				)}
+				{!saving && (
+					<button
+						type="button"
+						aria-label={pauseLabel}
+						title={pauseLabel}
+						onClick={() => void controller.setPaused(!paused)}
+						className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-border text-foreground transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/80">
+						{paused ? <Play className="h-3 w-3 fill-current" /> : <Pause className="h-3 w-3 fill-current" />}
+					</button>
+				)}
 				<button
 					type="button"
 					onClick={() => void controller.stop()}

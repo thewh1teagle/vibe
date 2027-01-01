@@ -1,5 +1,5 @@
 //! Random event sequences against the recorder core. A few thousand seeds, each a different
-//! interleaving of start / stop / stop again / source failure / disk full / broken ffmpeg /
+//! interleaving of start / pause / resume / stop / stop again / source failure / disk full / broken ffmpeg /
 //! quit / kill / save / recover / discard. After every single step the invariants must hold:
 //!
 //! - never two live sessions, and never stuck in `starting` or `finishing`;
@@ -122,6 +122,24 @@ impl Model {
     fn feed(&mut self) {
         let steps = 1 + self.rng.below(40);
         let gap = self.rng.chance(15);
+        if self.rng.chance(20) {
+            // Pause or resume, whichever: with nothing recording, or a second time, it is nothing.
+            let paused = self.rng.chance(50);
+            let before = self.world.engine.progress();
+            let took = self.world.engine.set_paused(paused);
+            assert_eq!(
+                took,
+                self.live.is_some() && before.0.is_some() != paused,
+                "{}",
+                self.context()
+            );
+            assert_eq!(
+                self.world.engine.progress().0.is_some(),
+                self.live.is_some() && paused,
+                "{}",
+                self.context()
+            );
+        }
         let Some((info, writer, wanted)) = self.live.as_mut() else {
             return;
         };

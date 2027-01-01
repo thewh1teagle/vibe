@@ -3,11 +3,14 @@
 //!
 //! One session at a time: `Idle → Starting → Recording → Finishing → Idle`. Stop only flips
 //! `Recording` to `Finishing`; whoever owns the session's writer then calls [`Engine::finish_live`].
+//! A pause is not a phase: a paused session is still `Recording`, and stops, quits and crashes
+//! like any other. Only its clock stands still ([`PauseClock`]).
 
 use super::finish::{finish_session, FinishError, Mixer};
 use super::io::{Clock, Fs};
 use super::live::SessionWriter;
 use super::manifest::{Manifest, ManifestSource, Role, SessionState, MANIFEST_VERSION};
+use super::pause::PauseClock;
 use super::session;
 use super::status::{Event, Events, InterruptedRecording, Stage};
 use super::wav::WavFormat;
@@ -55,6 +58,8 @@ pub struct Engine {
     /// A Stop that arrived while the session was still `Starting`: honoured the moment the
     /// start completes. Only read and written with `phase` locked.
     stop_pending: AtomicBool,
+    /// The pauses of the live session; its writer reads them. A new session starts a new one.
+    pauses: Arc<Mutex<PauseClock>>,
     /// Sessions this process started or recovered: its own business until the next launch.
     own: Mutex<HashSet<String>>,
     /// Sessions being recovered, saved or discarded right now.
@@ -102,6 +107,7 @@ impl Engine {
             app_version,
             phase: Mutex::new(Phase::Idle),
             stop_pending: AtomicBool::new(false),
+            pauses: Arc::default(),
             own: Mutex::new(HashSet::new()),
             busy: Mutex::new(HashSet::new()),
         }
@@ -256,12 +262,15 @@ impl Engine {
             started_at: manifest.started_at.clone(),
             ephemeral,
         };
+        let started_ns = self.clock.now_ns();
+        *lock(&self.pauses) = PauseClock::new(started_ns);
         let writer = SessionWriter::create(
             self.fs.clone(),
             &self.root.join(&id),
             manifest,
             &self.cfg,
-            self.clock.now_ns(),
+            self.pauses.clone(),
+            started_ns,
         )
         .map_err(|error| format!("Could not create the recording files: {error}"))?;
         Ok((info, writer))
@@ -298,6 +307,37 @@ impl Engine {
             }
             _ => false,
         }
+    }
+
+    /// Pause or resume the live recording, as of now. True when that changed anything: asking for
+    /// what already is, or while nothing is being recorded, does nothing. A dictation is never
+    /// paused.
+    pub fn set_paused(&self, paused: bool) -> bool {
+        let phase = self.phase();
+        if !matches!(&*phase, Phase::Recording(info) if !info.ephemeral) {
+            return false;
+        }
+        // The instant is read under the lock the writer reads the pauses under: no buffer that
+        // arrives after it can have been judged before it.
+        let mut pauses = lock(&self.pauses);
+        let now_ns = self.clock.now_ns();
+        if paused {
+            pauses.pause(now_ns)
+        } else {
+            pauses.resume(now_ns)
+        }
+    }
+
+    /// How long the live recording has been paused, if it is, and how much it has recorded. In
+    /// milliseconds.
+    pub fn progress(&self) -> (Option<u64>, u64) {
+        let recording = matches!(&*self.phase(), Phase::Recording(_));
+        let pauses = lock(&self.pauses);
+        let now_ns = self.clock.now_ns();
+        (
+            pauses.paused_ms(now_ns).filter(|_| recording),
+            pauses.elapsed_ns(now_ns) / 1_000_000,
+        )
     }
 
     /// Finalise the writers and produce the file. Emits `record_processing`, then exactly one of

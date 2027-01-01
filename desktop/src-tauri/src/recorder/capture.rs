@@ -10,7 +10,7 @@ use super::wav::{SampleFormat, WavFormat};
 use crate::cmd::audio::{device_name, pick_device, AudioDevice, DeviceFallback};
 use crate::cmd::permissions::{get_microphone_permission_status, PermissionStatus};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{Device, FromSample, Sample, SizedSample, Stream};
+use cpal::{Device, FromSample, Sample, SizedSample, Stream, StreamInstant};
 use eyre::{bail, Context, Result};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
@@ -24,6 +24,8 @@ pub enum Msg {
     Chunk {
         source: usize,
         at_ns: u64,
+        /// How long before `at_ns` the first sample was captured, as the device tells it.
+        latency_ns: Option<u64>,
         data: Vec<u8>,
         peak: f32,
     },
@@ -379,6 +381,28 @@ pub fn open(host: &cpal::Host, requested: &AudioDevice, sink: &Sink) -> Result<O
     })
 }
 
+/// How long ago the first sample of a buffer was captured. cpal's `callback` is the present, except
+/// on macOS, where it is the device's own time for the buffer: a callback that runs late does not
+/// show in it. There the present comes from `now_ns`, on the same clock.
+fn latency_ns(capture: StreamInstant, callback: StreamInstant, now_ns: Option<u64>) -> Option<u64> {
+    let now = now_ns.map_or(callback, |now_ns| StreamInstant::from_nanos(now_ns).max(callback));
+    now.checked_duration_since(capture).map(|latency| latency.as_nanos() as u64)
+}
+
+/// The clock CoreAudio stamps buffers with (`mach_absolute_time`), in nanoseconds.
+#[cfg(target_os = "macos")]
+fn host_now_ns() -> Option<u64> {
+    let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: `now` outlives the call that fills it in.
+    let failed = unsafe { libc::clock_gettime(libc::CLOCK_UPTIME_RAW, &mut now) } != 0;
+    (!failed).then_some(now.tv_sec as u64 * 1_000_000_000 + now.tv_nsec as u64)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn host_now_ns() -> Option<u64> {
+    None
+}
+
 fn build_typed<T>(
     device: &Device,
     config: cpal::StreamConfig,
@@ -393,11 +417,14 @@ where
     let errors = tx.clone();
     device.build_input_stream(
         config,
-        move |data: &[T], _: &_| {
+        move |data: &[T], info: &cpal::InputCallbackInfo| {
             let at_ns = clock.now_ns();
+            let told = info.timestamp();
+            let latency_ns = latency_ns(told.capture, told.callback, host_now_ns());
             tx.send(Msg::Chunk {
                 source,
                 at_ns,
+                latency_ns,
                 data: to_bytes(data),
                 peak: buffer_peak(data),
             })
@@ -457,6 +484,32 @@ mod tests {
         let wide = bytes_from_i32(&[i32::MIN, 1 << 30]);
         assert_eq!(f32::from_le_bytes(wide[0..4].try_into().unwrap()), -1.0);
         assert_eq!(f32::from_le_bytes(wide[4..8].try_into().unwrap()), 0.5);
+    }
+
+    #[test]
+    fn a_late_callback_does_not_make_its_audio_newer() {
+        let at = |ms: u64| StreamInstant::from_nanos(ms * 1_000_000);
+        // Captured at 1000 ms, stamped by the device at 1020, delivered at 1120.
+        assert_eq!(latency_ns(at(1000), at(1020), Some(1_120_000_000)), Some(120_000_000));
+        assert_eq!(latency_ns(at(1000), at(1020), None), Some(20_000_000));
+        // A stamp ahead of the clock is believed over it.
+        assert_eq!(latency_ns(at(1000), at(1020), Some(1_010_000_000)), Some(20_000_000));
+        assert_eq!(latency_ns(at(1000), at(990), None), None);
+    }
+
+    /// The clock must be the one cpal converts CoreAudio's host time to.
+    #[cfg(target_os = "macos")]
+    #[allow(deprecated)]
+    #[test]
+    fn the_host_clock_is_core_audios() {
+        let mut base = libc::mach_timebase_info { numer: 0, denom: 0 };
+        // SAFETY: `base` outlives the call that fills it in.
+        let host = unsafe {
+            libc::mach_timebase_info(&mut base);
+            libc::mach_absolute_time()
+        };
+        let host_ns = (u128::from(host) * u128::from(base.numer) / u128::from(base.denom)) as u64;
+        assert!(host_now_ns().unwrap().abs_diff(host_ns) < 50_000_000);
     }
 
     #[test]

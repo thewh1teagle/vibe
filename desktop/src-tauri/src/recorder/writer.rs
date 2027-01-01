@@ -580,6 +580,29 @@ impl SourceWriter {
         }
     }
 
+    /// A pause begins: nothing may arrive for hours, and the recording clock that paces
+    /// [`tick`](Self::tick) stands still, so the file is brought up to date now. With `settled`,
+    /// what belongs before the pause has had time to arrive, so a hold is decided as well.
+    pub fn checkpoint(&mut self, now_ns: u64, settled: bool) {
+        if settled {
+            if let Some(fill) = self.overdue_fill(now_ns.saturating_add(self.cfg.max_hold_ns)) {
+                self.release_hold(now_ns, fill);
+            }
+        }
+        let Some(segment) = self.segment.as_mut() else { return };
+        if segment.data_bytes != segment.header_bytes
+            && segment
+                .file
+                .write_at(0, &header(&self.format, segment.data_bytes as u32))
+                .is_ok()
+        {
+            segment.header_bytes = segment.data_bytes;
+        }
+        if segment.data_bytes != segment.synced_bytes && segment.file.sync_data().is_ok() {
+            segment.synced_bytes = segment.data_bytes;
+        }
+    }
+
     fn maintain(&mut self, now_ns: u64) {
         let Some(segment) = self.segment.as_mut() else { return };
         if segment.data_bytes != segment.header_bytes && now_ns.saturating_sub(segment.last_header_ns) >= self.cfg.header_every_ns

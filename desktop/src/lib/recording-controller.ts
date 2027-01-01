@@ -51,6 +51,8 @@ export interface RecordingSnapshot {
 	sessionId: string | null
 	origin: RecordingOrigin | null
 	sources: RecordingSource[]
+	/** Nothing is being recorded although the phase is `recording`. As the recorder last said it. */
+	paused: boolean
 	/** The Record panel is on screen, so the compact bar would only repeat it. */
 	panelVisible: boolean
 }
@@ -86,6 +88,8 @@ export interface RecordingDeps {
 	recorder: {
 		start: (devices: AudioDevice[], recordingName: string | null) => Promise<StartRecordOutcome | null>
 		stop: () => Promise<void>
+		pause: () => Promise<RecorderState>
+		resume: () => Promise<RecorderState>
 		state: () => Promise<RecorderState>
 		complete: (sessionId: string) => Promise<void>
 		listInterrupted: () => Promise<InterruptedRecording[]>
@@ -126,7 +130,7 @@ export interface RecordingDeps {
 /** How often the recorder is asked whether it is still working on the recording being saved. */
 export const SAVING_WATCHDOG_MS = 3000
 
-const IDLE: Omit<RecordingSnapshot, 'panelVisible'> = { phase: 'idle', sessionId: null, origin: null, sources: [] }
+const IDLE: Omit<RecordingSnapshot, 'panelVisible'> = { phase: 'idle', sessionId: null, origin: null, sources: [], paused: false }
 
 function errorText(error: unknown) {
 	if (error instanceof Error) return error.message
@@ -320,6 +324,22 @@ export function createRecordingController(deps: RecordingDeps) {
 		}
 	}
 
+	/** The answer and every status say whether it is paused; nothing is assumed in between. */
+	async function setPaused(paused: boolean): Promise<void> {
+		if (snapshot.phase !== 'recording') return
+		const sessionId = snapshot.sessionId
+		try {
+			const state = await (paused ? deps.recorder.pause() : deps.recorder.resume())
+			if (phase() !== 'recording' || state.state !== 'recording') return
+			if (sessionId !== snapshot.sessionId || (sessionId && state.sessionId !== sessionId)) return
+			if (state.elapsedMs !== undefined) setLevels({ elapsedMs: state.elapsedMs, at: now(), levels: {} })
+			set({ paused: state.paused === true })
+		} catch (error) {
+			console.error('recording failed to pause or resume:', error)
+			deps.toast.error(paused ? m.recordingPauseFailed() : m.recordingResumeFailed(), { description: errorText(error) })
+		}
+	}
+
 	/**
 	 * For quitting: stop, then wait until the project is on disk. False when there is nothing to stop,
 	 * the stop failed, or the project could not be saved: the app must stay open then.
@@ -376,12 +396,18 @@ export function createRecordingController(deps: RecordingDeps) {
 		if (isDictation(event.sessionId) || recovering.has(event.sessionId) || finished.has(event.sessionId)) return
 		if (snapshot.phase === 'saving') return
 		const sources = mergeSources(event.sources)
+		const paused = event.paused === true
 		if (snapshot.phase === 'idle') {
 			// Already running when this webview loaded: adopt it, so Stop and the hold exist again.
 			hold()
-			set({ phase: 'recording', origin: 'external', sessionId: event.sessionId, sources })
-		} else if (snapshot.sessionId !== event.sessionId || snapshot.phase === 'starting' || !sameSources(snapshot.sources, sources)) {
-			set({ phase: 'recording', sessionId: event.sessionId, sources })
+			set({ phase: 'recording', origin: 'external', sessionId: event.sessionId, sources, paused })
+		} else if (
+			snapshot.sessionId !== event.sessionId ||
+			snapshot.phase === 'starting' ||
+			snapshot.paused !== paused ||
+			!sameSources(snapshot.sources, sources)
+		) {
+			set({ phase: 'recording', sessionId: event.sessionId, sources, paused })
 		}
 		const next: RecordingLevels['levels'] = {}
 		for (const source of event.sources) next[source.role] = clampLevel(source.level)
@@ -392,8 +418,9 @@ export function createRecordingController(deps: RecordingDeps) {
 		if (isDictation(event.sessionId) || recovering.has(event.sessionId) || finished.has(event.sessionId)) return
 		const key = `${event.sessionId}:${event.role}:${event.kind}`
 		if (notified.has(key)) return
-		// Only a source with nothing wrong is "still recording": not a failed one, not a silent microphone.
-		const others = snapshot.sources
+		// Only a source with nothing wrong is "still recording": not a failed one, not a silent microphone,
+		// and none while paused.
+		const others = (snapshot.paused ? [] : snapshot.sources)
 			.filter((source) => source.role !== event.role && source.problem === null && source.state !== 'failed')
 			.map((source) => source.role)
 		const message = warningNotification(event, others)
@@ -573,12 +600,14 @@ export function createRecordingController(deps: RecordingDeps) {
 		if (state.sessionId && finished.has(state.sessionId)) return
 		hold()
 		const startedAt = state.startedAt ? new Date(state.startedAt).getTime() : Number.NaN
-		setLevels({ elapsedMs: Number.isNaN(startedAt) ? 0 : Math.max(0, now() - startedAt), at: now(), levels: {} })
+		const sinceStart = Number.isNaN(startedAt) ? 0 : Math.max(0, now() - startedAt)
+		setLevels({ elapsedMs: state.elapsedMs ?? sinceStart, at: now(), levels: {} })
 		set({
 			phase: state.state === 'recording' ? 'recording' : 'saving',
 			origin: 'external',
 			sessionId: state.sessionId ?? null,
 			sources: mergeSources(state.sources ?? []),
+			paused: state.paused === true,
 		})
 	}
 
@@ -616,6 +645,7 @@ export function createRecordingController(deps: RecordingDeps) {
 		},
 		start,
 		stop,
+		setPaused,
 		stopAndSave,
 		recoverInterrupted,
 		setPanelVisible(visible: boolean) {
