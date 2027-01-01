@@ -112,7 +112,8 @@ function LinkPanel() {
 	const { link, preference } = useSession()
 
 	if (link.downloadingAudio) {
-		const percent = link.ytdlpProgress ?? 0
+		const preparing = link.jsRuntimeProgress !== null
+		const percent = link.jsRuntimeProgress ?? link.ytdlpProgress ?? 0
 		// yt-dlp reports nothing until the stream starts; show motion rather than a stuck 0%.
 		const started = percent > 0
 		return (
@@ -124,7 +125,9 @@ function LinkPanel() {
 
 				<div className="w-full max-w-sm space-y-2">
 					<div className="flex items-baseline justify-between gap-3">
-						<span className="truncate text-[13px] font-medium text-foreground">{m.downloading({ progress: String(percent) })}</span>
+						<span className="truncate text-[13px] font-medium text-foreground">
+							{preparing ? m.downloadingJsRuntime() : m.downloading({ progress: String(percent) })}
+						</span>
 						<span className="shrink-0 font-mono text-[12px] tabular-nums text-muted-foreground">{started ? `${percent}%` : '—'}</span>
 					</div>
 

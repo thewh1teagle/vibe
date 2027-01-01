@@ -1,6 +1,6 @@
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::time::Duration;
 
 use crate::ffmpeg_path::find_ffmpeg;
@@ -21,14 +21,6 @@ pub enum FfmpegError {
     Spawn { path: PathBuf, source: std::io::Error },
 }
 
-/// The temp folder has no room for the converted audio. Its own error so the server can
-/// answer `disk_full`, and name the folder the user has to free.
-#[derive(Debug, thiserror::Error)]
-#[error("not enough disk space in the temporary folder {} to convert the audio", dir.display())]
-pub struct DiskFull {
-    pub dir: PathBuf,
-}
-
 /// The decoded audio does not fit in memory. Not a problem with the file, and the only
 /// place to find out: a `Vec` that grows past what there is ends the whole process.
 #[derive(Debug, thiserror::Error)]
@@ -43,8 +35,9 @@ pub struct OutOfMemory {
 pub struct Cancelled;
 
 /// Decode the file at `path` to 16 kHz mono f32 samples. A WAV already in that format is
-/// read directly; anything else goes through ffmpeg, which reads `path` itself, so the
-/// original file is never loaded into memory.
+/// read directly; anything else goes through ffmpeg, which reads `path` itself and hands the
+/// samples back through a pipe, so the original is never loaded into memory and nothing is
+/// written to disk.
 pub fn read_file_with_options(path: impl AsRef<Path>, options: ReadOptions) -> anyhow::Result<Vec<f32>> {
     read_file_cancellable(path, options, &|| false)
 }
@@ -69,26 +62,7 @@ pub fn read_file_cancellable(
         }
     }
 
-    // A private temp file (0600 on Unix, random name), removed when `output` drops on any
-    // path. Only the path is kept open so ffmpeg can write it on Windows too.
-    let dir = std::env::temp_dir();
-    let output = tempfile::Builder::new()
-        .prefix("vibe-")
-        .suffix(".wav")
-        .tempfile_in(&dir)
-        .map_err(|err| temp_file_error(err, &dir))?
-        .into_temp_path();
-    convert_with(find_ffmpeg()?, path, &output, options, cancel)?;
-    let mut reader = std::io::BufReader::with_capacity(1 << 20, std::fs::File::open(&output)?);
-    try_read_native_wav(&mut reader)
-}
-
-fn temp_file_error(err: std::io::Error, dir: &Path) -> anyhow::Error {
-    if crate::failure::is_disk_full(&err) {
-        DiskFull { dir: dir.to_path_buf() }.into()
-    } else {
-        anyhow::Error::new(err).context(format!("could not create a temporary file in {}", dir.display()))
-    }
+    convert_with(&find_ffmpeg()?, path, options, cancel)
 }
 
 /// Which of the container's audio streams the conversion reads.
@@ -117,7 +91,7 @@ fn select_tracks(decodable: &[usize], total: usize) -> Tracks {
     }
 }
 
-fn conversion_args(input_path: &Path, output_path: &Path, options: ReadOptions, tracks: &Tracks) -> Vec<String> {
+fn conversion_args(input_path: &Path, options: ReadOptions, tracks: &Tracks) -> Vec<String> {
     // No banner, and warnings only on request: what ffmpeg prints is the error message when
     // the conversion fails, and the version and build flags used to be all of it.
     let mut args = vec!["-hide_banner".to_string()];
@@ -153,31 +127,23 @@ fn conversion_args(input_path: &Path, output_path: &Path, options: ReadOptions, 
             }
         }
     }
-    args.extend(["-ar".to_string(), "16000".to_string(), "-ac".to_string(), "1".to_string()]);
-    args.extend([
-        "-acodec".to_string(),
-        "pcm_s16le".to_string(),
-        "-y".to_string(),
-        output_path.to_string_lossy().into_owned(),
-    ]);
+    // Headerless samples: nothing to seek back to and fill in, as a pipe cannot.
+    let output = ["-ar", "16000", "-ac", "1", "-acodec", "pcm_s16le", "-f", "s16le", "pipe:1"];
+    args.extend(output.map(String::from));
     args
 }
 
-fn convert_with(
-    ffmpeg: PathBuf,
-    input_path: &Path,
-    output_path: &Path,
-    options: ReadOptions,
-    cancel: &dyn Fn() -> bool,
-) -> anyhow::Result<()> {
-    let (decodable, total) = decodable_audio_tracks(&ffmpeg, input_path);
+fn convert_with(ffmpeg: &Path, input_path: &Path, options: ReadOptions, cancel: &dyn Fn() -> bool) -> anyhow::Result<Vec<f32>> {
+    let listing = list_streams(ffmpeg, input_path);
+    let (decodable, total) = parse_audio_tracks(&listing);
+    let expected = expected_samples(&listing);
     let tracks = select_tracks(&decodable, total);
     if options.verbose && tracks != Tracks::Default {
         eprintln!("audio tracks: {total} found, reading {tracks:?}");
     }
 
-    let mut run = run_ffmpeg(&ffmpeg, &conversion_args(input_path, output_path, options, &tracks), cancel)?;
-    if !run.success && !run.disk_full() {
+    let mut run = run_ffmpeg(ffmpeg, &conversion_args(input_path, options, &tracks), expected, cancel)?;
+    if !run.success {
         if let Tracks::Mix(ordinals) = &tracks {
             // A track the probe took for decodable can still fail in the filter graph.
             // One track is better than no transcript.
@@ -188,12 +154,10 @@ fn convert_with(
                 stderr_tail(&run.stderr, MAX_STDERR_CHARS)
             );
             let only = Tracks::Only(ordinals[0]);
-            run = run_ffmpeg(&ffmpeg, &conversion_args(input_path, output_path, options, &only), cancel)?;
+            // Freed before the second attempt fills its own.
+            drop(run);
+            run = run_ffmpeg(ffmpeg, &conversion_args(input_path, options, &only), expected, cancel)?;
         }
-    }
-    if run.disk_full() {
-        let dir = output_path.parent().unwrap_or(Path::new(".")).to_path_buf();
-        return Err(DiskFull { dir }.into());
     }
     if !run.success {
         anyhow::bail!("ffmpeg WAV conversion failed: {}", stderr_tail(&run.stderr, MAX_STDERR_CHARS));
@@ -201,70 +165,98 @@ fn convert_with(
     if options.verbose && !run.stderr.is_empty() {
         eprint!("{}", String::from_utf8_lossy(&run.stderr));
     }
-    Ok(())
+    if run.samples.is_empty() {
+        anyhow::bail!("audio file contains no samples");
+    }
+    Ok(run.samples)
 }
 
 struct FfmpegRun {
     success: bool,
     stderr: Vec<u8>,
+    samples: Vec<f32>,
 }
 
-impl FfmpegRun {
-    /// ffmpeg reports ENOSPC in the C library's words; the second is Windows' own text.
-    fn disk_full(&self) -> bool {
-        let stderr = String::from_utf8_lossy(&self.stderr);
-        !self.success && (stderr.contains("No space left on device") || stderr.contains("not enough space on the disk"))
-    }
-}
-
-/// Run ffmpeg to its end, or kill it once `cancel` says so.
-fn run_ffmpeg(ffmpeg: &Path, args: &[String], cancel: &dyn Fn() -> bool) -> anyhow::Result<FfmpegRun> {
+/// Run ffmpeg to its end and collect the samples it prints, or kill it once `cancel` says
+/// so. `expected` is how many samples to make room for.
+fn run_ffmpeg(ffmpeg: &Path, args: &[String], expected: usize, cancel: &dyn Fn() -> bool) -> anyhow::Result<FfmpegRun> {
     let mut child = Command::new(ffmpeg)
         .args(args)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|source| FfmpegError::Spawn {
             path: ffmpeg.to_path_buf(),
             source,
         })?;
-    // Drained on its own thread: a verbose ffmpeg fills the pipe and would wait on us.
-    let mut pipe = child.stderr.take();
-    let reader = std::thread::spawn(move || {
-        let mut stderr = Vec::new();
-        if let Some(pipe) = pipe.as_mut() {
-            let _ = pipe.read_to_end(&mut stderr);
+    // Each pipe is drained on its own thread: ffmpeg waits on a full one, and this thread
+    // watches for the cancel. A reader that gives up closes its pipe, which ends ffmpeg.
+    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+    let stdout = std::thread::spawn(move || stdout.map_or_else(|| Ok(Vec::new()), |pipe| read_samples(pipe, expected)));
+    let stderr = std::thread::spawn(move || {
+        let mut text = Vec::new();
+        if let Some(mut pipe) = stderr {
+            let _ = pipe.read_to_end(&mut text);
         }
-        stderr
+        text
     });
 
     let mut pause = Duration::from_millis(2);
-    let status = loop {
+    let status: anyhow::Result<ExitStatus> = loop {
         match child.try_wait() {
-            Ok(Some(status)) => break status,
+            Ok(Some(status)) => break Ok(status),
+            Ok(None) if cancel() => break Err(Cancelled.into()),
             Ok(None) => {}
-            Err(error) => {
-                // Not left running and unreaped behind the error.
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = reader.join();
-                return Err(error.into());
-            }
-        }
-        if cancel() {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = reader.join();
-            return Err(Cancelled.into());
+            Err(error) => break Err(error.into()),
         }
         std::thread::sleep(pause);
         pause = (pause * 2).min(Duration::from_millis(50));
     };
+    if status.is_err() {
+        // Not left running and unreaped behind the error.
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    let samples = stdout.join();
+    let stderr = stderr.join().unwrap_or_default();
     Ok(FfmpegRun {
-        success: status.success(),
-        stderr: reader.join().unwrap_or_default(),
+        success: status?.success(),
+        stderr,
+        samples: samples.map_err(|_| anyhow::anyhow!("reading the converted audio failed"))??,
     })
+}
+
+/// Collect 16-bit little-endian samples until the pipe closes. Room for `expected` of them
+/// is made at once; only when there are more does the buffer grow, by a quarter at a time
+/// rather than doubling, because the old one stays beside the new while it is copied.
+fn read_samples(mut pipe: impl Read, expected: usize) -> Result<Vec<f32>, OutOfMemory> {
+    let mut samples: Vec<f32> = Vec::new();
+    // `expected` is the container's word and can be wrong: no reason to fail on its own.
+    let _ = samples.try_reserve_exact(expected);
+    let mut buffer = vec![0u8; 64 << 10];
+    let mut filled = 0;
+    loop {
+        match pipe.read(&mut buffer[filled..]) {
+            Ok(0) => return Ok(samples),
+            Ok(count) => filled += count,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            // ffmpeg's exit status tells whether anything is missing.
+            Err(_) => return Ok(samples),
+        }
+        let whole = filled / 2;
+        if samples.capacity() - samples.len() < whole {
+            let more = (samples.len() / 4).max(1 << 20);
+            samples.try_reserve_exact(more).map_err(|_| OutOfMemory {
+                samples: samples.len() + more,
+            })?;
+        }
+        let pairs = buffer[..whole * 2].chunks_exact(2);
+        samples.extend(pairs.map(|pair| i16::from_le_bytes([pair[0], pair[1]]) as f32 / 32768.0));
+        // A read can end between the two bytes of a sample.
+        buffer.copy_within(whole * 2..filled, 0);
+        filled -= whole * 2;
+    }
 }
 
 /// How much of ffmpeg's output a failed conversion quotes.
@@ -283,17 +275,35 @@ fn stderr_tail(stderr: &[u8], max_chars: usize) -> String {
     format!("...{tail}")
 }
 
-/// The container's audio streams ffmpeg can decode, as ordinals among the audio streams
-/// (`0:a:N`), and how many audio streams there are in all. `ffmpeg -i` without an output
-/// exits non-zero but lists every stream on stderr; when that goes wrong nothing is
-/// known, and the conversion takes the command that always worked.
-fn decodable_audio_tracks(ffmpeg: &Path, input: &Path) -> (Vec<usize>, usize) {
+/// What ffmpeg says about the input. `ffmpeg -i` without an output exits non-zero but lists
+/// every stream, and the duration, on stderr; when that goes wrong nothing is known, and the
+/// conversion takes the command that always worked.
+fn list_streams(ffmpeg: &Path, input: &Path) -> String {
     match Command::new(ffmpeg).args(["-hide_banner", "-i"]).arg(input).output() {
-        Ok(output) => parse_audio_tracks(&String::from_utf8_lossy(&output.stderr)),
-        Err(_) => (Vec::new(), 0),
+        Ok(output) => String::from_utf8_lossy(&output.stderr).into_owned(),
+        Err(_) => String::new(),
     }
 }
 
+/// How many samples the listed `Duration: 01:36:48.05` makes, with a second to spare; 0 when
+/// it is unknown (`N/A`), or longer than any real recording, which a damaged file can claim.
+fn expected_samples(listing: &str) -> usize {
+    let seconds = || {
+        let duration = listing.split_once("Duration: ")?.1.split(',').next()?;
+        let mut seconds = 0.0;
+        for part in duration.trim().split(':') {
+            seconds = seconds * 60.0 + part.parse::<f64>().ok()?;
+        }
+        Some(seconds)
+    };
+    match seconds() {
+        Some(seconds) if (0.0..=48.0 * 3600.0).contains(&seconds) => ((seconds + 1.0) * 16_000.0) as usize,
+        _ => 0,
+    }
+}
+
+/// The container's audio streams ffmpeg can decode, as ordinals among the audio streams
+/// (`0:a:N`), and how many audio streams there are in all.
 /// A stream ffmpeg has no decoder for is listed as `Audio: none (apac / 0x63617061), ...`.
 fn parse_audio_tracks(listing: &str) -> (Vec<usize>, usize) {
     let audio = listing
@@ -360,8 +370,14 @@ mod tests {
             return;
         }
         let ffmpeg = find_ffmpeg().unwrap();
-        assert_eq!(decodable_audio_tracks(&ffmpeg, &fixture("two-tracks.mp4")), (vec![0, 1], 2));
-        assert_eq!(decodable_audio_tracks(&ffmpeg, &fixture("short.mp4")), (vec![0], 1));
+        assert_eq!(
+            parse_audio_tracks(&list_streams(&ffmpeg, &fixture("two-tracks.mp4"))),
+            (vec![0, 1], 2)
+        );
+        assert_eq!(
+            parse_audio_tracks(&list_streams(&ffmpeg, &fixture("short.mp4"))),
+            (vec![0], 1)
+        );
         let mixed = read_file_with_options(fixture("two-tracks.mp4"), ReadOptions::default()).unwrap();
         let whole = read_file_with_options(fixture("multi.wav"), ReadOptions::default()).unwrap();
         let quarter = mixed.len() / 4;
@@ -422,7 +438,7 @@ At least one output file must be specified";
     }
 
     fn args(options: ReadOptions, tracks: &Tracks) -> String {
-        conversion_args(Path::new("in.mov"), Path::new("out.wav"), options, tracks).join(" ")
+        conversion_args(Path::new("in.mov"), options, tracks).join(" ")
     }
 
     #[test]
@@ -432,7 +448,7 @@ At least one output file must be specified";
             enhance_audio: true,
             verbose: false,
         };
-        let tail = "-ar 16000 -ac 1 -acodec pcm_s16le -y out.wav";
+        let tail = "-ar 16000 -ac 1 -acodec pcm_s16le -f s16le pipe:1";
         assert_eq!(
             args(plain, &Tracks::Default),
             format!("-hide_banner -loglevel error -i in.mov {tail}")
@@ -465,7 +481,7 @@ At least one output file must be specified";
     fn a_video_with_an_undecodable_track_is_still_read() {
         let video = std::env::var("VIBE_TEST_APAC_VIDEO").expect("set VIBE_TEST_APAC_VIDEO");
         for path in video.split(',') {
-            let (decodable, total) = decodable_audio_tracks(&find_ffmpeg().unwrap(), Path::new(path));
+            let (decodable, total) = parse_audio_tracks(&list_streams(&find_ffmpeg().unwrap(), Path::new(path)));
             assert!(decodable.len() < total, "{path}: every track decodes");
             let samples = read_file_with_options(path, ReadOptions::default()).unwrap();
             assert!(rms(&samples) > 0.001, "{path}: silent");
@@ -486,7 +502,7 @@ At least one output file must be specified";
 
         let polls = AtomicUsize::new(0);
         let started = std::time::Instant::now();
-        let error = run_ffmpeg(&slow, &[], &|| polls.fetch_add(1, Ordering::SeqCst) >= 3)
+        let error = run_ffmpeg(&slow, &[], 0, &|| polls.fetch_add(1, Ordering::SeqCst) >= 3)
             .err()
             .expect("the run was cancelled");
         assert!(error.is::<Cancelled>(), "{error:#}");
@@ -494,50 +510,69 @@ At least one output file must be specified";
 
         // Left alone, the same runner waits for the exit status and keeps stderr.
         let quick = dir.path().join("quick");
-        std::fs::write(&quick, "#!/bin/sh\necho 'out.wav: No space left on device' >&2\nexit 1\n").unwrap();
+        std::fs::write(&quick, "#!/bin/sh\nprintf 'AB'\necho 'no such stream' >&2\nexit 1\n").unwrap();
         std::fs::set_permissions(&quick, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let run = run_ffmpeg(&quick, &[], &|| false).unwrap();
+        let run = run_ffmpeg(&quick, &[], 0, &|| false).unwrap();
         assert!(!run.success);
-        assert!(run.disk_full());
+        assert_eq!(run.stderr, b"no such stream\n");
+        assert_eq!(run.samples, [i16::from_le_bytes(*b"AB") as f32 / 32768.0]);
     }
 
-    /// ffmpeg failing for lack of room is a full disk, not a bad file, and says where.
-    #[cfg(unix)]
-    #[test]
-    fn a_conversion_that_ran_out_of_room_is_a_full_disk() {
-        use std::os::unix::fs::PermissionsExt;
+    /// A pipe that hands out a few bytes at a time, splitting samples.
+    struct Trickle<'a>(&'a [u8]);
 
-        let dir = tempfile::tempdir().unwrap();
-        let full = dir.path().join("ffmpeg");
-        let script = "#!/bin/sh\necho 'Error writing trailer: No space left on device' >&2\nexit 228\n";
-        std::fs::write(&full, script).unwrap();
-        std::fs::set_permissions(&full, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let output = dir.path().join("out.wav");
-        let error = convert_with(full, &fixture("short.mp4"), &output, ReadOptions::default(), &|| false).unwrap_err();
-        let disk_full = error.downcast_ref::<DiskFull>().expect("a DiskFull error");
-        assert_eq!(disk_full.dir, dir.path());
-        assert!(error.to_string().contains(&dir.path().display().to_string()), "{error}");
-
-        let other = FfmpegRun {
-            success: false,
-            stderr: b"Invalid data found when processing input".to_vec(),
-        };
-        assert!(!other.disk_full());
-        let fine = FfmpegRun {
-            success: true,
-            stderr: b"No space left on device".to_vec(),
-        };
-        assert!(!fine.disk_full());
+    impl Read for Trickle<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            let count = self.0.len().min(3).min(buffer.len());
+            buffer[..count].copy_from_slice(&self.0[..count]);
+            self.0 = &self.0[count..];
+            Ok(count)
+        }
     }
 
     #[test]
-    fn a_full_temp_folder_is_its_own_error() {
-        let dir = Path::new("/tmp/vibe");
-        let full = temp_file_error(std::io::Error::from(std::io::ErrorKind::StorageFull), dir);
-        assert_eq!(full.downcast_ref::<DiskFull>().map(|e| e.dir.as_path()), Some(dir));
-        let denied = temp_file_error(std::io::Error::from(std::io::ErrorKind::PermissionDenied), dir);
-        assert!(denied.downcast_ref::<DiskFull>().is_none());
-        assert!(format!("{denied:#}").contains("/tmp/vibe"), "{denied:#}");
+    fn samples_come_out_of_the_pipe_whole() {
+        let values: Vec<i16> = (0..5001).map(|i| (i * 13 - 32_000) as i16).collect();
+        let bytes: Vec<u8> = values.iter().flat_map(|value| value.to_le_bytes()).collect();
+        let expected: Vec<f32> = values.iter().map(|&value| value as f32 / 32768.0).collect();
+        assert!(read_samples(Trickle(&bytes), 0).unwrap() == expected);
+        // The expected length is all the room taken, and a wrong one changes nothing.
+        let samples = read_samples(&bytes[..], 5001).unwrap();
+        assert!(samples == expected && samples.capacity() == 5001);
+        assert!(read_samples(&bytes[..], 10).unwrap() == expected);
+        assert!(read_samples(&bytes[..], usize::MAX).unwrap() == expected);
+    }
+
+    #[test]
+    fn the_listed_duration_sizes_the_buffer() {
+        assert_eq!(expected_samples(IPHONE), (13.34 * 16_000.0) as usize);
+        assert_eq!(expected_samples("  Duration: 01:00:00.00, start: 0.0"), 3601 * 16_000);
+        assert_eq!(expected_samples("  Duration: N/A, bitrate: 128 kb/s"), 0);
+        assert_eq!(expected_samples("  Duration: 9999:00:00.00, start: 0.0"), 0);
+        assert_eq!(expected_samples("Invalid data found when processing input"), 0);
+    }
+
+    /// The conversion used to go through a WAV in the temp folder, and failed when that was
+    /// full or missing. The child process sees a temp folder that does not exist.
+    #[test]
+    fn a_conversion_needs_no_temp_folder() {
+        const INNER: &str = "VIBE_TEST_NO_TEMP";
+        if find_ffmpeg().is_err() {
+            return;
+        }
+        if std::env::var_os(INNER).is_some() {
+            assert!(!std::env::temp_dir().exists());
+            let samples = read_file_with_options(fixture("short.mp4"), ReadOptions::default()).unwrap();
+            assert!(rms(&samples) > 0.001);
+            return;
+        }
+        let missing = fixture("no-such-folder");
+        let run = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "audio::tests::a_conversion_needs_no_temp_folder"])
+            .envs([INNER, "TMPDIR", "TMP", "TEMP"].map(|name| (name, &missing)))
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stdout));
     }
 
     /// The silence trim still applies on top of a mix.
@@ -626,15 +661,7 @@ At least one output file must be specified";
     #[test]
     fn an_unrunnable_ffmpeg_is_named_in_the_error() {
         let root = tempfile::tempdir().unwrap();
-        let output = root.path().join("out.wav");
-        let err = convert_with(
-            root.path().to_path_buf(),
-            &fixture("short.mp4"),
-            &output,
-            ReadOptions::default(),
-            &|| false,
-        )
-        .unwrap_err();
+        let err = convert_with(root.path(), &fixture("short.mp4"), ReadOptions::default(), &|| false).unwrap_err();
         let ffmpeg = err.downcast_ref::<FfmpegError>().expect("an FfmpegError");
         assert!(matches!(ffmpeg, FfmpegError::Spawn { .. }));
         let message = err.to_string();
