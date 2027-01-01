@@ -2,17 +2,18 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { useEffect, useRef } from 'react'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
+import { autoExportTranscript } from '~/lib/auto-export-run'
 import { autoProjectName } from '~/lib/project-name'
 import type { Segment } from '~/lib/transcript'
 import { notifyTranscriptsChanged, saveTranscript } from '~/lib/transcripts-store'
 import { usePreferenceProvider } from '~/providers/preference'
 
 /**
- * Phone handoff transcripts land in Recents.
+ * Phone handoff transcripts land in Recents, and in the auto-export folder when that is on.
  *
  * A phone recording is transcribed entirely in Rust, so it never passes through the transcribe
- * queue that normally persists a finished job. Without this listener the result exists only as a
- * `handoff_activity` event and disappears the moment the app is closed.
+ * queue that normally persists and exports a finished job. Without this listener the result exists
+ * only as a `handoff_activity` event and disappears the moment the app is closed.
  *
  * The Settings → Phone section listens to the same event, but it is mounted only while that modal
  * is open — and a phone transcription is by definition something that arrives while the user is
@@ -68,12 +69,30 @@ export default function HandoffTranscriptSaver() {
 
 			const sourcePath = payload.savedPath ?? payload.saved_path ?? ''
 			const name = autoProjectName(payload.name?.trim() || m.phoneRecording(), 'record')
-			// Same rule as a local transcription: auto-save only when the user asked for it.
-			if (!preferenceRef.current.saveTranscripts) return
-
 			const key = sourcePath || `${name}:${segments.length}:${segments[0].start}`
 			if (savedRef.current.has(key)) return
 			savedRef.current.add(key)
+
+			const autoExport = async (projectMedia?: string) => {
+				const current = preferenceRef.current
+				// Without a project the audio is still in the temp folder, which is emptied later:
+				// "next to the recording" would lose the file, so it goes to the projects folder.
+				const settings =
+					!projectMedia && current.autoExport.destination === 'beside'
+						? { ...current, autoExport: { ...current.autoExport, destination: 'projects' as const } }
+						: current
+				const result = await autoExportTranscript({ name, path: projectMedia ?? sourcePath, segments }, settings)
+				// No queue row shows this one's outcome, so a failure has to speak for itself.
+				if (result?.status === 'failed') {
+					toast.error(m.autoExportRowFailed({ detail: result.detail ?? '' }), { description: name, position: 'bottom-right' })
+				}
+			}
+
+			// Same rule as a local transcription: auto-save only when the user asked for it.
+			if (!preferenceRef.current.saveTranscripts) {
+				void autoExport()
+				return
+			}
 
 			// Fire-and-forget, like the queue's own persist: saving must never block the UI.
 			void saveTranscript({
@@ -85,6 +104,8 @@ export default function HandoffTranscriptSaver() {
 				language: payload.language ?? undefined,
 				modelPath: payload.modelPath ?? payload.model_path ?? null,
 			}).then((savedTranscript) => {
+				// Saving moves the audio into the project, so "next to the recording" is known only now.
+				void autoExport(savedTranscript?.mediaPath)
 				if (!savedTranscript) {
 					// Let it be retried if the same recording is announced again.
 					savedRef.current.delete(key)
