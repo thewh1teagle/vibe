@@ -68,7 +68,7 @@ export function AdvancedSection({ vm }: { vm: SettingsViewModel }) {
 			</SettingsGroup>
 
 			<SettingsGroup>
-				<ActionRow label={m.resetApp()} icon={<ResetIcon className="h-4 w-4" />} onClick={vm.askAndReset} destructive activateOnClick />
+				<ActionRow label={m.resetApp()} icon={<ResetIcon className="h-4 w-4" />} onClick={vm.askAndReset} destructive />
 			</SettingsGroup>
 		</div>
 	)

@@ -2,7 +2,9 @@
 
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { trackTranscribeFailed, trackTranscribeStarted, trackTranscribeSucceeded } from '~/lib/analytics'
 import { dictationSession } from '~/lib/dictation-session'
+import * as clipboard from '@tauri-apps/plugin-clipboard-manager'
 import { showDictationIndicator } from '~/lib/dictation-indicator'
 import { notify } from '~/lib/notify'
 import { saveRecordingProject, type SavedRecordingFiles } from '~/lib/recording-save'
@@ -19,6 +21,10 @@ const tauri = vi.hoisted(() => ({
 	/** What `recording_state` answers, in order; the last answer repeats. */
 	states: [] as { state: string; sessionId?: string }[],
 	startRecord: null as (() => Promise<unknown>) | null,
+	/** The saved output mode; `undefined` leaves the default. */
+	outputMode: undefined as string | undefined,
+	/** Where the dictated text went, in order. */
+	outputs: [] as string[],
 	indicatorEnabled: true,
 }))
 
@@ -28,6 +34,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 		if (command === 'recording_state') return tauri.states.length > 1 ? tauri.states.shift() : (tauri.states[0] ?? { state: 'idle' })
 		if (command === 'get_audio_devices') return [{ isDefault: true, isInput: true, id: 'mic', name: 'Mic' }]
 		if (command === 'start_record') return tauri.startRecord ? tauri.startRecord() : { deviceFallbacks: [] }
+		if (command === 'type_text') tauri.outputs.push(`type:${args?.text}`)
 		if (command === 'discard_recording') tauri.discarded.push(args?.sessionId)
 		if (command === 'transcribe') return { segments: [{ start: 0, stop: 100, text: 'hello' }] }
 		return null
@@ -44,10 +51,13 @@ vi.mock('@tauri-apps/plugin-global-shortcut', () => ({
 	unregister: vi.fn(async () => undefined),
 	isRegistered: vi.fn(async () => false),
 }))
-vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({ writeText: vi.fn(async () => undefined) }))
+vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
+	writeText: vi.fn(async (text: string) => void tauri.outputs.push(`copy:${text}`)),
+}))
 vi.mock('~/lib/notify', () => ({ notify: vi.fn(async () => undefined) }))
 vi.mock('~/lib/analytics', () => ({
 	errorCode: vi.fn(),
+	newAttemptId: () => '0123abcdef',
 	trackTranscribeFailed: vi.fn(),
 	trackTranscribeStarted: vi.fn(),
 	trackTranscribeSucceeded: vi.fn(),
@@ -63,8 +73,12 @@ vi.mock('~/lib/gpu-memory', () => ({ runsOnCpuHere: () => false }))
 vi.mock('~/lib/ai', () => ({ createClient: vi.fn(), fillPrompt: vi.fn() }))
 vi.mock('~/lib/config-store', () => ({
 	readConfig: (_key: string, fallback: unknown) => fallback,
-	// Dictation on, push-to-talk, every other setting at its default.
-	usePersisted: (key: string, initial: unknown) => [key === 'hotkey.enabled' ? true : initial, vi.fn()],
+	// Dictation on, push-to-talk, every other setting at its default unless a test saved one.
+	usePersisted: (key: string, initial: unknown) => {
+		if (key === 'hotkey.enabled') return [true, vi.fn()]
+		if (key === 'dictation.outputMode') return [tauri.outputMode ?? initial, vi.fn()]
+		return [initial, vi.fn()]
+	},
 }))
 vi.mock('~/lib/config-keys', async (original) => {
 	const actual = await original<typeof import('~/lib/config-keys')>()
@@ -180,6 +194,7 @@ describe('dictation owns only its own recorder session', () => {
 	})
 
 	it('keeps the audio as a recording when it cannot be transcribed, and discards the capture only then', async () => {
+		for (const track of [trackTranscribeStarted, trackTranscribeFailed, trackTranscribeSucceeded]) vi.mocked(track).mockClear()
 		vi.mocked(preflight).mockResolvedValueOnce({ stop: 'The file could not be downloaded' })
 		await mount()
 		await press()
@@ -190,6 +205,12 @@ describe('dictation owns only its own recorder session', () => {
 		expect(saveRecordingProject).toHaveBeenCalledExactlyOnceWith(finish, expect.anything())
 		expect(notify).toHaveBeenLastCalledWith('Recording saved', 'The file could not be downloaded')
 		expect(count('transcribe')).toBe(0)
+		// One start and one outcome, under the same attempt id.
+		const attemptId = vi.mocked(trackTranscribeStarted).mock.calls[0][2]
+		expect(attemptId).toBeTruthy()
+		expect(trackTranscribeStarted).toHaveBeenCalledTimes(1)
+		expect(trackTranscribeFailed).toHaveBeenCalledExactlyOnceWith('hotkey', finish.path, expect.objectContaining({ attemptId }))
+		expect(trackTranscribeSucceeded).not.toHaveBeenCalled()
 	})
 
 	it('says so when the projects folder was not available and the audio went to the default one', async () => {
@@ -263,5 +284,50 @@ describe('dictation owns only its own recorder session', () => {
 		expect(dictationSession.isActive()).toBe(false)
 		await release()
 		expect(count('stop_recording')).toBe(0)
+	})
+})
+
+describe('dictated text goes where the output mode says', () => {
+	beforeEach(() => {
+		tauri.listeners.clear()
+		tauri.shortcut = null
+		tauri.states = [{ state: 'idle' }, { state: 'recording', sessionId: 'd1' }]
+		tauri.startRecord = null
+		tauri.outputMode = undefined
+		tauri.outputs.length = 0
+		dictationSession.reset()
+		vi.mocked(notify).mockClear()
+	})
+	afterEach(() => {
+		cleanup()
+		tauri.outputMode = undefined
+	})
+
+	async function dictate() {
+		await mount()
+		await press()
+		await waitFor(() => expect(dictationSession.current()).toBe('d1'))
+		await deliver('record_finish', { path: '/r/d1/mixed.wav', name: 'd.wav', sessionId: 'd1', recovered: false })
+		await waitFor(() => expect(dictationSession.isActive()).toBe(false))
+	}
+
+	it.each([
+		[undefined, ['copy:hello'], 1],
+		['clipboard', ['copy:hello'], 1],
+		['type', ['type:hello'], 0],
+		// Copied before typing, and quietly: the text already shows up at the cursor.
+		['both', ['copy:hello', 'type:hello'], 0],
+	])('saved mode %s', async (mode, outputs, notifications) => {
+		tauri.outputMode = mode
+		await dictate()
+		expect(tauri.outputs).toEqual(outputs)
+		expect(notify).toHaveBeenCalledTimes(notifications)
+	})
+
+	it('still types when the copy fails', async () => {
+		tauri.outputMode = 'both'
+		vi.mocked(clipboard.writeText).mockRejectedValueOnce(new Error('clipboard is busy'))
+		await dictate()
+		expect(tauri.outputs).toEqual(['type:hello'])
 	})
 })

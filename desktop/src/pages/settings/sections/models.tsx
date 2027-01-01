@@ -108,6 +108,7 @@ export function ModelsSection({ vm, onOpenCatalog, focusDownload, onDownloadFocu
 							<Input
 								autoFocus
 								dir="auto"
+								data-own-escape
 								value={editingName}
 								onChange={(event) => setEditingName(event.target.value)}
 								onKeyDown={(event) => {

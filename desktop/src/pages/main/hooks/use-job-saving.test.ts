@@ -39,6 +39,7 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn(), warning: vi.fn(), success: v
 vi.mock('~/assets/success.mp3', () => ({ default: '' }))
 vi.mock('~/lib/analytics', () => ({
 	errorCode: vi.fn(),
+	newAttemptId: () => 'a1b2c3d4e5',
 	trackGpuOutOfMemory: vi.fn(),
 	trackTranscribeCancelled: vi.fn(),
 	trackTranscribeFailed: vi.fn(),

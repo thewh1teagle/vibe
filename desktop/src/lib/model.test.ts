@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { languageForModel, withoutUnsupportedOptions, type ModelCapabilities } from './model'
+import { downloadErrorMessage, downloadStoppedMessage, languageForModel, withoutUnsupportedOptions, type ModelCapabilities } from './model'
 
 const whisper: ModelCapabilities = {
 	engine: 'whisper',
@@ -58,5 +58,30 @@ describe('languageForModel', () => {
 		const hebrew = { ...nemotron, languages: ['he'], language_detection: false }
 		expect(languageForModel('auto', hebrew)).toBe('he')
 		expect(languageForModel('en', hebrew)).toBe('he')
+	})
+})
+
+describe('downloadErrorMessage', () => {
+	const full = { code: 'disk_full', message: 'Not enough disk space in /models', needed: 1_624_555_275, available: 212_000_000, folder: '/models' }
+
+	it('says how much a full disk is short of, rounded up, and where', () => {
+		const message = downloadErrorMessage(full)
+		expect(message).toContain('1.7 GB')
+		// 1412.6 MB are missing: "1.4 GB" would not be enough.
+		expect(message).toContain('1.5 GB')
+		expect(message).toContain('/models')
+	})
+
+	it('still says the disk is full when the size of the file is not known', () => {
+		expect(downloadErrorMessage({ ...full, needed: null, available: 0 })).toBe('Not enough disk space')
+	})
+
+	it('asks for no amount when the drive reports enough room for a write that failed', () => {
+		expect(downloadErrorMessage({ ...full, available: full.needed })).toBe('Not enough disk space')
+	})
+
+	it('leaves other failures to the error report', () => {
+		expect(downloadStoppedMessage({ code: 'download_interrupted', message: '' })).toBe('Connection lost.')
+		expect(downloadStoppedMessage('Corrupt download: expected sha256 aa, got bb')).toBeNull()
 	})
 })

@@ -4,7 +4,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
-import { trackTranscribeFailed } from '~/lib/analytics'
+import { trackTranscribeCancelled, trackTranscribeFailed, trackTranscribeStarted } from '~/lib/analytics'
 import { reportEngineMissing } from '~/lib/engine'
 import { ErrorModalContext } from '~/providers/error-modal'
 import { preflight } from '~/lib/run-preflight'
@@ -54,6 +54,7 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn(), warning: vi.fn(), success: v
 vi.mock('~/assets/success.mp3', () => ({ default: '' }))
 vi.mock('~/lib/analytics', () => ({
 	errorCode: vi.fn(),
+	newAttemptId: () => '0123abcdef',
 	trackGpuOutOfMemory: vi.fn(),
 	trackTranscribeCancelled: vi.fn(),
 	trackTranscribeFailed: vi.fn(),
@@ -117,6 +118,11 @@ describe('transcription identity', () => {
 
 		act(() => result.current.cancelCurrent())
 		expect(tauri.emitted).toEqual([['abort_transcribe', jobId]])
+
+		await act(async () => tauri.finishTranscribe?.({ segments: [] }))
+		const attemptId = '0123abcdef'
+		expect(trackTranscribeStarted).toHaveBeenLastCalledWith('main', '/media/a.wav', attemptId)
+		expect(trackTranscribeCancelled).toHaveBeenLastCalledWith('main', '/media/a.wav', { attemptId, elapsedSeconds: expect.any(Number) })
 	})
 
 	it('drops the streamed lines when the backend runs the job again, and only for that job', async () => {
@@ -271,6 +277,8 @@ describe('errors that stop the run', () => {
 		tauri.transcribeCalls.length = 0
 		setErrorModal.mockClear()
 		vi.mocked(toast.error).mockClear()
+		vi.mocked(trackTranscribeStarted).mockClear()
+		vi.mocked(trackTranscribeFailed).mockClear()
 		tauri.preflightStop = 'This model cannot do that'
 		const { result } = renderHook(() => useTranscribeQueue(), { wrapper })
 		act(() => result.current.enqueue(files))
@@ -279,6 +287,9 @@ describe('errors that stop the run', () => {
 		expect(toast.error).toHaveBeenCalledTimes(1)
 		expect(tauri.transcribeCalls).toHaveLength(0)
 		expect(setErrorModal).not.toHaveBeenCalled()
+		// No attempt began, so none is reported: neither a start nor an outcome.
+		expect(trackTranscribeStarted).not.toHaveBeenCalled()
+		expect(trackTranscribeFailed).not.toHaveBeenCalled()
 	})
 
 	it('cancels while the preflight is still working, without an error', async () => {
