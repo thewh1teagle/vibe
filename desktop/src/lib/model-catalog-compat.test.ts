@@ -104,7 +104,7 @@ describe('catalog additions', () => {
 		}
 		expect(files.length).toBe(bundled.models.filter((model) => model.id.startsWith('tinyasr-')).length)
 		expect(supportedModels(files, '3.4.0')).toEqual([])
-		expect(supportedModels(files, '3.4.1')).toEqual(files)
+		expect(supportedModels(files, '3.5.0')).toEqual(files)
 	})
 
 	it('lists the turbo mirrors under the same hash', () => {

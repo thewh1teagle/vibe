@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { downloadErrorMessage, downloadStoppedMessage, languageForModel, withoutUnsupportedOptions, type ModelCapabilities } from './model'
+import {
+	downloadErrorMessage,
+	downloadStoppedMessage,
+	languageAfterSelecting,
+	languageForModel,
+	withoutUnsupportedOptions,
+	type ModelCapabilities,
+} from './model'
 
 const whisper: ModelCapabilities = {
 	engine: 'whisper',
@@ -66,6 +73,21 @@ describe('languageForModel', () => {
 		expect(languageForModel('ru', three, 'uk')).toBe('ru')
 		expect(languageForModel('auto', three, 'he-IL')).toBe('en')
 		expect(languageForModel('auto', nemotron, 'zh')).toBe('auto')
+	})
+})
+
+describe('languageAfterSelecting', () => {
+	const four = { ...whisper, languages: ['en', 'es', 'it', 'pt'], language_detection: false }
+
+	it('takes the language the model was looked for in, even when the model knows the saved one', () => {
+		expect(languageAfterSelecting('en', four, 'en-US', 'es')).toBe('es')
+		expect(languageAfterSelecting('auto', four, 'en-US', 'es')).toBe('es')
+	})
+
+	it('keeps the saved language when none was chosen or the model detects it', () => {
+		expect(languageAfterSelecting('pt', four, 'en-US')).toBe('pt')
+		expect(languageAfterSelecting('auto', four, 'it-IT')).toBe('it')
+		expect(languageAfterSelecting('en', { ...four, language_detection: true }, 'en-US', 'es')).toBe('en')
 	})
 })
 

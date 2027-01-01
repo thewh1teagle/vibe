@@ -248,6 +248,16 @@ export function languageForModel(lang: string, capabilities: ModelCapabilities, 
 }
 
 /**
+ * The language after choosing a model, which may have been found by looking for models of a language:
+ * without detection that `chosen` one wins over the saved one, or its audio would be transcribed as
+ * another language the model happens to know.
+ */
+export function languageAfterSelecting(saved: string, capabilities: ModelCapabilities, displayLanguage: string, chosen?: string): string {
+	const wanted = chosen && !capabilities.language_detection ? chosen : saved
+	return languageForModel(wanted, capabilities, displayLanguage)
+}
+
+/**
  * Drop the Whisper-only options a model cannot use instead of letting server reject the run, and send
  * the language as the model names it. A language the model lacks becomes automatic detection where the
  * model has it; `preflight` is what tells the user.
