@@ -340,7 +340,7 @@ export default function TranscriptView({
 						<PreparingState job={job} />
 					) : visible.length === 0 ? (
 						<p className="text-sm text-muted-foreground">
-							{query ? m.noMatchingLines() : running ? m.transcriptWillDisplayedShortly() : job.status === 'queued' ? m.loading() : ''}
+							{query ? m.noMatchingLines() : running ? m.transcriptWillDisplayedShortly() : job.status === 'queued' ? m.queued() : ''}
 						</p>
 					) : null}
 

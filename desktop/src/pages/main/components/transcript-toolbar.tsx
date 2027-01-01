@@ -62,7 +62,9 @@ function ViewOptions({ options }: { options: TranscriptViewOptions }) {
 									onClick={() => options.setLines(lines.value)}
 									className={cn(
 										'flex-1 cursor-pointer rounded-full py-1 text-[12px] font-medium transition-colors duration-150',
-										options.lines === lines.value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+										options.lines === lines.value
+											? 'bg-background text-foreground shadow-sm'
+											: 'text-muted-foreground hover:text-foreground',
 									)}>
 									{lines.label()}
 								</button>
@@ -163,9 +165,10 @@ function SummaryMenu({ job, tab, setTab }: { job: Job | null; tab: TranscriptTab
 				<Tooltip>
 					<TooltipTrigger asChild>
 						<PopoverTrigger asChild>
-							<Button variant="ghost" size="sm" className="rounded-full px-3 text-[13px] font-medium" aria-label={actionLabel}>
+							{/* The longest label gives way first when the toolbar is narrow; the tooltip still says it in full. */}
+							<Button variant="ghost" size="sm" className="min-w-0 rounded-full px-3 text-[13px] font-medium" aria-label={actionLabel}>
 								{summarizing ? <Spinner className="h-3.5 w-3.5" /> : <NotebookPen className="h-3.5 w-3.5" />}
-								{actionLabel}
+								<span className="truncate">{actionLabel}</span>
 							</Button>
 						</PopoverTrigger>
 					</TooltipTrigger>
@@ -299,7 +302,7 @@ export default function TranscriptToolbar({
 
 	return (
 		<>
-			<div className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-1 border-b border-border bg-background/85 px-4 backdrop-blur-md">
+			<div className="@container sticky top-0 z-10 flex min-h-14 shrink-0 items-center gap-1 border-b border-border bg-background/85 px-4 backdrop-blur-md">
 				<AnimatePresence initial={false} mode="wait">
 					{searching ? (
 						<motion.div
@@ -334,8 +337,9 @@ export default function TranscriptToolbar({
 							animate={{ opacity: 1, y: 0 }}
 							exit={{ opacity: 0, y: -4 }}
 							transition={{ duration: 0.15, ease: 'easeOut' }}
-							className="flex w-full items-center gap-1">
-							{queue.jobs.length > 1 ? (
+							// Beside the file rail and the sidebar there is no room for one row: wrap, never clip.
+							className="flex w-full min-w-0 items-center gap-1 @max-sm:flex-wrap @max-sm:py-2">
+							{!job?.opened && queue.files.length > 1 ? (
 								/* A batch: the same word, with everything that writes files behind it. */
 								<DropdownMenu>
 									<DropdownMenuTrigger asChild>
@@ -390,20 +394,26 @@ export default function TranscriptToolbar({
 
 							<ViewOptions options={options} />
 
-							<div className="ms-auto flex items-center gap-1">
-								{queue.running && (
+							<div className="ms-auto flex min-w-0 items-center gap-1">
+								{(queue.running || queue.pause) && !job?.opened && (
 									<Button
 										variant="ghost"
 										size="sm"
 										onClick={queue.cancelAll}
 										disabled={queue.isAborting}
-										className={cn('rounded-full px-3 text-[13px] font-medium text-muted-foreground hover:text-destructive')}>
-										{queue.isAborting ? m.aborting() : m.cancel()}
+										className="min-w-0 rounded-full px-3 text-[13px] font-medium text-muted-foreground hover:text-destructive">
+										<span className="truncate">{queue.isAborting ? m.aborting() : m.cancel()}</span>
 									</Button>
 								)}
-								<Button variant="ghost" size="sm" onClick={startNew} className="rounded-full px-3 text-[13px] font-medium">
+								<Button
+									variant="ghost"
+									size="sm"
+									onClick={startNew}
+									aria-label={m.newTranscription()}
+									title={m.newTranscription()}
+									className="rounded-full px-3 text-[13px] font-medium">
 									<Plus className="h-3.5 w-3.5" />
-									{m.newSession()}
+									<span className="@max-xl:hidden">{m.newSession()}</span>
 								</Button>
 							</div>
 						</motion.div>

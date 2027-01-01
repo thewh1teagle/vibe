@@ -34,6 +34,8 @@ export interface Job {
 	savedPath?: string
 	/** true when the job was loaded from the store rather than transcribed in this session */
 	hydrated?: boolean
+	/** Open only to be read: not one of the queue's files, until the user asks to transcribe it. */
+	opened?: boolean
 	/** Last AI summary of this transcript, when one was made. */
 	summary?: string
 	/** Questions asked about this transcript and their answers, oldest first. */
@@ -68,6 +70,8 @@ export interface BatchSummary {
 
 export interface TranscribeQueue {
 	jobs: Job[]
+	/** The queue's own files: every job except transcripts opened only to be read. */
+	files: Job[]
 	activeId: string | null
 	selectedId: string | null
 	selectedJob: Job | null
@@ -75,15 +79,25 @@ export interface TranscribeQueue {
 	isAborting: boolean
 	hasResults: boolean
 	selectJob: (id: string) => void
+	/**
+	 * The queue's job to go back to while the user is elsewhere (home, or reading a saved transcript):
+	 * null when they are looking at the queue, or when it holds nothing they have not seen.
+	 */
+	background: Job | null
+	/** Go back to the queue, at the file it is working on. */
+	showRun: () => void
+	/** Take a file that is still waiting out of the queue. */
+	removeJob: (jobId: string) => void
 	enqueue: (files: EnqueueItem[]) => void
 	/** Transcribe the media already attached to a hydrated project with no transcript. */
 	transcribeJob: (jobId: string) => void
 	/**
-	 * Replace the session with a transcript loaded from the store, shown as a finished job.
+	 * Open a transcript loaded from the store, shown as a finished job. It replaces the session, or
+	 * joins it while the queue still has work or unseen results.
 	 * `audioPath` is the media copy kept in the project folder, when it still has one; it becomes the
 	 * job's path so the player keeps working after the original file moved away.
 	 */
-	hydrate: (record: TranscriptRecord, savedPath: string, audioPath?: string | null, source?: ProjectSource) => string | null
+	hydrate: (record: TranscriptRecord, savedPath: string, audioPath?: string | null, source?: ProjectSource) => string
 	/** Replace a job's lines after an inline edit or a speaker change. Persists to the saved file when it has one. */
 	setSegments: (jobId: string, segments: Segment[]) => void
 	/** Rename the visible project and its persisted record, when one exists. */
@@ -98,6 +112,7 @@ export interface TranscribeQueue {
 	setSpeakerName: (jobId: string, speaker: number, name: string) => void
 	cancelCurrent: () => void
 	cancelAll: () => void
+	/** Show home. The queue keeps running; only a finished one the user has seen is cleared. */
 	reset: () => void
 	/** Progress across a run of several files, null for a single file or when idle. */
 	batch: BatchProgress | null
