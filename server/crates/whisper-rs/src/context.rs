@@ -11,6 +11,7 @@ use std::sync::Once;
 
 use ggml_rs_sys as ffi;
 
+use crate::mel::{CHUNK_SIZE, SAMPLE_RATE};
 use crate::vocab::Vocab;
 use crate::{
     model_file, ContextOptions, Error, FullCallbacks, FullParams, FullSegment, Result, SamplingStrategy, Segment,
@@ -168,7 +169,19 @@ fn transcribe_stable_timestamps(
         return Ok(TranscribeResult::default());
     }
 
-    let params = full_params(&options);
+    let mut params = full_params(&options);
+    if !params.detect_language && matches!(params.language.as_deref(), None | Some("" | "auto")) {
+        // Once for the recording, from the 30 s after its first speech: left to each chunk,
+        // a short one could come out in another language.
+        let start = vad_segments[0].start_sample;
+        let window = &samples[start..samples.len().min(start + CHUNK_SIZE * SAMPLE_RATE)];
+        let detect = FullParams {
+            detect_language: true,
+            ..params.clone()
+        };
+        whisper.full(&detect, window)?;
+        params.language = Whisper::lang_str(whisper.lang_id()).map(str::to_string);
+    }
     let n_vad_segments = vad_segments.len();
     let mut result = TranscribeResult {
         segments: Vec::with_capacity(n_vad_segments),

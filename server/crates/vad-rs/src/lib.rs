@@ -32,6 +32,8 @@ pub struct Options {
     pub speech_pad_ms: i32,
     pub max_chunk_ms: u32,
     pub overlap_ms: u32,
+    /// Speech on either side of a longer silence than this is never joined into one chunk.
+    pub max_gap_ms: u32,
 }
 
 impl Default for Options {
@@ -44,9 +46,15 @@ impl Default for Options {
             speech_pad_ms: 30,
             max_chunk_ms: 30_000,
             overlap_ms: 500,
+            max_gap_ms: u32::MAX,
         }
     }
 }
+
+/// Longest silence the stable-timestamps path hands to Whisper between two stretches of
+/// speech. Whisper invents a line for a window that is mostly silence; a pause this short
+/// is harmless, and cutting at every pause costs an encoder pass and the context each time.
+const STABLE_MAX_GAP_MS: u32 = 3_000;
 
 /// Speech padding for engines that transcribe each VAD region on its own (Parakeet, Nemotron).
 /// whisper.cpp's 30 ms cuts into the first and last phonemes: the region's first word is dropped
@@ -64,12 +72,14 @@ impl Options {
         }
     }
 
-    /// Preserves whisper.cpp's historical stable-timestamp VAD parameters.
+    /// whisper.cpp's historical stable-timestamp VAD parameters, except that long silences
+    /// are left out. Chunks have no length limit: Whisper windows them itself.
     pub fn stable_timestamps() -> Self {
         Self {
             max_chunk_ms: u32::MAX,
             // whisper_vad_default_params().samples_overlap (0.1 s).
             overlap_ms: 100,
+            max_gap_ms: STABLE_MAX_GAP_MS,
             ..Self::default()
         }
     }
@@ -327,6 +337,10 @@ fn coalesce_bounded(speech: &[SpeechSegment], sample_count: usize, options: Opti
         .checked_div(1000)
         .unwrap_or(usize::MAX)
         .max(1);
+    let max_gap = usize::try_from(options.max_gap_ms)
+        .unwrap_or(usize::MAX)
+        .saturating_mul(SAMPLE_RATE)
+        / 1000;
     let mut result = Vec::new();
     let Some(first) = speech.first().copied() else {
         return result;
@@ -334,7 +348,8 @@ fn coalesce_bounded(speech: &[SpeechSegment], sample_count: usize, options: Opti
     let mut start = first.start_sample;
     let mut end = first.end_sample;
     for segment in &speech[1..] {
-        if segment.end_sample.saturating_sub(start) <= max {
+        let gap = segment.start_sample.saturating_sub(end);
+        if gap <= max_gap && segment.end_sample.saturating_sub(start) <= max {
             end = segment.end_sample;
         } else {
             split_bounded(start, end, sample_count, options, &mut result);
@@ -398,5 +413,26 @@ mod tests {
                 end_sample: 50_000
             }]
         );
+    }
+    #[test]
+    fn stable_timestamps_leave_out_long_silences_only() {
+        let second = SAMPLE_RATE;
+        let speech = [(1, 10), (12, 50), (140, 150), (153, 160)].map(|(start, end)| SpeechSegment {
+            start_sample: start * second,
+            end_sample: end * second,
+        });
+        let spans = |options| {
+            coalesce_bounded(&speech, 200 * second, options)
+                .iter()
+                .map(|segment| (segment.start_sample / second, segment.end_sample / second))
+                .collect::<Vec<_>>()
+        };
+        // Short pauses stay inside a chunk of any length; the 90 s of silence does not.
+        assert_eq!(spans(Options::stable_timestamps()), [(1, 50), (140, 160)]);
+        let unlimited = Options {
+            max_gap_ms: u32::MAX,
+            ..Options::stable_timestamps()
+        };
+        assert_eq!(spans(unlimited), [(1, 160)]);
     }
 }
