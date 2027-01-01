@@ -15,6 +15,7 @@ const tauri = vi.hoisted(() => ({
 	finishTranscribe: null as ((value: unknown) => void) | null,
 	failTranscribe: null as ((error: unknown) => void) | null,
 	loadModelError: null as unknown,
+	preflightStop: null as string | null,
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -56,6 +57,9 @@ vi.mock('~/lib/notify', () => ({ notify: vi.fn() }))
 vi.mock('~/lib/engine', () => ({ reportEngineMissing: vi.fn() }))
 vi.mock('~/lib/gpu-memory', () => ({ runsOnCpuHere: () => false, rememberGpuOutOfMemory: vi.fn() }))
 vi.mock('~/providers/model-gates', () => ({ useModelGates: () => ({ ensureDiarizeModel: vi.fn(async () => true) }) }))
+vi.mock('~/lib/run-preflight', () => ({
+	preflight: vi.fn(async (preference: object) => (tauri.preflightStop ? { stop: tauri.preflightStop } : { preference })),
+}))
 vi.mock('~/providers/preference', () => {
 	const preference = {
 		modelPath: '/models/model.bin',
@@ -274,6 +278,20 @@ describe('errors that stop the run', () => {
 		expect(reportEngineMissing).toHaveBeenCalledTimes(1)
 		expect(setErrorModal).not.toHaveBeenCalled()
 		expect(result.current.jobs.map((job) => job.status)).toEqual(['done', 'error', 'error'])
+	})
+
+	it('starts nothing when the preflight says the run cannot work', async () => {
+		tauri.transcribeCalls.length = 0
+		setErrorModal.mockClear()
+		vi.mocked(toast.error).mockClear()
+		tauri.preflightStop = 'This model cannot do that'
+		const { result } = renderHook(() => useTranscribeQueue(), { wrapper })
+		act(() => result.current.enqueue(files))
+		await waitFor(() => expect(result.current.jobs.every((job) => job.error === 'This model cannot do that')).toBe(true))
+		tauri.preflightStop = null
+		expect(toast.error).toHaveBeenCalledTimes(1)
+		expect(tauri.transcribeCalls).toHaveLength(0)
+		expect(setErrorModal).not.toHaveBeenCalled()
 	})
 
 	it('still reports an unexpected failure', async () => {

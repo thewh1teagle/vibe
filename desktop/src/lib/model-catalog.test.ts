@@ -39,7 +39,12 @@ function models(...entries: unknown[]): CatalogModel[] {
 }
 
 const turbo = entry()
-const tiny = entry({ id: 'whisper-tiny', name: 'Whisper Tiny', tags: ['small'], url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin' })
+const tiny = entry({
+	id: 'whisper-tiny',
+	name: 'Whisper Tiny',
+	tags: ['small'],
+	url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin',
+})
 const ivrit = entry({
 	id: 'whisper-large-v3-turbo-he',
 	languages: ['he'],
@@ -68,7 +73,9 @@ describe('normalizeCatalog', () => {
 	})
 
 	it('ignores unknown fields and unknown tags', () => {
-		const [model] = models(entry({ tags: ['fast', 'shiny', 7, 'recommended'], engine: 'whisper', publisher: { name: 'OpenAI', url: 'https://x.test', verified: true } }))
+		const [model] = models(
+			entry({ tags: ['fast', 'shiny', 7, 'recommended'], engine: 'whisper', publisher: { name: 'OpenAI', url: 'https://x.test', verified: true } }),
+		)
 		expect(model.tags).toEqual(['recommended', 'fast'])
 		expect(model).not.toHaveProperty('engine')
 		expect(model.publisher).toEqual({ name: 'OpenAI', url: 'https://x.test' })
@@ -93,7 +100,9 @@ describe('normalizeCatalog', () => {
 	})
 
 	it('treats the optional fields as optional', () => {
-		const [model] = models(entry({ sha256: undefined, size: '12', license: undefined, minAppVersion: undefined, tags: undefined, languages: ['HE', 'he', 'hebrew!'] }))
+		const [model] = models(
+			entry({ sha256: undefined, size: '12', license: undefined, minAppVersion: undefined, tags: undefined, languages: ['HE', 'he', 'hebrew!'] }),
+		)
 		expect(model).toMatchObject({ sha256: undefined, size: undefined, license: undefined, minAppVersion: undefined, tags: [], languages: ['he'] })
 	})
 

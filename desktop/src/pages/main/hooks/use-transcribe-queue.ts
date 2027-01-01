@@ -39,6 +39,7 @@ import type { ProjectSource } from '~/lib/types'
 import { ErrorModalContext } from '~/providers/error-modal'
 import { useModelGates } from '~/providers/model-gates'
 import { downloadErrorMessage, withoutUnsupportedOptions } from '~/lib/model'
+import { preflight } from '~/lib/run-preflight'
 import { usePreferenceProvider } from '~/providers/preference'
 import { buildSharedOptions, classifyRunFailure, errorParts, reloadOnCpu } from './queue-engine'
 import type { BatchProgress, BatchSummary, EnqueueItem, Job, JobStage, QueuePause, TranscribeQueue } from './queue-types'
@@ -273,6 +274,13 @@ export function useTranscribeQueue(): TranscribeQueue {
 				toast.error(m.noModelSelected(), { position: 'bottom-center' })
 				return
 			}
+			const checked = await preflight(current, (message) => toast.warning(message, { position: 'bottom-center', duration: 8000 }))
+			if ('stop' in checked) {
+				failPending(checked.stop)
+				toast.error(checked.stop, { position: 'bottom-center', duration: 8000 })
+				return
+			}
+			const capabilities = checked.preference.modelMetadata?.capabilities
 
 			// Once the GPU runs out of memory the rest of the run stays on the CPU, and so does
 			// this model on every later launch: a loaded model that fits can still overflow once
@@ -291,7 +299,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 				// an existing user may have it on with the new model missing: ask for it now rather than
 				// transcribing without speakers. Declining, or a failed download, turns the setting off and
 				// the run goes on.
-				let options = current
+				let options = checked.preference
 				if (current.diarizeEnabled) {
 					const ready = await ensureDiarizeModel().catch((error) => {
 						console.error('diarization model download failed:', error)
@@ -300,7 +308,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 					})
 					if (!ready) {
 						current.setDiarizeEnabled(false)
-						options = { ...current, diarizeEnabled: false }
+						options = { ...options, diarizeEnabled: false }
 					}
 				}
 				shared = await buildSharedOptions(options)
@@ -336,7 +344,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 						transcriptionId: next.id,
 						options: {
 							path: next.path,
-							...withoutUnsupportedOptions(preferenceRef.current.modelOptions, preferenceRef.current.modelMetadata?.capabilities),
+							...withoutUnsupportedOptions(preferenceRef.current.modelOptions, capabilities),
 							...shared,
 						},
 					})

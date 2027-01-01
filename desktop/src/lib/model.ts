@@ -187,12 +187,25 @@ export interface ModelMetadata {
 
 /** The subset of transcribe options that only some engines honour. */
 interface EngineSpecificOptions {
+	lang?: string
 	init_prompt?: string
 	translate?: boolean
 }
 
 /**
- * Drop the Whisper-only options a model cannot use instead of letting server reject the run.
+ * The model's own code for `lang`, or `null` when it does not know that language. Settings keep plain
+ * codes (`zh`) while Nemotron lists locales (`zh-CN`), so the same language under another region counts.
+ */
+export function supportedLanguage(lang: string, { languages }: ModelCapabilities): string | null {
+	if (!lang || lang === 'auto' || languages.length === 0 || languages.includes(lang)) return lang
+	const primary = (code: string) => code.split(/[-_]/)[0].toLowerCase()
+	return languages.find((code) => primary(code) === primary(lang)) ?? null
+}
+
+/**
+ * Drop the Whisper-only options a model cannot use instead of letting server reject the run, and send
+ * the language as the model names it. A language the model lacks becomes automatic detection where the
+ * model has it; `preflight` is what tells the user.
  * A prompt written for Turbo stays saved in settings, so switching to Parakeet or Nemotron
  * and back needs no retyping. Unknown capabilities (no metadata yet) leave the options alone.
  */
@@ -201,5 +214,6 @@ export function withoutUnsupportedOptions<T extends EngineSpecificOptions>(optio
 	const next = { ...options }
 	if (!capabilities.text_prompts) delete next.init_prompt
 	if (!capabilities.translation) delete next.translate
+	if (next.lang) next.lang = supportedLanguage(next.lang, capabilities) ?? (capabilities.language_detection ? 'auto' : next.lang)
 	return next
 }

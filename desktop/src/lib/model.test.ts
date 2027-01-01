@@ -30,4 +30,15 @@ describe('withoutUnsupportedOptions', () => {
 		expect(withoutUnsupportedOptions(options, null)).toEqual(options)
 		expect(withoutUnsupportedOptions(options, undefined)).toBe(options)
 	})
+
+	it('names the language as the model does, and never sends one it lacks', () => {
+		const nemotron = { ...whisper, engine: 'nemotron', languages: ['en-US', 'zh-CN', 'zh-TW'] }
+		const sent = (lang: string, capabilities: ModelCapabilities) => withoutUnsupportedOptions({ ...options, lang }, capabilities).lang
+		expect(sent('zh-TW', nemotron)).toBe('zh-TW')
+		expect(sent('zh', nemotron)).toBe('zh-CN')
+		expect(sent('auto', nemotron)).toBe('auto')
+		expect(sent('vi', nemotron)).toBe('auto')
+		// Nothing to fall back to: the engine refuses it rather than guess another language.
+		expect(sent('vi', { ...nemotron, language_detection: false })).toBe('vi')
+	})
 })

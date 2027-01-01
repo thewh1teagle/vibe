@@ -33,7 +33,13 @@ const legacy = (() => {
 		const url = httpsUrl(value.url)
 		if (!id || !/^[a-z0-9][a-z0-9._-]*$/i.test(id) || !name || !url || !getModelExtension(urlFilename(url))) return null
 		const languages = Array.isArray(value.languages)
-			? [...new Set(value.languages.filter((code): code is string => typeof code === 'string' && /^(\*|[a-z]{2,3})$/i.test(code.trim())).map((code) => code.trim().toLowerCase()))]
+			? [
+					...new Set(
+						value.languages
+							.filter((code): code is string => typeof code === 'string' && /^(\*|[a-z]{2,3})$/i.test(code.trim()))
+							.map((code) => code.trim().toLowerCase()),
+					),
+				]
 			: []
 		if (languages.length === 0) return null
 		const publisher = isRecord(value.publisher) ? text(value.publisher.name) : undefined
@@ -128,7 +134,10 @@ describe('catalog additions', () => {
 			...overrides,
 		})
 		const parsed = normalizeCatalog({
-			models: [model({ mirrors: ['https://github.com/a/m.bin'] }), model({ id: 'h', sha256: 'ab'.repeat(32), mirrors: ['http://x.test/m.bin', 'https://github.com/a/m.bin', 'https://github.com/a/m.zip'] })],
+			models: [
+				model({ mirrors: ['https://github.com/a/m.bin'] }),
+				model({ id: 'h', sha256: 'ab'.repeat(32), mirrors: ['http://x.test/m.bin', 'https://github.com/a/m.bin', 'https://github.com/a/m.zip'] }),
+			],
 			helperModels: [
 				{ id: 'vad', filename: '../x.bin', url: 'https://huggingface.co/x.bin', size: 1, sha256: 'ab'.repeat(32) },
 				{ id: 'vad', filename: 'x.bin', url: 'https://huggingface.co/x.bin', size: 1 },

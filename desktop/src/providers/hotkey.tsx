@@ -13,6 +13,7 @@ import { discardRecording, parseRecordError, RECORD_EVENTS, recordingState, stop
 import { readConfig, usePersisted } from '~/lib/config-store'
 import { createClient, fillPrompt } from '~/lib/ai'
 import { withoutUnsupportedOptions } from '~/lib/model'
+import { preflight } from '~/lib/run-preflight'
 import { isUserError } from '~/lib/server-errors'
 import * as transcript from '~/lib/transcript'
 import { usePreferenceProvider } from '~/providers/preference'
@@ -215,6 +216,9 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 				if (!modelPath) {
 					throw new Error('No model selected')
 				}
+				const checked = await preflight({ ...preferenceRef.current, stableTimestampsEnabled: false }, (message) => void notify('Vibe', message))
+				if ('stop' in checked) throw new Error(checked.stop)
+				const capabilities = checked.preference.modelMetadata?.capabilities
 
 				await invoke('load_model', {
 					modelPath,
@@ -222,11 +226,11 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 					noGpu: preferenceRef.current.noGpu || runsOnCpuHere(modelPath),
 					unloadTimeoutMinutes: preferenceRef.current.unloadTimeoutMinutes,
 				})
-				const requiresVad = preferenceRef.current.modelMetadata?.capabilities.requires_vad ?? false
+				const requiresVad = capabilities?.requires_vad ?? false
 				const modelsFolder = requiresVad ? await invoke<string>('get_models_folder') : null
 				const options = {
 					path,
-					...withoutUnsupportedOptions(preferenceRef.current.modelOptions, preferenceRef.current.modelMetadata?.capabilities),
+					...withoutUnsupportedOptions(preferenceRef.current.modelOptions, capabilities),
 					...(requiresVad ? { vad_model: `${modelsFolder}/${config.vadModelFilename}` } : {}),
 				}
 				const startedAt = performance.now()
