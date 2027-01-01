@@ -46,16 +46,14 @@ export default function ErrorModal({ state, setState }: ErrorModalProps) {
 						<CopyIcon className="h-6 w-6 stroke-foreground" />
 					</button>
 				</div>
-				<div className="flex justify-center mt-3">
-					<Button onClick={reportIssue}>{m.reportIssue()}</Button>
-				</div>
-				<DialogFooter className="sm:justify-between">
-					<Button variant="ghost" className="text-muted-foreground" onClick={askAndResetApp}>
+				<DialogFooter>
+					<Button variant="ghost" className="text-muted-foreground sm:me-auto" onClick={askAndResetApp}>
 						{m.resetApp()}
 					</Button>
 					<Button variant="secondary" onClick={() => setState?.({ log: '', open: false })}>
 						{m.modalClose()}
 					</Button>
+					<Button onClick={reportIssue}>{m.reportIssue()}</Button>
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>
