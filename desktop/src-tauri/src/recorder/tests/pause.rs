@@ -2,17 +2,13 @@
 //! files themselves say what went in: nothing captured during a pause, everything captured
 //! outside one, each at its place on the recording clock, in every source alike.
 
+use super::pause_streams::*;
 use super::support::*;
 use crate::recorder::engine::SourceSpec;
-use crate::recorder::live::{Chunk, SessionWriter};
-use crate::recorder::manifest::{Manifest, Role};
+use crate::recorder::live::SessionWriter;
+use crate::recorder::manifest::Role;
 use crate::recorder::pause::{PauseClock, RESUME_GUARD_NS};
-use crate::recorder::status::FinishPayload;
 use crate::recorder::wav::{SampleFormat, WavFormat, HEADER_LEN};
-use std::path::PathBuf;
-
-/// `(pause, resume)`, as pressed.
-type Presses = Vec<(u64, u64)>;
 
 /// The instants in `[from, to)` that are not recorded, by plain reading of the presses.
 fn is_cut(presses: &Presses, at_ns: u64) -> bool {
@@ -106,304 +102,6 @@ fn buffers_are_cut_frame_by_frame_as_the_clock_says() {
     }
 }
 
-/// How a device delivers. Times in nanoseconds.
-#[derive(Clone)]
-struct Stream {
-    spec: SourceSpec,
-    chunk_ns: u64,
-    /// From the capture of a buffer's last sample to its arrival.
-    latency_ns: u64,
-    /// The latency the device admits to, for the whole buffer; `None` if it says nothing.
-    told_ns: Option<u64>,
-    /// Arrivals are later than that by up to this much, at random.
-    jitter_ns: u64,
-    /// The device clock, against real time.
-    drift_ppm: i64,
-    /// Everything captured in a block of this length arrives together at its end.
-    block_ns: Option<u64>,
-    starts_ns: u64,
-    /// `[from, to)`: nothing is delivered (a loopback with nothing playing).
-    quiet: Vec<(u64, u64)>,
-}
-
-fn stream(role: Role, rate: u32, channels: u16) -> Stream {
-    let name = role.label();
-    Stream {
-        spec: spec(role, name, rate, channels, SampleFormat::F32),
-        chunk_ns: 10 * MS,
-        latency_ns: 5 * MS,
-        told_ns: Some(15 * MS),
-        jitter_ns: MS,
-        drift_ppm: 0,
-        block_ns: None,
-        starts_ns: 0,
-        quiet: Vec::new(),
-    }
-}
-
-/// A buffer on its way: when it arrives, whose it is, and its samples.
-struct Delivery {
-    at_ns: u64,
-    source: usize,
-    told_ns: Option<u64>,
-    data: Vec<u8>,
-}
-
-/// The instant of capture as a sample: never silent, and exact to 0.1 ms over ten minutes.
-fn stamp(captured_ns: u64) -> f32 {
-    1.0 + captured_ns as f32 / SEC as f32
-}
-
-fn deliveries(source: usize, stream: &Stream, end_ns: u64, rng: &mut Rng) -> Vec<Delivery> {
-    let format = stream.spec.format;
-    let frames = format.frames_in(stream.chunk_ns);
-    let real = |position: u64| {
-        let nominal = format.ns_of(position) as i128;
-        stream.starts_ns + (nominal + nominal * i128::from(stream.drift_ppm) / 1_000_000) as u64
-    };
-    let mut out: Vec<Delivery> = Vec::new();
-    for index in 0.. {
-        let (from, to) = (real(index * frames), real((index + 1) * frames));
-        if from > end_ns {
-            break;
-        }
-        if stream.quiet.iter().any(|(start, stop)| from >= *start && from < *stop) {
-            continue;
-        }
-        let complete = stream.block_ns.map_or(to, |block| to.div_ceil(block) * block);
-        let at_ns = complete + stream.latency_ns + rng.below(stream.jitter_ns.max(1));
-        let at_ns = out.last().map_or(at_ns, |last| at_ns.max(last.at_ns));
-        let data = (0..frames)
-            .flat_map(|frame| {
-                stamp(real(index * frames + frame))
-                    .to_le_bytes()
-                    .repeat(usize::from(format.channels))
-            })
-            .collect();
-        out.push(Delivery {
-            at_ns,
-            source,
-            told_ns: stream.told_ns,
-            data,
-        });
-    }
-    out
-}
-
-struct Take {
-    world: World,
-    dir: PathBuf,
-    manifest: Manifest,
-    presses: Presses,
-    end_ns: u64,
-    finish: FinishPayload,
-}
-
-fn deliver(writer: &mut SessionWriter, delivery: &Delivery, stop_ns: Option<u64>) {
-    let chunk = Chunk {
-        at_ns: delivery.at_ns,
-        latency_ns: delivery.told_ns,
-        data: &delivery.data,
-        peak: 0.5,
-    };
-    match stop_ns {
-        Some(stop_ns) => writer.push_chunk_after_stop(delivery.source, stop_ns, chunk),
-        None => writer.push_chunk(delivery.source, chunk),
-    };
-}
-
-/// Record the streams as the writer thread does, pressing Pause and Resume on the way. A last
-/// resume after `end_ns` is never pressed: then Stop comes while paused.
-fn take(streams: &[Stream], presses: &Presses, end_ns: u64, seed: u64) -> Take {
-    let world = World::new();
-    let mut rng = Rng::new(seed);
-    let specs: Vec<SourceSpec> = streams.iter().map(|stream| stream.spec.clone()).collect();
-    let mut queue: Vec<Delivery> = streams
-        .iter()
-        .enumerate()
-        .flat_map(|(source, stream)| deliveries(source, stream, end_ns + 3 * SEC, &mut rng))
-        .collect();
-    queue.sort_by_key(|delivery| (delivery.at_ns, delivery.source));
-    let mut queue = queue.into_iter().peekable();
-    let mut pressed: Vec<(u64, bool)> = presses.iter().flat_map(|(from, to)| [(*from, true), (*to, false)]).collect();
-    pressed.retain(|(at, _)| *at < end_ns);
-    let mut pressed = pressed.into_iter().peekable();
-
-    world.engine.reserve().unwrap();
-    let (info, mut writer) = world.engine.begin(None, false, &specs).unwrap();
-    for tick in (1..).map(|n| n * 50 * MS).take_while(|tick| *tick <= end_ns) {
-        // Presses and buffers in the order they really happen; the writer runs behind both.
-        while let Some((at, paused)) = pressed.next_if(|(at, _)| *at <= tick) {
-            while let Some(delivery) = queue.next_if(|delivery| delivery.at_ns <= at) {
-                deliver(&mut writer, &delivery, None);
-            }
-            world.clock.set(at);
-            world.engine.set_paused(paused);
-        }
-        while let Some(delivery) = queue.next_if(|delivery| delivery.at_ns <= tick) {
-            deliver(&mut writer, &delivery, None);
-        }
-        world.clock.set(tick);
-        writer.tick(tick);
-    }
-    while let Some(delivery) = queue.next_if(|delivery| delivery.at_ns <= end_ns) {
-        deliver(&mut writer, &delivery, None);
-    }
-    world.clock.set(end_ns);
-    assert!(world.engine.request_stop());
-    while writer.awaits_tail(end_ns) {
-        let Some(delivery) = queue.next_if(|delivery| delivery.at_ns <= end_ns + 2500 * MS) else {
-            break;
-        };
-        deliver(&mut writer, &delivery, Some(end_ns));
-    }
-    world.engine.finish_live(writer, end_ns);
-    let dir = root().join(&info.id);
-    let events = world.log.take();
-    Take {
-        manifest: Manifest::load(&world.fs, &dir).unwrap(),
-        finish: finishes(&events).first().map(|payload| (*payload).clone()).unwrap(),
-        dir,
-        world,
-        presses: presses.clone(),
-        end_ns,
-    }
-}
-
-/// What a file is allowed to be off by. In milliseconds.
-struct Tolerance {
-    /// From one end of the recording to the other, against the recording clock.
-    place: f64,
-    /// Captured during a pause and recorded all the same, or captured outside and missing.
-    edge: f64,
-}
-
-/// The recording clock in milliseconds, by plain reading of the presses.
-struct Plain {
-    /// What is cut, merged and in order: from, to, and how much was cut before.
-    cuts: Vec<(f64, f64, f64)>,
-}
-
-impl Plain {
-    fn new(presses: &Presses) -> Self {
-        let guard = RESUME_GUARD_NS as f64 / 1e6;
-        let mut cuts: Vec<(f64, f64, f64)> = Vec::new();
-        for (from, to) in presses {
-            let (from, to) = (*from as f64 / 1e6, *to as f64 / 1e6 + guard);
-            match cuts.last_mut() {
-                Some(last) if from <= last.1 => last.1 = last.1.max(to),
-                last => {
-                    let before = last.map_or(0.0, |last| last.2 + last.1 - last.0);
-                    cuts.push((from, to, before));
-                }
-            }
-        }
-        Self { cuts }
-    }
-
-    fn recorded(&self, at_ms: f64) -> f64 {
-        match self.cuts.partition_point(|cut| cut.0 <= at_ms).checked_sub(1) {
-            None => at_ms,
-            Some(index) => {
-                let (from, to, before) = self.cuts[index];
-                at_ms - before - (at_ms.min(to) - from)
-            }
-        }
-    }
-
-    /// Whether a place in the file is inside `reach` of a join.
-    fn near_seam(&self, place_ms: f64, reach: std::ops::Range<f64>) -> bool {
-        let seam = |cut: &(f64, f64, f64)| cut.0 - cut.2;
-        let passed = self.cuts.partition_point(|cut| seam(cut) + reach.start <= place_ms);
-        passed > 0 && place_ms < seam(&self.cuts[passed - 1]) + reach.end
-    }
-}
-
-impl Take {
-    /// First channel of every frame of a source, over all its segments.
-    fn samples(&self, source: usize) -> Vec<f32> {
-        let source = &self.manifest.sources[source];
-        let frame = source.format().bytes_per_frame() as usize;
-        source
-            .segments
-            .iter()
-            .flat_map(|name| {
-                let bytes = self.world.fs.bytes(&self.dir.join(name));
-                let data = &bytes[HEADER_LEN as usize..];
-                data.chunks_exact(frame)
-                    .map(|frame| f32::from_le_bytes(frame[..4].try_into().unwrap()))
-                    .collect::<Vec<_>>()
-            })
-            .collect()
-    }
-
-    /// Check every frame of every source.
-    fn check(&self, tolerance: &Tolerance) {
-        let plain = Plain::new(&self.presses);
-        for (index, source) in self.manifest.sources.iter().enumerate() {
-            let label = source.prefix.as_str();
-            let rate = f64::from(source.sample_rate);
-            let offset_ms = source.first_sample_offset_ms.unwrap_or(0) as f64;
-            let samples = self.samples(index);
-            let seam_ms = 8.0 + 50.0;
-            let mut smoothed = 0;
-            let mut last_captured = 0.0f64;
-            for (position, sample) in samples.iter().enumerate() {
-                let place_ms = offset_ms + position as f64 * 1000.0 / rate;
-                if *sample == 0.0 {
-                    continue; // Silence the writer put in for a source that delivered nothing.
-                }
-                // The first milliseconds after a pause are blended, so they tell no time.
-                if plain.near_seam(place_ms, -tolerance.place..seam_ms + tolerance.place) {
-                    smoothed += 1;
-                    continue;
-                }
-                let captured_ms = (f64::from(*sample) - 1.0) * 1000.0;
-                assert!(captured_ms + 0.2 >= last_captured, "{label}: in order at {place_ms}");
-                last_captured = captured_ms;
-                let began = |press: &(u64, u64)| press.0 as f64 / 1e6 + tolerance.edge < captured_ms;
-                if let Some(index) = self.presses.partition_point(began).checked_sub(1) {
-                    let (from, to) = (self.presses[index].0 as f64 / 1e6, self.presses[index].1 as f64 / 1e6);
-                    assert!(
-                        captured_ms >= to - tolerance.edge,
-                        "{label}: captured at {captured_ms} ms, in the pause from {from} to {to}"
-                    );
-                }
-                let should_ms = plain.recorded(captured_ms);
-                assert!(
-                    (should_ms - place_ms).abs() <= tolerance.place,
-                    "{label}: captured at {captured_ms} ms, belongs at {should_ms}, is at {place_ms}"
-                );
-            }
-            assert!(
-                samples.is_empty() || smoothed < samples.len() || self.presses.len() > 20,
-                "{label}"
-            );
-            // Nothing is missing at the end either. Stop does not wait for less than 50 ms of a
-            // buffering server (`SourceWriter::tail_owed`).
-            let tail_ms = if source.gap_fill { 20.0 } else { 50.0 };
-            let end_ms = offset_ms + samples.len() as f64 * 1000.0 / rate;
-            let should_ms = plain.recorded(self.end_ns as f64 / 1e6);
-            assert!(
-                (end_ms - should_ms).abs() <= tolerance.place + tail_ms,
-                "{label}: ends at {end_ms}, should end at {should_ms}"
-            );
-        }
-    }
-}
-
-fn random_presses(rng: &mut Rng, count: u64, longest_ms: u64, apart_ms: u64) -> Presses {
-    let mut at = 500 * MS + rng.below(SEC);
-    (0..count)
-        .map(|_| {
-            let from = at;
-            let to = from + 1 + rng.below(longest_ms * MS);
-            at = to + 61 * MS + rng.below(apart_ms * MS);
-            (from, to)
-        })
-        .collect()
-}
-
 const EXACT: Tolerance = Tolerance { place: 12.0, edge: 2.5 };
 
 #[test]
@@ -426,7 +124,7 @@ fn hundreds_of_pauses_do_not_drift_apart() {
     let mut sloppy = stream(Role::System, 8_000, 2);
     sloppy.jitter_ns = 6 * MS;
     let streams = [stream(Role::Mic, 8_000, 1), sloppy];
-    take(&streams, &presses, end, 77).check(&Tolerance { place: 18.0, edge: 7.0 });
+    take(&streams, &presses, end, 77).check(&Tolerance { place: 12.0, edge: 7.0 });
 }
 
 /// Pause and Resume hammered, faster than buffers arrive.
@@ -550,6 +248,89 @@ fn an_understated_latency_leaks_nothing() {
             "{captured}"
         );
     }
+}
+
+/// A callback that runs 90 ms late, or 1.5 s, hands over audio from before Resume after it. The
+/// device says so, and it is believed.
+#[test]
+fn a_late_callback_leaks_nothing() {
+    for late_ns in [90 * MS, 1500 * MS] {
+        for every in [3, 7, 10] {
+            let mut mic = stream(Role::Mic, 24_000, 1);
+            mic.late = Some((every, late_ns));
+            let presses = vec![(3 * SEC, 5 * SEC), (6 * SEC, 6500 * MS), (7 * SEC, 9 * SEC)];
+            take(&[mic], &presses, 12 * SEC, 31).leaks_nothing(0, 2.5);
+        }
+    }
+}
+
+/// The server drops audio: its stream is then ahead of the count of frames, and everything after
+/// looks older than it is. Wherever the pause is, before, in or after that delivery, nothing of
+/// it is written, and what is far from both is still there.
+#[test]
+fn a_server_that_skips_leaks_nothing() {
+    for (block_ns, chunk_ns) in [(1920 * MS, 160 * MS), (100 * MS, 20 * MS)] {
+        for skip_ms in [60, 300, 1000, 3000] {
+            for pause_ms in (9_000..16_000).step_by(350) {
+                let mut monitor = stream(Role::System, 8_000, 1);
+                monitor.spec.fill_gaps = false;
+                monitor.told_ns = Some(0);
+                monitor.chunk_ns = chunk_ns;
+                monitor.block_ns = Some(block_ns);
+                monitor.quiet = vec![(10 * SEC, (10_000 + skip_ms) * MS)];
+                let presses = vec![(pause_ms * MS, (pause_ms + 1500) * MS)];
+                let out = take(&[monitor], &presses, 30 * SEC, pause_ms);
+                // 20 ms is what the two estimates may differ by.
+                out.leaks_nothing(0, 28.0);
+                assert!(out.holds_ms(0, 1000.0, 6000.0) > 4990.0);
+                assert!(out.holds_ms(0, 25_000.0, 29_000.0) > 3990.0);
+            }
+        }
+    }
+}
+
+/// Stop while paused, on a sound card whose clock runs slow: the file is short of the recording
+/// clock, which looks like audio that is still to come. Nothing is: Stop must not wait for it.
+#[test]
+fn stop_while_paused_waits_for_nothing_that_cannot_come() {
+    let monitor = SourceSpec {
+        fill_gaps: false,
+        ..spec(Role::System, "Slow", 8_000, 1, SampleFormat::F32)
+    };
+    let world = World::new();
+    world.engine.reserve().unwrap();
+    let (_, mut writer) = world.engine.begin(None, false, std::slice::from_ref(&monitor)).unwrap();
+    let chunk = tone(&monitor.format, 800);
+    // A buffer of 100 ms every 100.2 ms: after ten minutes the file is 1.2 s short.
+    let step = 100_200_000;
+    let push = |writer: &mut SessionWriter, n: u64| {
+        world.clock.set(n * step);
+        writer.push(0, n * step, &chunk, 0.2);
+        writer.tick(n * step + 30 * MS);
+    };
+    (1..=6000).for_each(|n| push(&mut writer, n));
+    assert!(
+        writer.awaits_tail(6000 * step + 60 * MS),
+        "not paused: a block may be on its way"
+    );
+    world.clock.set(6000 * step + 50 * MS);
+    assert!(world.engine.set_paused(true));
+    assert!(
+        writer.awaits_tail(6000 * step + 60 * MS),
+        "just paused: what was said before it is on its way"
+    );
+    (6001..=6002).for_each(|n| push(&mut writer, n));
+    assert!(!writer.awaits_tail(6002 * step + 60 * MS), "it has arrived");
+
+    // A server that went quiet: nothing proves that everything arrived, but it had its time.
+    let quiet = World::new();
+    quiet.engine.reserve().unwrap();
+    let (_, mut writer) = quiet.engine.begin(None, false, std::slice::from_ref(&monitor)).unwrap();
+    writer.push(0, 2 * SEC, &tone(&monitor.format, 16_000), 0.2);
+    quiet.clock.set(3 * SEC);
+    quiet.engine.set_paused(true);
+    assert!(writer.awaits_tail(4 * SEC));
+    assert!(!writer.awaits_tail(8 * SEC));
 }
 
 /// A timestamp that is plain wrong costs nothing but precision.

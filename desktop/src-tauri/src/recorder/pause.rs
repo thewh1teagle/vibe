@@ -81,12 +81,22 @@ impl PauseClock {
         }
     }
 
+    /// Pause has not been pressed in this recording.
+    pub fn is_untouched(&self) -> bool {
+        self.pauses.is_empty()
+    }
+
     /// When the pause that is going on began; `None` while recording.
     pub fn paused_since(&self) -> Option<u64> {
         self.pauses
             .last()
             .filter(|last| last.to_ns.is_none())
             .map(|last| last.from_ns)
+    }
+
+    /// How long the pause that is going on has lasted; `None` while recording.
+    pub fn paused_ms(&self, now_ns: u64) -> Option<u64> {
+        self.paused_since().map(|since| now_ns.saturating_sub(since) / 1_000_000)
     }
 
     pub fn is_paused(&self) -> bool {

@@ -26,9 +26,11 @@ interface IndicatorState {
 	problems: Partial<Record<SourceRole, Problem>>
 	saving: boolean
 	paused: boolean
+	/** How long it has been paused. Every status brings it up to date. */
+	pausedMs: number
 }
 
-const EMPTY: IndicatorState = { sessionId: null, sources: [], problems: {}, saving: false, paused: false }
+const EMPTY: IndicatorState = { sessionId: null, sources: [], problems: {}, saving: false, paused: false, pausedMs: 0 }
 
 /** A `record_warning` that marks one source as certainly not recorded; anything else leaves it alone. */
 export function problemOf(warning: Pick<RecordWarningEvent, 'role' | 'kind'>): { role: SourceRole; problem: Problem } | null {
@@ -103,6 +105,7 @@ export default function RecordingIndicatorWindow() {
 					sources: initial.sources ?? [],
 					saving: initial.state === 'finishing',
 					paused: initial.paused === true,
+					pausedMs: initial.pausedMs ?? 0,
 				}))
 			})
 			.catch(console.error)
@@ -116,6 +119,7 @@ export default function RecordingIndicatorWindow() {
 					problems: previous.sessionId === event.sessionId ? previous.problems : {},
 					saving: false,
 					paused: event.paused === true,
+					pausedMs: event.pausedMs ?? 0,
 				}))
 			},
 			onWarning: (event) => {
@@ -161,7 +165,9 @@ export default function RecordingIndicatorWindow() {
 			.then((next) => {
 				if (next.state !== 'recording') return
 				if (next.elapsedMs !== undefined) clockRef.current = { elapsedMs: next.elapsedMs, at: Date.now(), running: !next.paused }
-				setState((previous) => (previous.sessionId === next.sessionId ? { ...previous, paused: next.paused === true } : previous))
+				setState((previous) =>
+					previous.sessionId === next.sessionId ? { ...previous, paused: next.paused === true, pausedMs: next.pausedMs ?? 0 } : previous,
+				)
 			})
 			.catch(console.error)
 	const warning = notes.find((entry) => isWarning(entry.note))
@@ -188,12 +194,18 @@ export default function RecordingIndicatorWindow() {
 						className="h-2.5 w-2.5 shrink-0 rounded-full bg-red-500 shadow-[0_0_0_4px_rgba(239,68,68,0.18)] motion-safe:animate-pulse"
 					/>
 				)}
-				{/* No meters while paused: nothing is being recorded, and the word must not be missed. */}
+				{/* No meters while paused: nothing is being recorded, and the word must not be missed.
+				    How long it has lasted reminds of a pause that was forgotten. */}
 				<span data-part="sources" className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden">
 					{paused ? (
-						<span title={pausedInfo(state.sources)} className="min-w-0 truncate text-amber-400">
-							{m.recordingPaused()}
-						</span>
+						<>
+							<span title={pausedInfo(state.sources)} className="min-w-0 truncate text-amber-400">
+								{m.recordingPaused()}
+							</span>
+							<span data-part="paused-for" dir="ltr" className="shrink-0 font-mono text-[13px] tabular-nums text-amber-400">
+								{formatElapsed(Math.floor(state.pausedMs / 1000))}
+							</span>
+						</>
 					) : (
 						notes.map((entry, index) => (
 							<span key={entry.role} className="flex min-w-0 items-center gap-2.5">

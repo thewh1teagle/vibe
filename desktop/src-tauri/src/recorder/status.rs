@@ -108,7 +108,8 @@ pub enum Event {
     Status {
         session_id: String,
         elapsed_ms: u64,
-        paused: bool,
+        /// How long the pause that is going on has lasted; `None` while recording.
+        paused_ms: Option<u64>,
         sources: Vec<SourceStatus>,
     },
     Warning {

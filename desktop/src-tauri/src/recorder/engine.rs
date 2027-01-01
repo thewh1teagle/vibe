@@ -328,13 +328,15 @@ impl Engine {
         }
     }
 
-    /// Whether the live recording is paused, and how many milliseconds it has recorded.
-    pub fn progress(&self) -> (bool, u64) {
+    /// How long the live recording has been paused, if it is, and how much it has recorded. In
+    /// milliseconds.
+    pub fn progress(&self) -> (Option<u64>, u64) {
         let recording = matches!(&*self.phase(), Phase::Recording(_));
         let pauses = lock(&self.pauses);
+        let now_ns = self.clock.now_ns();
         (
-            recording && pauses.is_paused(),
-            pauses.elapsed_ns(self.clock.now_ns()) / 1_000_000,
+            pauses.paused_ms(now_ns).filter(|_| recording),
+            pauses.elapsed_ns(now_ns) / 1_000_000,
         )
     }
 

@@ -36,6 +36,8 @@ interface MockSession {
 	lost: Set<Role>
 	hadSignal: Set<Role>
 	paused: boolean
+	/** When the pause that is going on began. */
+	pausedAt: number
 }
 
 const STATUS_TICK_MS = 100
@@ -130,8 +132,13 @@ function emitStatus(session: MockSession) {
 		sessionId: session.sessionId,
 		elapsedMs: session.tick * STATUS_TICK_MS,
 		paused: session.paused,
+		pausedMs: pausedMs(session),
 		sources: sources(session),
 	})
+}
+
+function pausedMs(session: MockSession) {
+	return session.paused ? Date.now() - session.pausedAt : undefined
 }
 
 function sources(session: MockSession) {
@@ -150,6 +157,7 @@ function currentState() {
 		startedAt: session.startedAt.toISOString(),
 		sources: sources(session),
 		paused: live !== null && session.paused,
+		pausedMs: live ? pausedMs(live) : undefined,
 		elapsedMs: session.tick * STATUS_TICK_MS,
 	}
 }
@@ -158,6 +166,7 @@ function currentState() {
 function setPaused(paused: boolean) {
 	if (live && live.paused !== paused) {
 		live.paused = paused
+		live.pausedAt = Date.now()
 		console.info('[mock]', paused ? 'pause_recording' : 'resume_recording')
 		emitStatus(live)
 	}
@@ -246,6 +255,7 @@ export const recorderHandlers: CommandHandlerMap = {
 			lost: new Set(),
 			hadSignal: new Set(),
 			paused: false,
+			pausedAt: 0,
 		}
 		session.timer = window.setInterval(() => onTick(session), STATUS_TICK_MS)
 		live = session
@@ -294,6 +304,7 @@ export const recorderHandlers: CommandHandlerMap = {
 			lost: new Set(),
 			hadSignal: new Set(recording.sources.map((source) => source.role)),
 			paused: false,
+			pausedAt: 0,
 		}
 		emitMockEvent('record_processing', { sessionId: session.sessionId, stage: 'finalizing' })
 		setTimeout(() => emitFinish(session, recording.durationMs, true), 2 * STAGE_MS)

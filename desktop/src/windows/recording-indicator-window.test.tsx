@@ -101,6 +101,17 @@ describe('recording indicator', () => {
 		expect(screen.getByRole('button', { name: m.recordingPause() })).toBeDefined()
 	})
 
+	it('says how long it has been paused, to remind of a forgotten pause', async () => {
+		await show([source('mic', 'live')])
+		const pausedFor = () => document.querySelector('[data-part="paused-for"]')?.textContent
+		expect(pausedFor()).toBeUndefined()
+		act(() => recorder.listeners.onStatus?.({ sessionId: 's1', elapsedMs: 1000, paused: true, pausedMs: 754_000, sources: [source('mic', 'live')] }))
+		expect(pausedFor()).toBe('12:34')
+		await waitFor(() => expect(screen.getByRole('timer').textContent).toBe('00:01'))
+		act(() => recorder.listeners.onStatus?.({ sessionId: 's1', elapsedMs: 1100, paused: false, sources: [source('mic', 'live')] }))
+		expect(pausedFor()).toBeUndefined()
+	})
+
 	it('shows system audio with nothing playing as a dimmed meter, without a sentence', async () => {
 		await show([source('mic', 'live'), source('system', 'no_data')])
 		const system = document.querySelector('[data-source="system"]')

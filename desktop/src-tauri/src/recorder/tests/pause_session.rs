@@ -32,20 +32,20 @@ fn only_a_running_recording_can_be_paused() {
     assert!(!world.engine.set_paused(false), "not paused");
     assert!(world.engine.set_paused(true));
     assert!(!world.engine.set_paused(true), "twice is once");
-    assert!(world.engine.progress().0);
+    assert!(world.engine.progress().0.is_some());
     assert!(world.engine.reserve().is_err(), "a paused recording is still a recording");
     assert!(world.engine.set_paused(false));
     feed(&world, &mut writer, &specs, 1000);
     world.engine.set_paused(true);
     assert!(world.engine.request_stop());
     assert!(!world.engine.set_paused(false), "a resume after Stop comes too late");
-    assert!(!world.engine.progress().0, "finishing is not paused");
+    assert!(world.engine.progress().0.is_none(), "finishing is not paused");
     world.engine.finish_live(writer, world.clock.now_ns());
 
     // The next recording starts out running, and its clock at zero.
     world.engine.reserve().unwrap();
     let (_, writer) = world.engine.begin(None, false, &specs).unwrap();
-    assert_eq!(world.engine.progress(), (false, 0));
+    assert_eq!(world.engine.progress(), (None, 0));
     assert!(!writer.is_paused());
 
     let dictating = World::new();
@@ -64,7 +64,10 @@ fn while_paused_the_timer_and_the_meters_stand_still() {
         assert!(feed(&world, &mut writer, &specs, 200).is_empty());
         let now = world.clock.now_ns();
         assert_eq!(writer.elapsed_ms(now), 3000);
-        assert_eq!(world.engine.progress(), (true, 3000));
+        let (paused_ms, elapsed_ms) = world.engine.progress();
+        assert_eq!(elapsed_ms, 3000);
+        assert_eq!(paused_ms, writer.paused_ms(world.clock.now_ns()));
+        assert!(paused_ms.is_some_and(|ms| ms >= 200), "how long the pause has lasted");
         let status = writer.status(now);
         assert!(status.iter().all(|source| source.level == 0.0), "{status:?}");
         assert!(status.iter().all(|source| source.state != SourceState::NoData), "{status:?}");

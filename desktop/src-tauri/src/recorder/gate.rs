@@ -1,106 +1,96 @@
-//! What stands between one source and its writer: it knows when each buffer was captured, lets
-//! through what belongs to the recording, and joins the two ends where a pause was cut out.
+//! What stands between one source and its writer once a recording has been paused: it knows when
+//! each buffer was captured, lets through what belongs to the recording, and joins the two ends
+//! where a pause was cut out.
 //!
-//! At a seam it also puts the source back on the recording clock. When a buffer was captured is
-//! only known to a millisecond or so, and after a hundred pauses those errors would add up to an
-//! audible shift between the sources. A few milliseconds more or less at a seam keep the error
-//! at that of one seam, however many there were. Continuous audio is never touched.
+//! Until the first pause nothing goes through here. The gate only listens, so that it knows the
+//! stream when the first pause comes.
 //!
-//! While no pause touches a buffer it is passed on as it came, the same bytes at the same time.
+//! When it cannot tell whether something was captured during a pause, it writes silence instead:
+//! nothing said while paused is recorded, and the sources stay aligned.
 
 use super::pause::PauseClock;
 use super::wav::{SampleFormat, WavFormat};
 use std::borrow::Cow;
+use std::ops::Range;
 
-/// A reported latency above this is a broken timestamp, not a latency: nothing that delivers as
-/// it captures holds on to a second of audio.
+/// A source whose usual latency is above this has broken timestamps: nothing that delivers as it
+/// captures holds on to a second of audio.
 const MAX_LATENCY_NS: u64 = 1_000_000_000;
+/// A callback that says it is later than usual by more than this is not believed.
+const MAX_LATE_NS: u64 = 10_000_000_000;
 /// Buffers closer together than this came in one delivery.
 const SAME_DELIVERY_NS: u64 = 20_000_000;
+/// A delivery is judged after this long even if buffers keep coming.
+const MAX_DELIVERY_NS: u64 = 100_000_000;
 /// A buffering server hands over at least this often; a longer silence is a stream that stopped.
 const MAX_BLOCK_NS: u64 = 4_000_000_000;
-/// How long a position estimate lasts before newer ones replace it, so that it follows drift.
-const ANCHOR_NS: u64 = 5_000_000_000;
+/// The two estimates of a capture time may differ by this much before it counts as unknown.
+const UNSURE_NS: i64 = 20_000_000;
 /// How long the last sample before a pause is faded into the audio after it.
 const SEAM_NS: u64 = 8_000_000;
 /// Further apart than this on the recording clock, two buffers do not meet: no seam.
 const SEAM_REACH_NS: u64 = 100_000_000;
 
-/// The error at a seam that is left alone.
-const SLACK_NS: i64 = 2_000_000;
-/// At one seam, at most this much is left out after the pause, or put in, to get back in step.
-/// More than that is a device clock that runs fast or slow, which is not corrected.
-const MAX_TRIM_NS: u64 = 20_000_000;
-const MAX_PAD_NS: u64 = 50_000_000;
-/// How long after the first buffer a less late one may still show when the source began.
-const REFERENCE_NS: u64 = 2_000_000_000;
-
 /// A part of a buffer that belongs to the recording.
+#[derive(Debug)]
 pub struct Piece<'a> {
     /// When it arrived, on the recording clock.
     pub at_ns: u64,
     pub data: Cow<'a, [u8]>,
-    /// Only part of the buffer is here, so the buffer's own peak says nothing about it.
-    pub partial: bool,
-    /// Frames at the front that no device delivered: they fill in for what a seam was short.
-    pub padded: u64,
+    /// Not the buffer as it came, so the buffer's own peak says nothing about it.
+    pub changed: bool,
 }
 
-/// Tells capture times from arrival times for a server that buffers. It hands over audio in
-/// blocks of up to two seconds, as many buffers in one instant, but it never loses any: a
-/// frame's place in the stream says when it was captured, once it is known when the stream
-/// began. The last buffer of a block is the freshest; the least late one of the last seconds
-/// gives that beginning.
-struct StreamPosition {
-    /// The stream cannot have begun before this.
-    opened_ns: i64,
-    first_delivery: bool,
+/// A buffer whose delivery is not complete yet.
+pub struct Held {
+    pub at_ns: u64,
+    pub data: Vec<u8>,
+    pub peak: f32,
+    /// Stop had been pressed, then, when it arrived.
+    pub stop_ns: Option<u64>,
+    position: u64,
+}
+
+/// Capture times for a server that buffers. It hands over audio in deliveries of up to two
+/// seconds, many buffers in one instant, and says nothing of use about when they were captured.
+/// But the last buffer of a delivery is fresh, and a frame's place in the stream tells how long
+/// before that one it was captured.
+struct Served {
     frames: u64,
     last_at_ns: Option<u64>,
-    bucket_ns: u64,
-    newest: i64,
-    older: i64,
+    /// When the stream would have begun, by the last buffer that arrived.
+    origin: i64,
+    /// The same by the last buffer of each of the last deliveries.
+    recent: [i64; 3],
+    held: Vec<Held>,
 }
 
-impl StreamPosition {
-    fn new(opened_ns: u64) -> Self {
-        Self {
-            opened_ns: opened_ns as i64,
-            first_delivery: true,
-            frames: 0,
-            last_at_ns: None,
-            bucket_ns: opened_ns,
-            newest: i64::MAX,
-            older: i64::MAX,
+impl Served {
+    /// Count a buffer. Returns its place in the stream.
+    fn arrive(&mut self, at_ns: u64, frames: u64, format: &WavFormat) -> u64 {
+        let gap_ns = self.last_at_ns.map_or(0, |last| at_ns.saturating_sub(last));
+        if gap_ns > MAX_BLOCK_NS {
+            self.recent = [i64::MAX; 3];
+        } else if gap_ns > SAME_DELIVERY_NS {
+            self.recent.rotate_left(1);
+            self.recent[2] = self.origin;
         }
+        let position = self.frames;
+        self.frames += frames;
+        self.last_at_ns = Some(at_ns);
+        self.origin = at_ns as i64 - format.ns_of(self.frames) as i64;
+        position
     }
 
-    /// When the first of `frames` frames that arrived at `at_ns` was captured.
-    fn captured_ns(&mut self, at_ns: u64, frames: u64, format: &WavFormat) -> u64 {
-        let length_ns = format.ns_of(frames);
-        let pause_ns = self.last_at_ns.map_or(0, |last| at_ns.saturating_sub(last));
-        if pause_ns > MAX_BLOCK_NS {
-            *self = Self::new(at_ns.saturating_sub(length_ns));
-        } else if pause_ns > SAME_DELIVERY_NS {
-            self.first_delivery = false;
-        }
-        self.last_at_ns = Some(at_ns);
-        let begins_ns = format.ns_of(self.frames) as i64;
-        self.frames += frames;
-        let origin = at_ns as i64 - format.ns_of(self.frames) as i64;
-        if at_ns.saturating_sub(self.bucket_ns) > ANCHOR_NS {
-            self.bucket_ns = at_ns;
-            self.older = self.newest;
-            self.newest = origin;
+    /// When the stream began: at the earliest, and at the latest. They differ when the last
+    /// deliveries do not agree: the server skipped audio, or this client read it late.
+    fn origins(&self) -> (i64, i64) {
+        let earliest = self.recent.iter().fold(self.origin, |least, origin| least.min(*origin));
+        if self.origin - earliest > UNSURE_NS {
+            (earliest, self.origin)
         } else {
-            self.newest = self.newest.min(origin);
+            (earliest, earliest)
         }
-        let mut origin = self.newest.min(self.older);
-        if self.first_delivery {
-            // Nothing tells yet how much is still to come in this delivery.
-            origin = origin.min(self.opened_ns);
-        }
-        (origin + begins_ns).max(0) as u64
     }
 }
 
@@ -116,146 +106,187 @@ struct Seam {
 pub struct Gate {
     format: WavFormat,
     /// Set for a source whose server buffers.
-    position: Option<StreamPosition>,
+    served: Option<Served>,
+    /// The least latency the device reported.
+    usual_ns: u64,
     /// Something was cut since the last piece.
     cut: bool,
-    /// What may still be left out at this seam.
-    trim_ns: u64,
-    /// Where the source's file begins on the recording clock, by its capture times.
-    reference: Option<i64>,
-    /// The reference may still be refined until this instant; `None` once something was cut.
-    reference_until_ns: Option<u64>,
     last_frame: Vec<u8>,
     /// Where the last piece ended, on the recording clock.
     last_end_ns: Option<u64>,
+    /// Until when everything captured has been seen, in real time.
+    seen_ns: u64,
     seam: Option<Seam>,
 }
 
 impl Gate {
-    pub fn new(format: WavFormat, server_buffers: bool, opened_ns: u64) -> Self {
+    pub fn new(format: WavFormat, server_buffers: bool) -> Self {
         Self {
             format,
-            position: server_buffers.then(|| StreamPosition::new(opened_ns)),
+            served: server_buffers.then_some(Served {
+                frames: 0,
+                last_at_ns: None,
+                origin: 0,
+                recent: [i64::MAX; 3],
+                held: Vec::new(),
+            }),
+            usual_ns: u64::MAX,
             cut: false,
-            trim_ns: 0,
-            reference: None,
-            reference_until_ns: Some(u64::MAX),
             last_frame: Vec::new(),
             last_end_ns: None,
+            seen_ns: 0,
             seam: None,
         }
     }
 
-    /// The parts of a buffer that belong to the recording, in order. Call it for every buffer,
-    /// paused or not. `latency_ns` is how long before its arrival the device says the first
-    /// sample was captured, `written` how many frames the source's file holds.
-    pub fn pass<'a>(
-        &mut self,
-        pauses: &PauseClock,
-        at_ns: u64,
-        latency_ns: Option<u64>,
-        mut written: u64,
-        data: &'a [u8],
-    ) -> Vec<Piece<'a>> {
+    /// Before the first pause: a buffer that has gone to the writer as it came.
+    pub fn listen(&mut self, at_ns: u64, latency_ns: Option<u64>, data: &[u8]) {
+        let frame = self.format.bytes_per_frame() as usize;
+        let frames = (data.len() / frame) as u64;
+        if frames == 0 {
+            return;
+        }
+        match self.served.as_mut() {
+            Some(served) => {
+                served.arrive(at_ns, frames, &self.format);
+            }
+            None => self.usual_ns = self.usual_ns.min(latency_ns.unwrap_or(0)),
+        }
+        self.last_end_ns = Some(at_ns);
+        self.last_frame.clear();
+        self.last_frame
+            .extend_from_slice(&data[(frames as usize - 1) * frame..frames as usize * frame]);
+    }
+
+    /// Whether everything captured up to `at_ns` has arrived, going by what was seen so far.
+    pub fn has_seen(&self, at_ns: u64) -> bool {
+        self.seen_ns >= at_ns
+    }
+
+    /// Whether buffers go through [`hold`](Self::hold) and [`release`](Self::release).
+    pub fn is_served(&self) -> bool {
+        self.served.is_some()
+    }
+
+    pub fn hold(&mut self, at_ns: u64, data: &[u8], peak: f32, stop_ns: Option<u64>) {
+        let frame = self.format.bytes_per_frame() as usize;
+        let data = &data[..data.len() / frame * frame];
+        let Some(served) = self.served.as_mut().filter(|_| !data.is_empty()) else {
+            return;
+        };
+        let position = served.arrive(at_ns, (data.len() / frame) as u64, &self.format);
+        served.held.push(Held {
+            at_ns,
+            data: data.to_vec(),
+            peak,
+            stop_ns,
+            position,
+        });
+    }
+
+    /// The delivery that is complete at `now_ns`, if one is: no buffer of it can still come.
+    pub fn complete(&mut self, now_ns: u64) -> Vec<Held> {
+        let Some(served) = self.served.as_mut() else {
+            return Vec::new();
+        };
+        let over = |held: &[Held]| {
+            let (first, last) = (held.first()?.at_ns, held.last()?.at_ns);
+            Some(now_ns.saturating_sub(last) > SAME_DELIVERY_NS || now_ns.saturating_sub(first) > MAX_DELIVERY_NS)
+        };
+        if over(&served.held).unwrap_or(false) {
+            std::mem::take(&mut served.held)
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The parts of a buffer of a complete delivery that belong to the recording.
+    pub fn release<'a>(&mut self, pauses: &PauseClock, held: &'a Held) -> Vec<Piece<'a>> {
+        let Some(served) = self.served.as_ref() else {
+            return Vec::new();
+        };
+        let (earliest, latest) = served.origins();
+        let begins = self.format.ns_of(held.position) as i64;
+        let start = |origin: i64| (origin + begins).max(0) as u64;
+        self.cut(pauses, held.at_ns, start(earliest), start(latest), &held.data)
+    }
+
+    /// The parts of a buffer that belong to the recording, in order, for a source that delivers
+    /// as it captures. `latency_ns` is how long before its arrival the device says the first
+    /// sample was captured.
+    pub fn pass<'a>(&mut self, pauses: &PauseClock, at_ns: u64, latency_ns: Option<u64>, data: &'a [u8]) -> Vec<Piece<'a>> {
+        let frame = self.format.bytes_per_frame() as usize;
+        let data = &data[..data.len() / frame * frame];
+        if data.is_empty() {
+            return Vec::new();
+        }
+        let told_ns = latency_ns.unwrap_or(0);
+        self.usual_ns = self.usual_ns.min(told_ns);
+        let usual_ns = Some(self.usual_ns).filter(|usual| *usual <= MAX_LATENCY_NS).unwrap_or(0);
+        let extra_ns = Some(told_ns - self.usual_ns)
+            .filter(|extra| *extra <= MAX_LATE_NS)
+            .unwrap_or(0);
+        let length_ns = self.format.ns_of((data.len() / frame) as u64);
+        let start_ns = at_ns.saturating_sub((usual_ns + extra_ns).max(length_ns));
+        self.cut(pauses, at_ns, start_ns, start_ns, data)
+    }
+
+    /// `start_ns` places the buffer. Captured at `latest_ns` instead, more of it may belong to a
+    /// pause; that part is silenced.
+    fn cut<'a>(&mut self, pauses: &PauseClock, at_ns: u64, start_ns: u64, latest_ns: u64, data: &'a [u8]) -> Vec<Piece<'a>> {
         let format = self.format;
         let frame = format.bytes_per_frame() as usize;
         let frames = (data.len() / frame) as u64;
-        if frames == 0 {
-            return Vec::new();
-        }
-        let length_ns = format.ns_of(frames);
-        let start_ns = match self.position.as_mut() {
-            Some(position) => position.captured_ns(at_ns, frames, &format),
-            None => {
-                let latency_ns = latency_ns.filter(|latency| *latency <= MAX_LATENCY_NS).unwrap_or(0);
-                at_ns.saturating_sub(latency_ns.max(length_ns))
-            }
-        };
-        let late_ns = at_ns.saturating_sub(start_ns + length_ns);
+        let end_ns = start_ns + format.ns_of(frames);
+        let late_ns = at_ns.saturating_sub(end_ns);
+        self.seen_ns = self.seen_ns.max(end_ns);
+        let unsure = (latest_ns > start_ns).then(|| pauses.kept(latest_ns, frames, &format));
         let mut pieces = Vec::new();
-        for mut kept in pauses.kept(start_ns, frames, &format) {
+        for kept in pauses.kept(start_ns, frames, &format) {
             if kept.start > 0 {
-                self.mark_cut();
-            }
-            let begins_ns = |first: u64| pauses.recorded(start_ns + format.ns_of(first));
-            let origin = begins_ns(kept.start) as i64 - format.ns_of(written) as i64;
-            let mut padded = 0;
-            if self.cut {
-                let error = self.reference.map_or(0, |reference| origin - reference);
-                if error < -SLACK_NS {
-                    let trim = format.frames_in(self.trim_ns.min(error.unsigned_abs()));
-                    let trim = trim.min(kept.end - kept.start);
-                    self.trim_ns -= format.ns_of(trim);
-                    kept.start += trim;
-                    if kept.is_empty() {
-                        continue;
-                    }
-                } else if error > SLACK_NS {
-                    padded = format.frames_in(MAX_PAD_NS.min(error.unsigned_abs()));
-                }
-            } else {
-                self.refine_reference(at_ns, origin);
+                self.cut = true;
             }
             let whole = kept == (0..frames);
-            let bytes = &data[kept.start as usize * frame..kept.end as usize * frame];
-            let begins_ns = begins_ns(kept.start);
-            let ends_ns = pauses.recorded(start_ns + format.ns_of(kept.end));
-            if self.cut {
-                self.cut = false;
-                self.open_seam(begins_ns);
-                if self.seam.is_none() {
-                    padded = 0;
+            let mut bytes = Cow::Borrowed(&data[kept.start as usize * frame..kept.end as usize * frame]);
+            let mut changed = !whole;
+            if let Some(sure) = &unsure {
+                for silent in gaps(&kept, sure) {
+                    let from = (silent.start - kept.start) as usize * frame;
+                    let to = (silent.end - kept.start) as usize * frame;
+                    bytes.to_mut()[from..to].fill(0);
+                    changed = true;
                 }
             }
-            written += padded + kept.end - kept.start;
+            let ends_ns = pauses.recorded(start_ns + format.ns_of(kept.end));
+            if std::mem::take(&mut self.cut) {
+                self.open_seam(pauses.recorded(start_ns + format.ns_of(kept.start)));
+            }
+            if self.seam.is_some() {
+                self.smooth(bytes.to_mut());
+                changed = true;
+            }
             self.last_end_ns = Some(ends_ns);
+            // The next seam starts from what was really written.
             self.last_frame.clear();
             self.last_frame.extend_from_slice(&bytes[bytes.len() - frame..]);
             pieces.push(Piece {
+                // As late as the buffer was: to the writer the stream runs on without a break.
                 at_ns: if whole {
-                    at_ns - (start_ns + length_ns - ends_ns)
+                    at_ns - (end_ns - ends_ns)
                 } else {
-                    // As late as the buffer was: to the writer the stream runs on without a break.
                     ends_ns + late_ns
                 },
-                data: self.smooth(padded, bytes),
-                partial: !whole,
-                padded,
+                data: bytes,
+                changed,
             });
             if kept.end < frames {
-                self.mark_cut();
+                self.cut = true;
             }
         }
         if pieces.is_empty() {
-            self.mark_cut();
+            self.cut = true;
         }
         pieces
-    }
-
-    fn mark_cut(&mut self) {
-        if !self.cut {
-            self.cut = true;
-            self.trim_ns = MAX_TRIM_NS;
-        }
-        if self.reference.is_some() {
-            self.reference_until_ns = None;
-        }
-    }
-
-    /// Before anything is cut, the least late buffer of the first seconds tells best when the
-    /// source began, just as it does for the writer's own first-sample time.
-    fn refine_reference(&mut self, at_ns: u64, origin: i64) {
-        if self.position.as_ref().is_some_and(|position| position.first_delivery) {
-            return;
-        }
-        match (self.reference, self.reference_until_ns) {
-            (None, _) => {
-                self.reference = Some(origin);
-                self.reference_until_ns = self.reference_until_ns.map(|_| at_ns + REFERENCE_NS);
-            }
-            (Some(reference), Some(until_ns)) if at_ns <= until_ns => self.reference = Some(reference.min(origin)),
-            _ => {}
-        }
     }
 
     fn open_seam(&mut self, begins_ns: u64) {
@@ -270,15 +301,10 @@ impl Gate {
     }
 
     /// Lead in from the last sample before the pause. Only audio after the pause is touched,
-    /// and nothing from during it is used. `padded` frames go in front, level with the first.
-    fn smooth<'a>(&mut self, padded: u64, bytes: &'a [u8]) -> Cow<'a, [u8]> {
-        let Some(seam) = self.seam.as_mut() else {
-            return Cow::Borrowed(bytes);
-        };
-        let frame_bytes = self.format.bytes_per_frame() as usize;
-        let mut out = bytes[..frame_bytes].repeat(padded as usize);
-        out.extend_from_slice(bytes);
-        for frame in out.chunks_exact_mut(frame_bytes) {
+    /// and nothing from during it is used.
+    fn smooth(&mut self, bytes: &mut [u8]) {
+        let Some(seam) = self.seam.as_mut() else { return };
+        for frame in bytes.chunks_exact_mut(self.format.bytes_per_frame() as usize) {
             if seam.done >= seam.length {
                 break;
             }
@@ -302,11 +328,24 @@ impl Gate {
         if seam.done >= seam.length {
             self.seam = None;
         }
-        // The next seam starts from what was really written.
-        let frame = self.last_frame.len();
-        self.last_frame.copy_from_slice(&out[out.len() - frame..]);
-        Cow::Owned(out)
     }
+}
+
+/// What of `range` none of the `covered` ranges, which are in order, covers.
+fn gaps(range: &Range<u64>, covered: &[Range<u64>]) -> Vec<Range<u64>> {
+    let mut gaps = Vec::new();
+    let mut next = range.start;
+    for part in covered {
+        let (from, to) = (part.start.min(range.end), part.end.min(range.end));
+        if from > next {
+            gaps.push(next..from);
+        }
+        next = next.max(to);
+    }
+    if next < range.end {
+        gaps.push(next..range.end);
+    }
+    gaps
 }
 
 /// The samples as numbers, 16-bit ones in their own range.

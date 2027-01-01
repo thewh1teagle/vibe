@@ -86,7 +86,7 @@ impl Events for TauriEvents {
             Event::Status {
                 session_id,
                 elapsed_ms,
-                paused,
+                paused_ms,
                 sources,
             } => {
                 // The pre-3.4 meter event: the loudest source, to the main window.
@@ -94,7 +94,7 @@ impl Events for TauriEvents {
                 app.emit_to("main", "record_level", level.clamp(0.0, 1.0)).ok();
                 app.emit(
                     "record_status",
-                    serde_json::json!({ "sessionId": session_id, "elapsedMs": elapsed_ms, "paused": paused, "sources": sources }),
+                    serde_json::json!({ "sessionId": session_id, "elapsedMs": elapsed_ms, "paused": paused_ms.is_some(), "pausedMs": paused_ms, "sources": sources }),
                 )
             }
             Event::Warning { session_id, warning } => {
@@ -461,7 +461,7 @@ impl Session {
                 engine.events.emit(Event::Status {
                     session_id: self.info.id.clone(),
                     elapsed_ms: writer.elapsed_ms(now_ns),
-                    paused,
+                    paused_ms: writer.paused_ms(now_ns),
                     sources,
                 });
             }
@@ -482,6 +482,8 @@ impl Session {
                 if let Ok(message) = rx.recv_timeout(Duration::from_millis(20)) {
                     self.absorb(&mut writer, Some(stop_ns), message);
                 }
+                let warnings = writer.settle(recorder.clock.now_ns());
+                self.emit_warnings(warnings);
             }
         }
         // Stop the callbacks, then write what they had already queued.
@@ -520,6 +522,9 @@ pub struct RecordingState {
     #[serde(skip_serializing_if = "Option::is_none")]
     sources: Option<Vec<SourceStatus>>,
     paused: bool,
+    /// How long the pause that is going on has lasted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    paused_ms: Option<u64>,
     /// Recorded so far, without the pauses.
     #[serde(skip_serializing_if = "Option::is_none")]
     elapsed_ms: Option<u64>,
@@ -553,10 +558,11 @@ fn current_state(recorder: &Recorder) -> RecordingState {
         Phase::Finishing(info) => ("finishing", Some(info)),
     };
     let sources = info.as_ref().map(|_| lock(&recorder.last_status).clone());
-    let (paused, elapsed_ms) = recorder.engine.progress();
+    let (paused_ms, elapsed_ms) = recorder.engine.progress();
     RecordingState {
         state,
-        paused,
+        paused: paused_ms.is_some(),
+        paused_ms,
         elapsed_ms: info.as_ref().map(|_| elapsed_ms),
         session_id: info.as_ref().map(|info| info.id.clone()),
         started_at: info.map(|info| info.started_at),

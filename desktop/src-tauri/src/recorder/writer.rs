@@ -213,17 +213,6 @@ impl SourceWriter {
         self.frames
     }
 
-    /// Frames the file holds or is owed, those of an undecided hold included: where the next
-    /// one goes.
-    pub fn position(&self) -> u64 {
-        self.frames + self.debt + self.hold.as_ref().map_or(0, |hold| hold.frames)
-    }
-
-    /// Of what was just pushed, `frames` were put in by the recorder (`gate.rs`).
-    pub fn count_filled(&mut self, frames: u64) {
-        self.filled += frames;
-    }
-
     pub fn filled_frames(&self) -> u64 {
         self.filled
     }

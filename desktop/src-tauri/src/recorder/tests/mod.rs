@@ -12,5 +12,6 @@ mod mic_fallback;
 mod model;
 mod pause;
 mod pause_session;
+mod pause_streams;
 mod sim;
 mod support;

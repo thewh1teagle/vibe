@@ -30,6 +30,8 @@ export interface RecorderState {
 	startedAt?: string
 	sources?: SourceStatus[]
 	paused?: boolean
+	/** How long the pause that is going on has lasted. */
+	pausedMs?: number | null
 	/** Recorded so far, pauses left out. */
 	elapsedMs?: number
 }
@@ -47,6 +49,8 @@ export interface RecordStatusEvent {
 	/** Recorded so far, pauses left out. */
 	elapsedMs: number
 	paused?: boolean
+	/** How long the pause that is going on has lasted. */
+	pausedMs?: number | null
 	sources: SourceStatus[]
 }
 

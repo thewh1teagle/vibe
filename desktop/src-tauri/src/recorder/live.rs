@@ -2,7 +2,7 @@
 //!
 //! Owned by the session's writer thread. The audio callbacks only send it chunks.
 
-use super::gate::{self, Gate};
+use super::gate::{self, Gate, Piece};
 use super::io::{is_disk_full, Fs};
 use super::manifest::{Manifest, ManifestSource, Role, SessionState};
 use super::pause::PauseClock;
@@ -42,6 +42,16 @@ struct LiveSource {
     stream_warned: bool,
     /// `disk_full` is said once per source, however often the disk fills up again.
     disk_full_warned: bool,
+}
+
+impl LiveSource {
+    /// With `stop_ns` the buffer arrived after Stop.
+    fn write(&mut self, at_ns: u64, data: &[u8], stop_ns: Option<u64>) {
+        match stop_ns {
+            Some(stop_ns) if !self.writer.fills_gaps() => self.writer.push_tail(at_ns, stop_ns, data),
+            _ => self.writer.push(at_ns, data),
+        }
+    }
 }
 
 /// Every instant that comes in is real time. Writers and the manifest only see the recording
@@ -91,7 +101,7 @@ impl SessionWriter {
                     let writer =
                         SourceWriter::create(fs.clone(), dir.to_path_buf(), &source.prefix, source.format(), cfg, now_ns)?;
                     Ok(LiveSource {
-                        gate: Gate::new(source.format(), !source.gap_fill, now_ns),
+                        gate: Gate::new(source.format(), !source.gap_fill),
                         writer,
                         meter: Meter::default(),
                         failed: false,
@@ -138,6 +148,10 @@ impl SessionWriter {
         self.clock().elapsed_ns(now_ns) / 1_000_000
     }
 
+    pub fn paused_ms(&self, now_ns: u64) -> Option<u64> {
+        self.clock().paused_ms(now_ns)
+    }
+
     pub fn is_paused(&self) -> bool {
         self.clock().is_paused()
     }
@@ -167,54 +181,104 @@ impl SessionWriter {
     }
 
     pub fn push_chunk(&mut self, source: usize, chunk: Chunk) -> Vec<Warning> {
-        self.accept(source, chunk, |writer, at_ns, data| writer.push(at_ns, data))
+        self.accept(source, chunk, None)
     }
 
-    /// Hand `write` what of a buffer belongs to the recording, with its time on that clock.
-    fn accept(&mut self, source: usize, chunk: Chunk, write: impl Fn(&mut SourceWriter, u64, &[u8])) -> Vec<Warning> {
+    /// Before the first pause a buffer goes straight to its writer. From then on the gate takes
+    /// out what was captured during a pause.
+    fn accept(&mut self, source: usize, chunk: Chunk, stop_ns: Option<u64>) -> Vec<Warning> {
+        // Read under the lock Pause takes: a buffer that arrives after the press sees it.
+        let untouched = self.clock().is_untouched();
         let Some(live) = self.sources.get_mut(source) else {
             return Vec::new();
         };
-        let pieces = {
-            // Read under the lock Pause takes: a buffer that arrives after the press sees it.
-            let pauses = self.pauses.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            live.gate
-                .pass(&pauses, chunk.at_ns, chunk.latency_ns, live.writer.position(), chunk.data)
-        };
+        if !untouched {
+            return self.accept_gated(source, chunk, stop_ns);
+        }
+        live.meter.on_chunk(chunk.at_ns, chunk.peak);
+        live.write(chunk.at_ns, chunk.data, stop_ns);
+        live.gate.listen(chunk.at_ns, chunk.latency_ns, chunk.data);
+        self.absorb(source)
+    }
+
+    fn accept_gated(&mut self, source: usize, chunk: Chunk, stop_ns: Option<u64>) -> Vec<Warning> {
+        if self.sources[source].gate.is_served() {
+            let warnings = self.settle_source(source, chunk.at_ns);
+            self.sources[source].gate.hold(chunk.at_ns, chunk.data, chunk.peak, stop_ns);
+            return warnings;
+        }
+        // A copy: Pause takes the lock too and must not wait for the disk.
+        let pauses = self.clock().clone();
+        let pieces = self.sources[source]
+            .gate
+            .pass(&pauses, chunk.at_ns, chunk.latency_ns, chunk.data);
+        let stop_ns = stop_ns.map(|stop_ns| pauses.recorded(stop_ns));
+        self.write_pieces(source, chunk.at_ns, chunk.peak, pieces, stop_ns);
+        self.absorb(source)
+    }
+
+    fn write_pieces(&mut self, source: usize, at_ns: u64, peak: f32, pieces: Vec<Piece>, stop_ns: Option<u64>) {
+        let format = self.manifest.sources[source].format();
+        let live = &mut self.sources[source];
         if pieces.is_empty() {
-            live.meter.on_dropped_chunk(chunk.at_ns);
+            live.meter.on_dropped_chunk(at_ns);
         }
         for piece in pieces {
-            let peak = if piece.partial {
-                gate::peak(&piece.data, &self.manifest.sources[source].format())
+            let peak = if piece.changed {
+                gate::peak(&piece.data, &format)
             } else {
-                chunk.peak
+                peak
             };
-            live.meter.on_chunk(chunk.at_ns, peak);
-            write(&mut live.writer, piece.at_ns, &piece.data);
-            live.writer.count_filled(piece.padded);
+            live.meter.on_chunk(at_ns, peak);
+            live.write(piece.at_ns, &piece.data, stop_ns);
+        }
+    }
+
+    /// Write the deliveries of buffering sources that are complete by now.
+    pub fn settle(&mut self, now_ns: u64) -> Vec<Warning> {
+        (0..self.sources.len())
+            .flat_map(|source| self.settle_source(source, now_ns))
+            .collect()
+    }
+
+    fn settle_source(&mut self, source: usize, now_ns: u64) -> Vec<Warning> {
+        let delivery = self.sources[source].gate.complete(now_ns);
+        if delivery.is_empty() {
+            return Vec::new();
+        }
+        let pauses = self.clock().clone();
+        for held in &delivery {
+            let pieces = self.sources[source].gate.release(&pauses, held);
+            let stop_ns = held.stop_ns.map(|stop_ns| pauses.recorded(stop_ns));
+            self.write_pieces(source, held.at_ns, held.peak, pieces, stop_ns);
         }
         self.absorb(source)
     }
 
     /// Whether a buffering source is still owed audio that was captured before `stop_ns`. A
     /// PulseAudio server hands audio over in blocks of up to two seconds; at Stop the last
-    /// block is still on its way. Never true for sources that deliver as they capture.
+    /// block is still on its way. Never true for sources that deliver as they capture, nor for a
+    /// pause before which everything has arrived: what the file is short of then is clock drift.
     pub fn awaits_tail(&self, stop_ns: u64) -> bool {
-        let stop_ns = self.clock().recorded(stop_ns);
-        self.sources
-            .iter()
-            .any(|live| !live.failed && !live.writer.fills_gaps() && live.writer.tail_owed(stop_ns) > 0)
+        let (recorded_ns, paused_since) = {
+            let clock = self.clock();
+            (clock.recorded(stop_ns), clock.paused_since())
+        };
+        if paused_since.is_some_and(|since| stop_ns.saturating_sub(since) >= PAUSE_SETTLED_NS) {
+            return false;
+        }
+        self.sources.iter().any(|live| {
+            !live.failed
+                && !live.writer.fills_gaps()
+                && !paused_since.is_some_and(|since| live.gate.has_seen(since))
+                && live.writer.tail_owed(recorded_ns) > 0
+        })
     }
 
     /// A buffer that arrived after Stop. From a buffering source, the part captured before
     /// `stop_ns` is kept; from any other source it is simply the last buffer of the recording.
     pub fn push_chunk_after_stop(&mut self, source: usize, stop_ns: u64, chunk: Chunk) -> Vec<Warning> {
-        if self.sources.get(source).is_some_and(|live| live.writer.fills_gaps()) {
-            return self.push_chunk(source, chunk);
-        }
-        let stop_ns = self.clock().recorded(stop_ns);
-        self.accept(source, chunk, |writer, at_ns, data| writer.push_tail(at_ns, stop_ns, data))
+        self.accept(source, chunk, Some(stop_ns))
     }
 
     #[cfg(test)]
@@ -258,7 +322,7 @@ impl SessionWriter {
     }
 
     pub fn tick(&mut self, real_ns: u64) -> Vec<Warning> {
-        let mut warnings = Vec::new();
+        let mut warnings = self.settle(real_ns);
         let (now_ns, paused_since) = {
             let clock = self.clock();
             (clock.recorded(real_ns), clock.paused_since())
@@ -320,6 +384,8 @@ impl SessionWriter {
 
     /// Stop: finalise every writer and leave the manifest `stopped` with what each source holds.
     pub fn finalize(mut self, real_ns: u64) -> Manifest {
+        // Nothing more comes: whatever was held is complete.
+        self.settle(u64::MAX);
         let now_ns = self.clock().recorded(real_ns);
         for index in 0..self.sources.len() {
             self.sources[index].writer.finalize(now_ns);

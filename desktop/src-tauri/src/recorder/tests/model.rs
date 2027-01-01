@@ -127,9 +127,14 @@ impl Model {
             let paused = self.rng.chance(50);
             let before = self.world.engine.progress();
             let took = self.world.engine.set_paused(paused);
-            assert_eq!(took, self.live.is_some() && before.0 != paused, "{}", self.context());
             assert_eq!(
-                self.world.engine.progress().0,
+                took,
+                self.live.is_some() && before.0.is_some() != paused,
+                "{}",
+                self.context()
+            );
+            assert_eq!(
+                self.world.engine.progress().0.is_some(),
                 self.live.is_some() && paused,
                 "{}",
                 self.context()
