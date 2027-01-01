@@ -10,7 +10,7 @@ import { join } from '@tauri-apps/api/path'
 import * as config from '~/lib/config'
 import { bundledHelperModel } from '~/lib/model-catalog-source'
 import { NamedPath } from '~/lib/types'
-import { getIssueUrl, resetApp } from '~/lib/app'
+import { askAndResetApp, getIssueUrl } from '~/lib/app'
 import { usePreferenceProvider } from '~/providers/preference'
 import { useModelGates } from '~/providers/model-gates'
 import { useToastProvider } from '~/providers/toast'
@@ -148,13 +148,6 @@ export function viewModel() {
 			setAiErrorCopied(false)
 			aiErrorCopyTimer.current = null
 		}, 2000)
-	}
-
-	async function askAndReset() {
-		const yes = await ask(m.resetAskDialog(), { kind: 'info' })
-		if (yes) {
-			resetApp()
-		}
 	}
 
 	async function downloadModel() {
@@ -404,7 +397,7 @@ export function viewModel() {
 		installAgentSkill,
 		revealConfigFile,
 		preference: preference,
-		askAndReset,
+		askAndReset: askAndResetApp,
 		openModelPath,
 		openSelectedModel,
 		openModelsUrl,

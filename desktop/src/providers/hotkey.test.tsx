@@ -3,6 +3,7 @@
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dictationSession } from '~/lib/dictation-session'
+import { showDictationIndicator } from '~/lib/dictation-indicator'
 import { notify } from '~/lib/notify'
 import { saveRecordingProject, type SavedRecordingFiles } from '~/lib/recording-save'
 import { preflight } from '~/lib/run-preflight'
@@ -18,6 +19,7 @@ const tauri = vi.hoisted(() => ({
 	/** What `recording_state` answers, in order; the last answer repeats. */
 	states: [] as { state: string; sessionId?: string }[],
 	startRecord: null as (() => Promise<unknown>) | null,
+	indicatorEnabled: true,
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -50,7 +52,11 @@ vi.mock('~/lib/analytics', () => ({
 	trackTranscribeStarted: vi.fn(),
 	trackTranscribeSucceeded: vi.fn(),
 }))
-vi.mock('~/lib/dictation-indicator', () => ({ hideDictationIndicator: vi.fn(), showDictationIndicator: vi.fn() }))
+vi.mock('~/lib/dictation-indicator', () => ({
+	getDictationIndicatorEnabled: vi.fn(async () => tauri.indicatorEnabled),
+	hideDictationIndicator: vi.fn(),
+	showDictationIndicator: vi.fn(),
+}))
 vi.mock('~/lib/recording-save', () => ({ saveRecordingProject: vi.fn(async () => ({})) }))
 vi.mock('~/lib/run-preflight', () => ({ preflight: vi.fn(async (preference: object) => ({ preference })) }))
 vi.mock('~/lib/gpu-memory', () => ({ runsOnCpuHere: () => false }))
@@ -102,7 +108,10 @@ describe('dictation owns only its own recorder session', () => {
 		tauri.shortcut = null
 		tauri.states = [{ state: 'idle' }, { state: 'recording', sessionId: 'd1' }]
 		tauri.startRecord = null
+		tauri.indicatorEnabled = true
+		vi.mocked(notify).mockClear()
 		dictationSession.reset()
+		vi.mocked(notify).mockClear()
 	})
 	afterEach(cleanup)
 
@@ -225,6 +234,25 @@ describe('dictation owns only its own recorder session', () => {
 		} finally {
 			vi.useRealTimers()
 		}
+	})
+
+	it('names a microphone that stands in where the dictating user looks', async () => {
+		tauri.startRecord = async () => ({ deviceFallbacks: [{ requested: 'Headset', used: 'Built-in', isInput: true, reason: 'refused' }] })
+		await mount()
+		await press()
+		await waitFor(() =>
+			expect(showDictationIndicator).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'recording', replacementMicrophone: 'Built-in' })),
+		)
+		expect(notify).not.toHaveBeenCalled()
+		await release()
+		await deliver('record_error', { sessionId: 'd1', message: 'over' })
+		vi.mocked(notify).mockClear()
+
+		// With the indicator turned off, a notification says it.
+		tauri.indicatorEnabled = false
+		tauri.states = [{ state: 'idle' }, { state: 'recording', sessionId: 'd2' }]
+		await press()
+		await waitFor(() => expect(notify).toHaveBeenCalledWith('Vibe', expect.stringContaining('Built-in')))
 	})
 
 	it('ends on its own error and frees the recorder', async () => {
