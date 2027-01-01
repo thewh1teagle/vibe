@@ -44,6 +44,10 @@ tokio-util = { version = "0.7", features = ["codec", "io"] }
 bytes = "1"
 # Verify downloaded models against the catalog hash
 sha2 = "0.10"
+# Unpacking the Deno release (cmd/js_runtime.rs): deflate only, which is all its zips use.
+# flate2 is named for its default pure Rust backend; zip alone would pick none.
+zip = { version = "4.6.1", default-features = false, features = ["deflate-flate2"] }
+flate2 = "1"
 # Free space on the drive a model is downloaded to
 fs4 = "0.13"
 once_cell = "1.21.3"

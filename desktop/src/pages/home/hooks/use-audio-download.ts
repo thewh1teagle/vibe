@@ -30,6 +30,8 @@ export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>)
 	const [audioUrl, setAudioUrl] = useState('')
 	const [downloadingAudio, setDownloadingAudio] = useState(false)
 	const [ytdlpProgress, setYtDlpProgress] = useState<number | null>(null)
+	/** Percent of the one-time download YouTube links need; `null` when it is not running. */
+	const [jsRuntimeProgress, setJsRuntimeProgress] = useState<number | null>(null)
 	const [batch, setBatch] = useState<DownloadBatch | null>(null)
 	/** Links waiting under the box, added by pasting several at once or with the add button. */
 	const [queuedLinks, setQueuedLinks] = useState<string[]>([])
@@ -41,8 +43,10 @@ export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>)
 			const progress = Math.ceil(payload)
 			setYtDlpProgress((current) => (!current || progress > current ? progress : current))
 		})
+		const unlistenJsRuntime = listen<number>('js-runtime-progress', ({ payload }) => setJsRuntimeProgress(payload))
 		return () => {
 			unlisten.then((fn) => fn())
+			unlistenJsRuntime.then((fn) => fn())
 		}
 	}, [])
 
@@ -185,7 +189,17 @@ export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>)
 		setDownloadingAudio(true)
 		const downloaded: string[] = []
 		const failed: { url: string; error: unknown }[] = []
+		let jsRuntimeError: unknown = null
 		try {
+			try {
+				await ytDlp.prepareJsRuntime(urls)
+			} catch (error) {
+				// The links may still work without it, so this only matters if they do not.
+				console.error('no JavaScript runtime for yt-dlp', error)
+				jsRuntimeError = error
+			} finally {
+				setJsRuntimeProgress(null)
+			}
 			for (const [index, url] of urls.entries()) {
 				if (cancelYtDlpRef.current) break
 				setBatch({ index, total: urls.length, url })
@@ -230,7 +244,9 @@ export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>)
 					duration: 15000,
 				})
 			} else {
-				setErrorModal?.({ log: failed.map(({ url, error }) => `${url}\n${String(error)}`).join('\n\n'), open: true })
+				const log = failed.map(({ url, error }) => `${url}\n${String(error)}`)
+				if (jsRuntimeError) log.push(String(jsRuntimeError))
+				setErrorModal?.({ log: log.join('\n\n'), open: true })
 			}
 			// A site that stopped working is usually an extractor yt-dlp has already fixed, so this
 			// is the moment the update is worth interrupting for — throttle and "later" don't apply.
@@ -250,6 +266,7 @@ export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>)
 		cancelYtDlpDownload,
 		ytdlpProgress,
 		setYtDlpProgress,
+		jsRuntimeProgress,
 		batch,
 		switchToLinkTab,
 		audioUrl,

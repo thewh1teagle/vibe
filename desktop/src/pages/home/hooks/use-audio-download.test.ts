@@ -3,6 +3,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { listen } from '@tauri-apps/api/event'
 import { ask } from '@tauri-apps/plugin-dialog'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
@@ -30,6 +31,7 @@ vi.mock('~/lib/ytdlp', async (original) => ({
 	exists: vi.fn(),
 	getLatestVersion: vi.fn(async () => '2026.12.01'),
 	downloadYtDlp: vi.fn(async () => {}),
+	prepareJsRuntime: vi.fn(async () => {}),
 	downloadAudio: vi.fn(async () => '/staging/audio.m4a'),
 }))
 
@@ -81,6 +83,37 @@ describe('useAudioDownload', () => {
 		vi.mocked(ytDlp.downloadAudio).mockRejectedValueOnce('Failed to download audio: ERROR: Unable to extract title')
 		await act(() => result.current.downloadAudio())
 		expect(setErrorModal).toHaveBeenCalledWith({ open: true, log: expect.stringContaining('Unable to extract title') })
+	})
+
+	it('shows the download of the JavaScript runtime, and tries the link even without it', async () => {
+		vi.mocked(ytDlp.exists).mockResolvedValue(true)
+		const { result } = render()
+		const report = vi.mocked(listen).mock.calls.find(([name]) => name === 'js-runtime-progress')![1]
+		let fail = (_: unknown) => {}
+		vi.mocked(ytDlp.prepareJsRuntime).mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
+		let run = Promise.resolve()
+		await act(async () => void (run = result.current.downloadAudio()))
+		act(() => report({ event: 'js-runtime-progress', id: 1, payload: 40 }))
+		expect(result.current.jsRuntimeProgress).toBe(40)
+		expect(ytDlp.downloadAudio).not.toHaveBeenCalled()
+
+		vi.mocked(ytDlp.downloadAudio).mockRejectedValueOnce('Failed to download audio: ERROR: Unable to extract title')
+		await act(async () => {
+			fail('Failed to install Deno: blocked')
+			await run
+		})
+		expect(result.current.jsRuntimeProgress).toBeNull()
+		expect(ytDlp.downloadAudio).toHaveBeenCalledWith(LINK)
+		expect(setErrorModal).toHaveBeenCalledWith({ open: true, log: expect.stringContaining('Failed to install Deno: blocked') })
+	})
+
+	it('downloads no link after a cancel during the runtime download', async () => {
+		vi.mocked(ytDlp.exists).mockResolvedValue(true)
+		const { result } = render()
+		vi.mocked(ytDlp.prepareJsRuntime).mockImplementationOnce(async () => void (await result.current.cancelYtDlpDownload()))
+		await act(() => result.current.downloadAudio())
+		expect(ytDlp.downloadAudio).not.toHaveBeenCalled()
+		expect(result.current.downloadingAudio).toBe(false)
 	})
 
 	it('says why a link was skipped when others landed, also for an unknown failure', async () => {

@@ -45,6 +45,13 @@ describe('linkFailureMessage', () => {
 		expect(linkFailureMessage('The link has no audio track\n\nLocation:\n    src/cmd/ytdlp.rs:1')).toBe(m.linkErrorNoAudio())
 	})
 
+	it('names a missing JavaScript runtime only when nothing else explains the failure', () => {
+		const warning = 'WARNING: [youtube] No supported JavaScript runtime could be found. Only deno is enabled by default'
+		expect(linkFailureMessage(failed(`${warning}\nERROR: [youtube] abc: Requested format is not available`))).toBe(m.linkErrorJsRuntime())
+		expect(linkFailureMessage(failed(`${warning}\nERROR: unable to download video data: HTTP Error 403: Forbidden`))).toBe(m.linkErrorJsRuntime())
+		expect(linkFailureMessage(failed(`${warning}\nERROR: [youtube] abc: Private video. Sign in if`))).toBe(m.linkErrorUnavailable())
+	})
+
 	it('ignores warnings, and leaves the rest to the error report', () => {
 		expect(linkFailureMessage(failed('WARNING: [x] login required, trying another client\nERROR: [x] abc: Unable to extract title'))).toBeNull()
 		expect(linkFailureMessage('ffmpeg was not found')).toBeNull()

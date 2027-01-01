@@ -30,6 +30,11 @@ export async function downloadYtDlp(version: string) {
 	await invoke('download_ytdlp', { version })
 }
 
+/** Downloads the JavaScript runtime yt-dlp needs for YouTube, when one of `urls` is there and it is missing. */
+export async function prepareJsRuntime(urls: string[]) {
+	await invoke('prepare_js_runtime', { urls })
+}
+
 export async function downloadAudio(url: string) {
 	const outPath = await invoke<string>('get_temp_path', { ext: 'm4a' })
 	await invoke<string>('download_audio', { url, outPath })
@@ -85,9 +90,13 @@ export function linkFailureLine(error: unknown): string {
 
 /**
  * A short explanation of a failed download, or `null` when it is not a known failure. Only what
- * follows `ERROR:` counts: yt-dlp also warns about problems it then gets around.
+ * follows `ERROR:` counts: yt-dlp also warns about problems it then gets around. A missing
+ * JavaScript runtime is the exception, when nothing else explains the failure.
  */
 export function linkFailureMessage(error: unknown): string | null {
 	const reason = failureText(error)
-	return linkFailures.find(([pattern]) => pattern.test(reason))?.[1]() ?? null
+	const known = linkFailures.find(([pattern]) => pattern.test(reason))?.[1]()
+	if (known) return known
+	// The one warning that explains the error after it, whatever that error is.
+	return /No supported JavaScript runtime/i.test(String(error)) ? m.linkErrorJsRuntime() : null
 }

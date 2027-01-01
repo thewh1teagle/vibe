@@ -6,6 +6,7 @@ let tempPathCounter = 0
 
 const YTDLP_TICKS = 20
 const YTDLP_TICK_MS = 100
+let jsRuntimeInstalled = false
 
 // Module-level mock state (survives across invokes for the lifetime of the page).
 let dictationIndicatorEnabled = false
@@ -107,6 +108,25 @@ export const mediaMiscHandlers: CommandHandlerMap = {
 	pick_media_paths: async () => null,
 
 	set_tray: async () => null,
+
+	// The first YouTube link of a session downloads the runtime, with its own progress.
+	prepare_js_runtime: async (args) => {
+		const urls = (args?.urls ?? []) as string[]
+		if (jsRuntimeInstalled || !urls.some((url) => /youtu\.?be/.test(url))) return
+		let cancelled = false
+		const unsub = onMockEvent('ytdlp-cancel', () => {
+			cancelled = true
+		})
+		try {
+			for (let tick = 0; tick <= YTDLP_TICKS && !cancelled; tick += 1) {
+				emitMockEvent('js-runtime-progress', (tick / YTDLP_TICKS) * 100)
+				await sleep(YTDLP_TICK_MS)
+			}
+			jsRuntimeInstalled = !cancelled
+		} finally {
+			unsub()
+		}
+	},
 
 	download_audio: async (args) => {
 		// A link with "fail" in it stands in for a site yt-dlp cannot fetch.

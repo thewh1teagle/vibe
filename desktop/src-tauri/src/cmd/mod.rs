@@ -9,6 +9,7 @@ mod download_transfer;
 pub mod files;
 pub mod fonts;
 pub mod handoff_cmd;
+pub mod js_runtime;
 pub mod keepawake_cmd;
 pub mod model_paths;
 pub mod permissions;

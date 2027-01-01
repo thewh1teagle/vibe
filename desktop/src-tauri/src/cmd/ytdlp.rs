@@ -13,7 +13,7 @@ use crate::error::LogError;
 
 use super::download::{download_client, download_to_partial, DownloadIntegrity, DownloadOutcome};
 
-use super::process_tree;
+use super::{js_runtime, process_tree};
 use crate::error::CommandResult;
 use std::process::{ChildStderr, ChildStdout, Command, Stdio};
 
@@ -181,8 +181,8 @@ pub async fn download_ytdlp(app_handle: AppHandle, version: String) -> CommandRe
 /// Its own `-x` is not used: it reads the codec by parsing ffprobe or ffmpeg output, and reports
 /// every problem there (no audio track, an ffmpeg that does not start) as a missing ffprobe, which
 /// Vibe does not ship. `--fixup never` because the repairs want ffprobe too, and [`convert_audio`]
-/// rewrites the file anyway.
-fn download_args(ffmpeg: &Path, source: &Path, url: &str) -> Vec<String> {
+/// rewrites the file anyway. Without `js_runtime` yt-dlp looks for a Deno on the PATH by itself.
+fn download_args(ffmpeg: &Path, js_runtime: Option<&Path>, source: &Path, url: &str) -> Vec<String> {
     let mut args: Vec<String> = [
         "--progress-template",
         "{\"progress\": \"%(progress.percent)s\", \"total_bytes\": \"%(progress.total_bytes)s\", \"progress_str\": \"%(progress._percent_str)s\"}\n",
@@ -204,6 +204,11 @@ fn download_args(ffmpeg: &Path, source: &Path, url: &str) -> Vec<String> {
         "-o".to_string(),
         // `-o` is a template, where a literal percent sign is doubled.
         source.to_string_lossy().replace('%', "%%"),
+    ]);
+    if let Some(js_runtime) = js_runtime {
+        args.extend(["--js-runtimes".to_string(), format!("deno:{}", js_runtime.display())]);
+    }
+    args.extend([
         // Everything after `--` is a URL, never an option.
         "--".to_string(),
         url.to_string(),
@@ -290,7 +295,7 @@ fn remove_source(source: &Path) {
 }
 
 /// Passes yt-dlp's progress lines on to the webview until its output ends.
-fn report_progress(app_handle: &AppHandle, stdout: ChildStdout) {
+fn report_progress(stdout: ChildStdout, progress: impl Fn(f32)) {
     // yt-dlp can print bytes that are not UTF-8 (a title in the platform's code page on
     // Windows), and `lines()` would stop at the first one.
     for line in BufReader::new(stdout).split(b'\n').map_while(Result::ok) {
@@ -304,10 +309,7 @@ fn report_progress(app_handle: &AppHandle, stdout: ChildStdout) {
         };
         let percentage = value["progress_str"].as_str().unwrap_or_default().replace('%', "");
         if let Ok(percentage) = percentage.trim().parse::<f32>() {
-            app_handle
-                .emit("ytdlp-progress", percentage)
-                .context("failed to emit")
-                .log_error();
+            progress(percentage);
         }
     }
 }
@@ -317,30 +319,10 @@ pub async fn download_audio(app_handle: AppHandle, url: String, out_path: String
     tracing::debug!("download audio {}", url);
     let url = validate_media_url(&url)?;
     let out_path = validate_out_path(&out_path, &get_vibe_temp_folder())?;
-    // What yt-dlp fetched, before it becomes the .m4a. Swept like any staged file if Vibe dies here.
-    let source = out_path.with_extension("source");
-    let name = get_binary_name();
-    let path = app_handle.path().app_local_data_dir().context("Can't get data directory")?;
-    let path = path.join(name);
+    let folder = app_handle.path().app_local_data_dir().context("Can't get data directory")?;
+    let path = folder.join(get_binary_name());
     tracing::debug!("path is {}", path.display());
     let ffmpeg_path = recording_ffmpeg_path(&app_handle).context("ffmpeg was not found")?;
-
-    // Set permission
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let meta = std::fs::metadata(path.clone())?;
-        let mut perm = meta.permissions();
-        // chmod +x
-        perm.set_mode(0o755);
-        std::fs::set_permissions(path.clone(), perm)?;
-    }
-
-    let mut cmd = Command::new(path);
-    let cmd = cmd
-        .args(download_args(&ffmpeg_path, &source, &url))
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
 
     let cancel_flag = std::sync::Arc::new(AtomicBool::new(false));
     let cancel_flag_c = cancel_flag.clone();
@@ -348,15 +330,69 @@ pub async fn download_audio(app_handle: AppHandle, url: String, out_path: String
         cancel_flag_c.store(true, Ordering::Relaxed);
     });
 
-    let mut child = process_tree::spawn(cmd)?;
+    let tools = Tools {
+        ytdlp: &path,
+        ffmpeg: &ffmpeg_path,
+        // For every link: a page of another site may hold a YouTube video.
+        js_runtime: js_runtime::installed(&folder),
+    };
+    fetch_audio(&tools, &url, &out_path, &cancel_flag, move |percentage| {
+        app_handle
+            .emit("ytdlp-progress", percentage)
+            .context("failed to emit")
+            .log_error();
+    })?;
+    Ok(())
+}
+
+/// The programs a link is downloaded with.
+struct Tools<'a> {
+    ytdlp: &'a Path,
+    ffmpeg: &'a Path,
+    js_runtime: Option<PathBuf>,
+}
+
+/// Downloads the audio of `url` to the .m4a at `out_path`. Returns with no error, and no file, when
+/// `cancel` is set.
+fn fetch_audio(
+    tools: &Tools,
+    url: &str,
+    out_path: &Path,
+    cancel: &AtomicBool,
+    on_progress: impl Fn(f32) + Send + 'static,
+) -> Result<()> {
+    // What yt-dlp fetched, before it becomes the .m4a. Swept like any staged file if Vibe dies here.
+    let source = out_path.with_extension("source");
+
+    // Set permission
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let meta = std::fs::metadata(tools.ytdlp)?;
+        let mut perm = meta.permissions();
+        // chmod +x
+        perm.set_mode(0o755);
+        std::fs::set_permissions(tools.ytdlp, perm)?;
+    }
+
+    let mut cmd = Command::new(tools.ytdlp);
+    cmd.args(download_args(tools.ffmpeg, tools.js_runtime.as_deref(), &source, url))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if tools.js_runtime.is_some() {
+        // yt-dlp hands these on to Deno. Its cache would otherwise go to the user's own Deno folder.
+        cmd.env("DENO_DIR", out_path.with_file_name("deno-cache"))
+            .env("DENO_NO_UPDATE_CHECK", "1");
+    }
+
+    let mut child = process_tree::spawn(&mut cmd)?;
     let stderr = drain_stderr(child.stderr.take());
+    let progress = child
+        .stdout
+        .take()
+        .map(|stdout| std::thread::spawn(move || report_progress(stdout, on_progress)));
 
-    let progress = child.stdout.take().map(|stdout| {
-        let app_handle = app_handle.clone();
-        std::thread::spawn(move || report_progress(&app_handle, stdout))
-    });
-
-    let Some(ret) = process_tree::wait_or_cancel(&mut child, &cancel_flag)? else {
+    let Some(ret) = process_tree::wait_or_cancel(&mut child, cancel)? else {
         remove_source(&source);
         return Ok(());
     };
@@ -368,15 +404,15 @@ pub async fn download_audio(app_handle: AppHandle, url: String, out_path: String
         let stderr = stderr.join().unwrap_or_default();
         tracing::error!("yt-dlp failed ({ret}): {stderr}");
         remove_source(&source);
-        return Err(eyre!("Failed to download audio: {stderr}").into());
+        return Err(eyre!("Failed to download audio: {stderr}"));
     }
 
-    let converted = convert_audio(&ffmpeg_path, &source, &out_path, &cancel_flag);
+    let converted = convert_audio(tools.ffmpeg, &source, out_path, cancel);
     remove_source(&source);
-    if converted.is_err() || cancel_flag.load(Ordering::Relaxed) {
-        remove_staged(&out_path);
+    if converted.is_err() || cancel.load(Ordering::Relaxed) {
+        remove_staged(out_path);
     }
-    Ok(converted?)
+    converted
 }
 
 #[cfg(test)]
@@ -433,7 +469,9 @@ mod tests {
     #[test]
     fn yt_dlp_only_downloads_and_never_needs_ffprobe() {
         let url = "https://example.com/watch?v=1";
-        let args = download_args(Path::new("/app/ffmpeg"), Path::new("/tmp/100% me/a.source"), url);
+        let source = Path::new("/tmp/100% me/a.source");
+        let args = download_args(Path::new("/app/ffmpeg"), None, source, url);
+        assert!(!args.contains(&"--js-runtimes".to_string()));
         assert!(!args
             .iter()
             .any(|arg| ["-x", "--extract-audio", "--audio-format"].contains(&arg.as_str())));
@@ -441,6 +479,16 @@ mod tests {
         assert_eq!(after("--fixup"), "never");
         assert_eq!(after("--ffmpeg-location"), "/app/ffmpeg");
         assert_eq!(after("-o"), "/tmp/100%% me/a.source");
+        assert_eq!(args[args.len() - 2..], ["--", url]);
+
+        let deno = Path::new("/data/some one/deno-1.2.3");
+        let args = download_args(Path::new("/app/ffmpeg"), Some(deno), source, url);
+        let option = args.iter().position(|arg| arg == "--js-runtimes").unwrap();
+        assert_eq!(args[option + 1], "deno:/data/some one/deno-1.2.3");
+        // It must not come between another option and its value.
+        let mut without = args.clone();
+        without.drain(option..option + 2);
+        assert_eq!(without, download_args(Path::new("/app/ffmpeg"), None, source, url));
         assert_eq!(args[args.len() - 2..], ["--", url]);
     }
 
@@ -515,6 +563,27 @@ mod tests {
         let error = convert_audio(&ffmpeg, &garbage, &out, &running).unwrap_err().to_string();
         assert!(error.contains("Invalid data"), "{error}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Downloads one link with the real programs, for checking by hand that a site works:
+    /// `VIBE_LIVE_TOOLS=<folder with yt-dlp> VIBE_LIVE_URL=<link> cargo test -- --ignored live_link`.
+    /// Uses the Deno in that folder when `VIBE_LIVE_DENO` is set, after installing it if needed.
+    #[test]
+    #[ignore = "uses the network"]
+    fn live_link() {
+        let folder = PathBuf::from(std::env::var_os("VIBE_LIVE_TOOLS").expect("VIBE_LIVE_TOOLS"));
+        let url = validate_media_url(&std::env::var("VIBE_LIVE_URL").expect("VIBE_LIVE_URL")).unwrap();
+        let js_runtime = std::env::var_os("VIBE_LIVE_DENO").map(|_| js_runtime::tests::install_live(&folder));
+        let tools = Tools {
+            ytdlp: &folder.join(get_binary_name()),
+            ffmpeg: &crate::ffmpeg::find_ffmpeg_path().expect("ffmpeg"),
+            js_runtime,
+        };
+        println!("runtime: {:?}", tools.js_runtime);
+        let out = folder.join("live.m4a");
+        let started = std::time::Instant::now();
+        fetch_audio(&tools, &url, &out, &AtomicBool::new(false), |_| {}).unwrap();
+        println!("{} bytes in {:?}", std::fs::metadata(&out).unwrap().len(), started.elapsed());
     }
 
     #[test]

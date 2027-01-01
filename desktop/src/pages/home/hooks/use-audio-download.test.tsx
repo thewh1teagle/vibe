@@ -15,6 +15,7 @@ vi.mock('~/lib/ytdlp', () => ({
 	exists: async () => true,
 	splitMediaLinks: (text: string) => ({ links: text ? [text] : [], rest: [] }),
 	parseMediaLinks: (text: string) => (text ? [text] : []),
+	prepareJsRuntime: async () => undefined,
 	downloadAudio: vi.fn(async () => '/staging/audio.m4a'),
 }))
 vi.mock('~/lib/model-deep-link-handler', () => ({ handleDownloadLink: vi.fn() }))
