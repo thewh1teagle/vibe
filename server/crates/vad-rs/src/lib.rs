@@ -22,6 +22,9 @@ pub enum Error {
     Segmentation,
     #[error("sample count exceeds the VAD API limit")]
     TooManySamples,
+    /// The caller's cancel check fired.
+    #[error("VAD segmentation cancelled")]
+    Cancelled,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -116,12 +119,18 @@ impl Vad {
     }
 
     pub fn segments(&mut self, samples: &[f32]) -> Result<Vec<SpeechSegment>> {
+        self.segments_cancellable(samples, &mut || false)
+    }
+
+    /// [`Self::segments`], giving up with [`Error::Cancelled`] once `cancel` returns true. It is
+    /// asked about once per second of audio: hours of it take the CPU longer than a caller waits.
+    pub fn segments_cancellable(&mut self, samples: &[f32], cancel: &mut dyn FnMut() -> bool) -> Result<Vec<SpeechSegment>> {
         if samples.is_empty() {
             return Ok(Vec::new());
         }
         // The whisper.cpp API this replaces took an i32 sample count.
         i32::try_from(samples.len()).map_err(|_| Error::TooManySamples)?;
-        let probs = self.silero.probs(samples).ok_or(Error::Segmentation)?;
+        let probs = self.silero.probs(samples, cancel)?;
         let n_window = self.silero.n_window();
         let mut speech: Vec<SpeechSegment> = Vec::new();
         for (start_cs, end_cs) in segments_from_probs(&probs, n_window, self.options) {
@@ -432,6 +441,34 @@ fn coalesce_bounded(speech: &[SpeechSegment], sample_count: usize, options: Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An hour of audio kept the model locked until all of it was segmented, whoever had
+    /// cancelled. The same `Vad` then has to answer as if nothing had happened.
+    #[test]
+    #[ignore = "needs the Silero model; set VIBE_TEST_VAD_MODEL"]
+    fn a_cancelled_segmentation_stops_and_leaves_nothing_behind() {
+        let model = std::env::var("VIBE_TEST_VAD_MODEL").expect("set VIBE_TEST_VAD_MODEL");
+        let wav = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/multi.wav");
+        let bytes = std::fs::read(wav).unwrap();
+        let samples: Vec<f32> = bytes[44..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| i16::from_le_bytes(*pair) as f32 / 32768.0)
+            .collect();
+        let mut vad = Vad::new(model, Options::regions()).unwrap();
+        let expected = vad.segments(&samples).unwrap();
+        assert!(!expected.is_empty());
+
+        let mut polls = 0;
+        let result = vad.segments_cancellable(&samples, &mut || {
+            polls += 1;
+            polls == 3
+        });
+        assert!(matches!(result, Err(Error::Cancelled)));
+        assert_eq!(polls, 3, "went on after the cancel");
+        assert_eq!(vad.segments(&samples).unwrap(), expected);
+    }
 
     #[test]
     fn hard_splits_with_overlap() {

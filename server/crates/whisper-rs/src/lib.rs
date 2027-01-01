@@ -348,6 +348,11 @@ impl Whisper {
         samples: &[f32],
         callbacks: &mut FullCallbacks<'_>,
     ) -> Result<Vec<FullSegment>> {
-        full::full(&self.model, &mut self.state, &mut self.runtime, params, samples, callbacks)
+        let result = full::full(&self.model, &mut self.state, &mut self.runtime, params, samples, callbacks);
+        // Hundreds of megabytes after hours of audio. Kept, they would sit beside an idle
+        // model and then beside the next file while it is decoded.
+        self.state.mel = mel::Mel::default();
+        self.state.energy = Vec::new();
+        result
     }
 }

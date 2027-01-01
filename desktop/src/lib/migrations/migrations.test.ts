@@ -80,4 +80,24 @@ describe('local storage migrations', () => {
 
 		expect(readConfig(CONFIG_KEYS.modelOptions, null)).toEqual({ lang: 'en', temperature: 0.2, sampling_strategy: 'greedy' })
 	})
+
+	it('gives the GPU back once to the models kept on the CPU, and leaves what is remembered after that', () => {
+		localStorage.setItem('vibe:migration-version', '4')
+		const failed = { version: '3.4.0', models: ['/models/b.bin'] }
+		writeConfig(CONFIG_KEYS.gpuOutOfMemoryModels, ['/models/a.bin'])
+		writeConfig(CONFIG_KEYS.gpuFailedModels, failed)
+		writeConfig(CONFIG_KEYS.noGpu, true)
+
+		runMigrations()
+
+		expect(readConfig(CONFIG_KEYS.gpuOutOfMemoryModels, 'cleared')).toBe('cleared')
+		// Other failures, and the user's own choice of the CPU, are not touched.
+		expect(readConfig(CONFIG_KEYS.gpuFailedModels, null)).toEqual(failed)
+		expect(readConfig(CONFIG_KEYS.noGpu, false)).toBe(true)
+
+		writeConfig(CONFIG_KEYS.gpuOutOfMemoryModels, ['/models/a.bin'])
+		runMigrations()
+
+		expect(readConfig(CONFIG_KEYS.gpuOutOfMemoryModels, null)).toEqual(['/models/a.bin'])
+	})
 })

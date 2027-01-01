@@ -5,37 +5,44 @@
 
 use std::time::Instant;
 
+use crate::mel::MelFrontend;
 use crate::model::{HParams, LayerWeights, Model};
 use crate::runtime::{read_f32, Graph, Input, Runtime, Tensor};
-use crate::{sys, Result};
+use crate::{sys, Error, Result};
 
 const LAYER_NORM_EPS: f32 = 1e-5;
 const F32: sys::ggml_type = sys::ggml_type_GGML_TYPE_F32;
 
-/// Encoder frames per embedder graph, which bounds its compute buffer on long audio.
+/// Encoder frames per embedder graph, which bounds its compute buffer, and the mel features in
+/// memory, on long audio.
 const EMBED_BLOCK: usize = 4096;
 
-/// Stacks `subsampling_factor` mel frames and projects them: `[frames, mels]` -> `[enc_frames, hidden]`.
+/// Computes the mel features of `samples`, stacks `subsampling_factor` frames and projects them:
+/// `[frames, mels]` -> `[enc_frames, hidden]`.
 ///
 /// The time-major mel buffer, zero-padded to a multiple of the factor, already is the stacked input.
-pub(crate) fn embed(model: &Model, runtime: &Runtime, mel: &[f32], num_mel_frames: usize) -> Result<Vec<f32>> {
+pub(crate) fn embed(model: &Model, runtime: &Runtime, mel: &MelFrontend, samples: &[f32]) -> Result<Vec<f32>> {
     let h = &model.hparams;
     let started = Instant::now();
     let stacked_width = h.num_mels * h.subsampling_factor;
+    let num_mel_frames = mel.num_frames(samples.len());
     let num_embeds = num_mel_frames.div_ceil(h.subsampling_factor);
-    let mut stacked = mel.to_vec();
-    stacked.resize(num_embeds * stacked_width, 0.0);
 
-    let mut embeds = Vec::with_capacity(num_embeds * h.hidden_size);
+    let mut embeds = Vec::new();
+    embeds
+        .try_reserve_exact(num_embeds * h.hidden_size)
+        .map_err(|_| Error::OutOfMemory)?;
     for start in (0..num_embeds).step_by(EMBED_BLOCK) {
         let frames = (num_embeds - start).min(EMBED_BLOCK);
+        let mel_end = ((start + frames) * h.subsampling_factor).min(num_mel_frames);
+        let mut stacked = mel.compute(samples, start * h.subsampling_factor..mel_end);
+        stacked.resize(frames * stacked_width, 0.0);
         unsafe {
             let mut graph = Graph::new()?;
             let input = sys::ggml_new_tensor_2d(graph.ctx, F32, stacked_width as i64, frames as i64);
             let output = sys::ggml_mul_mat(graph.ctx, model.weights.embed, input);
             graph.output(output);
-            let block = &stacked[start * stacked_width..(start + frames) * stacked_width];
-            runtime.execute(&mut graph, &[(input, Input::F32(block))])?;
+            runtime.execute(&mut graph, &[(input, Input::F32(&stacked))])?;
             embeds.extend_from_slice(&read_f32(output));
         }
     }
@@ -43,7 +50,7 @@ pub(crate) fn embed(model: &Model, runtime: &Runtime, mel: &[f32], num_mel_frame
         mel_frames = num_mel_frames,
         enc_frames = num_embeds,
         ms = started.elapsed().as_secs_f64() * 1e3,
-        "embedder"
+        "mel features and embedder"
     );
     Ok(embeds)
 }

@@ -29,6 +29,9 @@ use runtime::Runtime;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    /// The caller's cancel check fired.
+    #[error("diarization cancelled")]
+    Cancelled,
     #[error("path contains an interior NUL")]
     InvalidPath,
     #[error("failed to load GGUF model {0}")]
@@ -47,6 +50,8 @@ pub enum Error {
     /// than the model's or the request's, so a caller can retry on the CPU.
     #[error("GGML operation failed: {0}")]
     Backend(&'static str),
+    #[error("not enough memory for a recording this long")]
+    OutOfMemory,
     #[error("failed to read audio {path}: {message}")]
     Audio { path: PathBuf, message: String },
 }
@@ -125,7 +130,13 @@ impl Diarizer {
 
     /// Diarizes mono samples at the model's sample rate.
     pub fn diarize_samples(&mut self, samples: &[f32]) -> Result<Vec<Segment>> {
-        let probs = self.probabilities(samples)?;
+        self.diarize_samples_cancellable(samples, &|| false)
+    }
+
+    /// [`Self::diarize_samples`], giving up with [`Error::Cancelled`] once `cancel` returns true.
+    /// It is asked before every chunk: a long recording takes minutes.
+    pub fn diarize_samples_cancellable(&mut self, samples: &[f32], cancel: &dyn Fn() -> bool) -> Result<Vec<Segment>> {
+        let probs = self.probabilities_cancellable(samples, cancel)?;
         let segments = segment::extract(
             &probs.data,
             probs.num_speakers,
@@ -140,19 +151,23 @@ impl Diarizer {
 
     /// Runs the model over a whole recording (offline mode) and returns per-frame speaker probabilities.
     pub fn probabilities(&mut self, samples: &[f32]) -> Result<Probabilities> {
+        self.probabilities_cancellable(samples, &|| false)
+    }
+
+    fn probabilities_cancellable(&mut self, samples: &[f32], cancel: &dyn Fn() -> bool) -> Result<Probabilities> {
         let h = self.model.hparams.clone();
         let audio_seconds = samples.len() as f64 / h.sample_rate as f64;
         let _span = tracing::info_span!("diarize", audio_s = format_args!("{audio_seconds:.2}")).entered();
         let started = Instant::now();
         let frame_seconds = h.hop_length as f64 / h.sample_rate as f64;
 
-        let features = self.mel.compute(samples);
-        let mel_ms = started.elapsed().as_secs_f64() * 1e3;
-        if features.num_valid == 0 {
+        let num_frames = self.mel.num_frames(samples.len());
+        let num_valid = self.mel.num_valid(samples.len());
+        if num_valid == 0 {
             tracing::warn!(samples = samples.len(), "audio shorter than one frame");
             return Ok(Probabilities {
-                data: vec![0.0; features.num_frames * h.num_speakers],
-                num_frames: features.num_frames,
+                data: vec![0.0; num_frames * h.num_speakers],
+                num_frames,
                 num_valid: 0,
                 num_speakers: h.num_speakers,
                 frame_seconds,
@@ -160,12 +175,12 @@ impl Diarizer {
         }
 
         let embed_started = Instant::now();
-        let embeds = graph::embed(&self.model, &self.runtime, &features.data, features.num_frames)?;
+        let embeds = graph::embed(&self.model, &self.runtime, &self.mel, samples)?;
         let embed_ms = embed_started.elapsed().as_secs_f64() * 1e3;
         let num_embeds = embeds.len() / h.hidden_size;
         // An encoder frame is valid when its first mel frame is.
         let embed_valid = (0..num_embeds)
-            .map(|i| i * h.subsampling_factor < features.num_valid)
+            .map(|i| i * h.subsampling_factor < num_valid)
             .collect::<Vec<_>>();
 
         let mut cache = SpeakerCache::offline(&h);
@@ -175,6 +190,9 @@ impl Diarizer {
         let num_chunks = num_embeds.div_ceil(h.chunk_length);
 
         for (index, start) in (0..num_embeds).step_by(h.chunk_length).enumerate() {
+            if cancel() {
+                return Err(Error::Cancelled);
+            }
             let chunk_started = Instant::now();
             let end = (start + h.chunk_length).min(num_embeds);
             let num_chunk_frames = end - start;
@@ -233,7 +251,7 @@ impl Diarizer {
         }
 
         // Without look-ahead the last encoder frame may be stacking padding: keep the mel frame count.
-        logits.truncate(features.num_frames * h.num_speakers);
+        logits.truncate(num_frames * h.num_speakers);
         let data = logits.into_iter().map(|x| 1.0 / (1.0 + (-x).exp())).collect::<Vec<_>>();
 
         let total_s = started.elapsed().as_secs_f64();
@@ -242,7 +260,6 @@ impl Diarizer {
             enc_frames = num_embeds,
             chunks = num_chunks,
             cache_compressions = cache.compressions,
-            mel_ms,
             embed_ms,
             build_ms,
             compute_ms,
@@ -254,8 +271,8 @@ impl Diarizer {
         );
         Ok(Probabilities {
             data,
-            num_frames: features.num_frames,
-            num_valid: features.num_valid,
+            num_frames,
+            num_valid,
             num_speakers: h.num_speakers,
             frame_seconds,
         })

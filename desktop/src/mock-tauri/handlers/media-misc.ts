@@ -10,7 +10,7 @@ const YTDLP_TICK_MS = 100
 // Module-level mock state (survives across invokes for the lifetime of the page).
 let dictationIndicatorEnabled = false
 let meetingDetectionEnabled = false
-let meetingPromptState: { source: 'meet' | 'zoom' | 'teams' } | null = null
+let meetingPromptState: { source: 'meet' | 'zoom' | 'teams' | 'calvideo' } | null = null
 
 function sleep(ms: number) {
 	return new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -51,6 +51,9 @@ export const mediaMiscHandlers: CommandHandlerMap = {
 	rename_crash_file: () => undefined,
 
 	// --- Paths / files ----------------------------------------------------------
+
+	// The browser cannot list installed fonts.
+	find_system_font: () => null,
 
 	missing_files: () => [] as string[],
 

@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
 import { autoExportTranscript } from '~/lib/auto-export-run'
+import { applyDictionary } from '~/lib/dictionary'
 import { autoProjectName } from '~/lib/project-name'
 import type { Segment } from '~/lib/transcript'
 import { notifyTranscriptsChanged, saveTranscript } from '~/lib/transcripts-store'
@@ -73,7 +74,7 @@ export default function HandoffTranscriptSaver() {
 		const pending = listen<HandoffActivity>('handoff_activity', ({ payload }) => {
 			if (payload?.state !== 'done') return
 
-			const segments = usableSegments(payload)
+			const segments = applyDictionary(usableSegments(payload), preferenceRef.current.dictionary)
 			// The backend may not carry the transcript yet; better nothing than an empty record.
 			if (segments.length === 0) return
 

@@ -34,6 +34,7 @@ const preference = vi.hoisted(() => ({
 	modelMetadata: null as unknown,
 	modelOptions: { lang: 'en' } as Record<string, unknown>,
 	autoExport: { enabled: false },
+	dictionary: [],
 	saveTranscripts: false,
 }))
 
@@ -285,6 +286,18 @@ describe('home while the queue works', () => {
 		await finish()
 		await waitFor(() => expect(paths()).toEqual(['/media/a.wav', '/media/c.wav']))
 		expect(queue.current.files.map((job) => job.status)).toEqual(['done', 'error', 'running'])
+	})
+
+	it('an engine that memory killed and that does not come back fails only the files of its model', async () => {
+		const queue = await start('a', 'b')
+		choose({ modelPath: '/models/other.bin' })
+		act(() => queue.current.enqueue([file('c')]))
+		engine.broken = '/models/model.bin'
+		const message = 'vibe-server process died during transcription\n\nvibe-server stderr: memory allocation of 536870912 bytes failed'
+		await act(async () => engine.fail?.({ code: 'internal_error', message }))
+		await waitFor(() => expect(paths()).toEqual(['/media/a.wav', '/media/c.wav']))
+		expect(queue.current.files.map((job) => job.status)).toEqual(['error', 'error', 'running'])
+		expect(engine.loads).toEqual(['/models/model.bin', '/models/model.bin', '/models/other.bin'])
 	})
 
 	it('a declined speaker model turns speakers off for every waiting file', async () => {

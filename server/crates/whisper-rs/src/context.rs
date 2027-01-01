@@ -161,7 +161,13 @@ fn transcribe_stable_timestamps(
     let vad_model_path = options.vad_model_path.as_deref().ok_or(Error::MissingVadModel)?;
     let mut vad = vad_rs::Vad::new(vad_model_path, vad_rs::Options::stable_timestamps())
         .map_err(|error| Error::Message(error.to_string()))?;
-    let vad_segments = vad.segments(samples).map_err(|error| Error::Message(error.to_string()))?;
+    let mut cancelled = || callbacks.should_abort.as_mut().is_some_and(|should_abort| should_abort());
+    let vad_segments = vad
+        .segments_cancellable(samples, &mut cancelled)
+        .map_err(|error| match error {
+            vad_rs::Error::Cancelled => Error::Aborted,
+            error => Error::Message(error.to_string()),
+        })?;
     if vad_segments.is_empty() {
         if let Some(on_progress) = callbacks.on_progress.as_mut() {
             on_progress(100);

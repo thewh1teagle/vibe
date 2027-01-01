@@ -9,7 +9,7 @@ export const serverErrorCodes = {
 	OUT_OF_MEMORY: 'out_of_memory',
 	/** A GPU backend failure; the backend retries the run once on the CPU by itself. */
 	GPU_ERROR: 'gpu_error',
-	/** No space left: for the converted audio, where nothing queued behind it can run either, or for a download. */
+	/** No space left: for an uploaded file, where nothing queued behind it can run either, or for a download. */
 	DISK_FULL: 'disk_full',
 	/** The engine binary is not on disk (usually quarantined by antivirus software). */
 	SERVER_BINARY_MISSING: 'server_binary_missing',
@@ -36,18 +36,24 @@ const SERVER_DIED_PREFIX = 'vibe-server process died'
 
 export type FatalRunError = 'no_model' | 'engine_died' | 'disk_full' | 'busy'
 
-/** What Rust prints before aborting when an allocation fails; the process dies without an error code. */
+/**
+ * What Rust prints before aborting when it cannot allocate; the process dies without an error code.
+ * Only system memory is allocated that way: a GPU buffer that does not fit is `gpu_out_of_memory`.
+ */
 const ALLOCATION_FAILED = /memory allocation of \d+ bytes failed/
 
+/** Whether the engine process is gone, and has to be started again before the next file. */
+export function engineDied(message: string): boolean {
+	return message.includes(SERVER_DIED_PREFIX)
+}
+
 /**
- * Whether the GPU ran out of memory. server names it with a code when it can answer at all; when the
- * allocation aborts the process instead, the only evidence is the stderr in the death report, and
- * the caller decides whether the GPU was even in use. A plain `out_of_memory` is system RAM, which
- * the CPU cannot fix, so it stays false.
+ * Whether system memory ran out: server says so when it can answer at all; when the allocation
+ * aborts the process instead, the only evidence is the stderr in the death report. The CPU would
+ * fail the same way, so this is never a reason to leave the GPU.
  */
-export function isGpuOutOfMemory(code: string | undefined, message: string): boolean {
-	if (code === serverErrorCodes.GPU_OUT_OF_MEMORY) return true
-	return message.includes(SERVER_DIED_PREFIX) && ALLOCATION_FAILED.test(message)
+export function isOutOfMemory(code: string | undefined, message: string): boolean {
+	return code === serverErrorCodes.OUT_OF_MEMORY || (engineDied(message) && ALLOCATION_FAILED.test(message))
 }
 
 /**
@@ -61,7 +67,7 @@ export function fatalRunError(code: string | undefined, message: string): FatalR
 	if (code === serverErrorCodes.DISK_FULL) return 'disk_full'
 	if (code === serverErrorCodes.BUSY) return 'busy'
 	if (code === serverErrorCodes.NO_MODEL || message.includes('no model loaded')) return 'no_model'
-	if (message.includes(SERVER_DIED_PREFIX)) return 'engine_died'
+	if (engineDied(message)) return 'engine_died'
 	return null
 }
 
