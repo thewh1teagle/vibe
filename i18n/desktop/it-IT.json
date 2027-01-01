@@ -796,6 +796,7 @@
 	"queueBusyBody": "La coda è stata interrotta. Premi Continua per riprovare.",
 	"queueContinue": "Continua",
 	"transcribeOutOfMemory": "Memoria insufficiente per caricare questo modello. Chiudi altre app o scegli un modello più piccolo.",
+	"transcribeFileOutOfMemory": "Memoria insufficiente per questo file. Chiudi altre app o dividi il file in parti più brevi.",
 	"downloadConnectionLost": "Connessione persa.",
 	"downloadRetry": "Riprova",
 	"downloadResuming": "Connessione persa. Ripresa dal {percent}%…",

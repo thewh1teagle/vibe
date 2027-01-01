@@ -796,6 +796,7 @@
 	"queueBusyBody": "Kuyruk durduruldu. Yeniden denemek için Devam et'e basın.",
 	"queueContinue": "Devam et",
 	"transcribeOutOfMemory": "Bu modeli yüklemek için yeterli bellek yok. Diğer uygulamaları kapatın veya daha küçük bir model seçin.",
+	"transcribeFileOutOfMemory": "Bu dosya için yeterli bellek yok. Diğer uygulamaları kapatın veya dosyayı daha kısa parçalara bölün.",
 	"downloadConnectionLost": "Bağlantı koptu.",
 	"downloadRetry": "Yeniden dene",
 	"downloadResuming": "Bağlantı koptu. %{percent} noktasından devam ediliyor…",

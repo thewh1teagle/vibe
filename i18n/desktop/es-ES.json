@@ -796,6 +796,7 @@
 	"queueBusyBody": "La cola se detuvo. Pulsa Continuar para intentarlo de nuevo.",
 	"queueContinue": "Continuar",
 	"transcribeOutOfMemory": "No hay memoria suficiente para cargar este modelo. Cierra otras aplicaciones o elige un modelo más pequeño.",
+	"transcribeFileOutOfMemory": "No hay memoria suficiente para este archivo. Cierra otras aplicaciones o divide el archivo en partes más cortas.",
 	"downloadConnectionLost": "Conexión perdida.",
 	"downloadRetry": "Reintentar",
 	"downloadResuming": "Conexión perdida. Reanudando desde el {percent}%…",

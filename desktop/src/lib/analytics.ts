@@ -103,15 +103,15 @@ export function trackTranscribeFailed(
 	})
 }
 
-/** The user stopped this run. The backend returns the partial result as a success, so only the UI knows. */
 /**
- * The GPU ran out of memory mid-run and the model was reloaded on the CPU. `signal` says how it
- * showed: an error code from server, or the process aborting on the allocation.
+ * The GPU ran out of memory mid-run and the model was reloaded on the CPU. `signal` tells these from
+ * the `process_death` ones of 3.4.0 and earlier, which were system memory.
  */
-export function trackGpuOutOfMemory(source: TranscribeSource, options: { signal: 'error_code' | 'process_death' }) {
-	void trackAnalyticsEvent(analyticsEvents.GPU_OUT_OF_MEMORY, { source, signal: options.signal })
+export function trackGpuOutOfMemory(source: TranscribeSource) {
+	void trackAnalyticsEvent(analyticsEvents.GPU_OUT_OF_MEMORY, { source, signal: 'error_code' })
 }
 
+/** The user stopped this run. The backend returns the partial result as a success, so only the UI knows. */
 export function trackTranscribeCancelled(source: TranscribeSource, path: string) {
 	return trackAnalyticsEvent(analyticsEvents.TRANSCRIBE_CANCELLED, {
 		source,

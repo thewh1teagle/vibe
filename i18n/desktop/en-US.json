@@ -796,6 +796,7 @@
 	"queueBusyBody": "The queue was stopped. Press Continue to try again.",
 	"queueContinue": "Continue",
 	"transcribeOutOfMemory": "Not enough memory to load this model. Close other apps or pick a smaller model.",
+	"transcribeFileOutOfMemory": "Not enough memory for this file. Close other apps, or split the file into shorter parts.",
 	"downloadConnectionLost": "Connection lost.",
 	"downloadRetry": "Retry",
 	"downloadResuming": "Connection lost. Resuming from {percent}%…",

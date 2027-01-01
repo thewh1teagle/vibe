@@ -5,6 +5,7 @@ import { createElement, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
 import { reportEngineMissing } from '~/lib/engine'
+import { rememberGpuOutOfMemory } from '~/lib/gpu-memory'
 import { ErrorModalContext } from '~/providers/error-modal'
 import { reconcileProjectName, useTranscribeQueue } from './use-transcribe-queue'
 
@@ -15,11 +16,13 @@ const tauri = vi.hoisted(() => ({
 	finishTranscribe: null as ((value: unknown) => void) | null,
 	failTranscribe: null as ((error: unknown) => void) | null,
 	loadModelError: null as unknown,
+	loadModelCalls: [] as Record<string, unknown>[],
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({
 	invoke: vi.fn(async (command: string, args: Record<string, unknown>) => {
 		if (command === 'load_model') {
+			tauri.loadModelCalls.push(args)
 			if (tauri.loadModelError) throw tauri.loadModelError
 			return 'ok'
 		}
@@ -260,11 +263,48 @@ describe('errors that stop the run', () => {
 		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(3))
 		expect(result.current.jobs[1]).toMatchObject({
 			status: 'error',
-			error: 'Not enough memory to load this model. Close other apps or pick a smaller model.',
+			error: 'Not enough memory for this file. Close other apps, or split the file into shorter parts.',
 		})
 		expect(toast.error).toHaveBeenCalledTimes(1)
 		expect(setErrorModal).not.toHaveBeenCalled()
 		expect(result.current.pause).toBeNull()
+	})
+
+	const ranOutOfMemory = {
+		code: 'internal_error',
+		message:
+			'vibe-server process died during transcription (exited with code -1073740791)\n\nvibe-server stderr: memory allocation of 536870912 bytes failed',
+	}
+
+	it('starts the engine again for the next file when system memory killed it, still on the GPU', async () => {
+		const result = await startThree()
+		tauri.loadModelCalls.length = 0
+		await act(async () => tauri.failTranscribe?.(ranOutOfMemory))
+		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(3))
+		expect(result.current.jobs.map((job) => job.status)).toEqual(['done', 'error', 'running'])
+		expect(tauri.loadModelCalls).toMatchObject([{ noGpu: false }])
+		expect(rememberGpuOutOfMemory).not.toHaveBeenCalled()
+		expect(setErrorModal).not.toHaveBeenCalled()
+	})
+
+	it('stops the run when the engine cannot be started again', async () => {
+		const result = await startThree()
+		tauri.loadModelError = { code: 'internal_error', message: 'no' }
+		await act(async () => tauri.failTranscribe?.(ranOutOfMemory))
+		await waitFor(() => expect(result.current.running).toBe(false))
+		tauri.loadModelError = null
+		expect(tauri.transcribeCalls).toHaveLength(2)
+		expect(result.current.jobs.map((job) => job.status)).toEqual(['done', 'error', 'error'])
+	})
+
+	it('moves to the CPU, and remembers it, when the GPU ran out of memory', async () => {
+		await startThree()
+		tauri.loadModelCalls.length = 0
+		await act(async () => tauri.failTranscribe?.({ code: 'gpu_out_of_memory', message: 'out of GPU memory' }))
+		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(3))
+		expect(tauri.transcribeCalls[2].options).toEqual(tauri.transcribeCalls[1].options)
+		expect(tauri.loadModelCalls).toMatchObject([{ noGpu: true }])
+		expect(rememberGpuOutOfMemory).toHaveBeenCalledWith('/models/model.bin')
 	})
 
 	it('shows the missing-engine dialog instead of the bug-report modal', async () => {

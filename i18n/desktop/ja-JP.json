@@ -796,6 +796,7 @@
 	"queueBusyBody": "キューを停止しました。「続行」を押して再試行してください。",
 	"queueContinue": "続行",
 	"transcribeOutOfMemory": "このモデルを読み込むためのメモリが不足しています。他のアプリを閉じるか、より小さいモデルを選択してください。",
+	"transcribeFileOutOfMemory": "このファイルを処理するためのメモリが不足しています。他のアプリを閉じるか、ファイルを短く分割してください。",
 	"downloadConnectionLost": "接続が切断されました。",
 	"downloadRetry": "再試行",
 	"downloadResuming": "接続が切断されました。{percent}%から再開します…",

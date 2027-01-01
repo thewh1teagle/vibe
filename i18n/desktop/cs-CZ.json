@@ -796,6 +796,7 @@
 	"queueBusyBody": "Fronta byla zastavena. Stisknutím Pokračovat to zkusíte znovu.",
 	"queueContinue": "Pokračovat",
 	"transcribeOutOfMemory": "Nedostatek paměti pro načtení tohoto modelu. Zavřete jiné aplikace nebo vyberte menší model.",
+	"transcribeFileOutOfMemory": "Nedostatek paměti pro tento soubor. Zavřete jiné aplikace nebo soubor rozdělte na kratší části.",
 	"downloadConnectionLost": "Připojení bylo ztraceno.",
 	"downloadRetry": "Zkusit znovu",
 	"downloadResuming": "Připojení bylo ztraceno. Pokračování od {percent} %…",

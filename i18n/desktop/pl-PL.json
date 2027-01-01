@@ -796,6 +796,7 @@
 	"queueBusyBody": "Kolejka została zatrzymana. Naciśnij Kontynuuj, aby spróbować ponownie.",
 	"queueContinue": "Kontynuuj",
 	"transcribeOutOfMemory": "Za mało pamięci, aby załadować ten model. Zamknij inne aplikacje lub wybierz mniejszy model.",
+	"transcribeFileOutOfMemory": "Za mało pamięci dla tego pliku. Zamknij inne aplikacje lub podziel plik na krótsze części.",
 	"downloadConnectionLost": "Utracono połączenie.",
 	"downloadRetry": "Ponów",
 	"downloadResuming": "Utracono połączenie. Wznawianie od {percent}%…",

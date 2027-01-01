@@ -796,6 +796,7 @@
 	"queueBusyBody": "队列已停止。点击“继续”重试。",
 	"queueContinue": "继续",
 	"transcribeOutOfMemory": "内存不足，无法加载此模型。请关闭其他应用或选择较小的模型。",
+	"transcribeFileOutOfMemory": "内存不足，无法处理此文件。请关闭其他应用，或将文件分割成较短的部分。",
 	"downloadConnectionLost": "连接已断开。",
 	"downloadRetry": "重试",
 	"downloadResuming": "连接已断开。正在从 {percent}% 处继续…",

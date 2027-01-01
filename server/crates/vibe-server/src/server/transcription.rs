@@ -132,6 +132,9 @@ pub(super) fn audio_error(err: &anyhow::Error) -> (StatusCode, &'static str, Str
     if err.downcast_ref::<audio::DiskFull>().is_some() {
         tracing::error!("{err}");
         (StatusCode::INSUFFICIENT_STORAGE, "disk_full", err.to_string())
+    } else if err.downcast_ref::<audio::OutOfMemory>().is_some() {
+        tracing::error!("{err}");
+        (StatusCode::INTERNAL_SERVER_ERROR, "out_of_memory", err.to_string())
     } else if err.downcast_ref::<audio::FfmpegError>().is_some() {
         // The error already names its io cause; `{err:#}` would print it twice.
         tracing::error!("{err}");
@@ -207,6 +210,11 @@ mod tests {
         let (status, code, message) = audio_error(&full);
         assert_eq!((status, code), (StatusCode::INSUFFICIENT_STORAGE, "disk_full"));
         assert!(message.contains("temporary folder /tmp"), "{message}");
+
+        // An hour and a half: what was asked for is in the message.
+        let (status, code, message) = audio_error(&audio::OutOfMemory { samples: 86_400_000 }.into());
+        assert_eq!((status, code), (StatusCode::INTERNAL_SERVER_ERROR, "out_of_memory"));
+        assert!(message.contains("90 minutes of audio (345 MB)"), "{message}");
 
         let (status, code, _) = audio_error(&audio::FfmpegError::NotFound.into());
         assert_eq!((status, code), (StatusCode::INTERNAL_SERVER_ERROR, "internal_error"));

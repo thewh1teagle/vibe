@@ -796,6 +796,7 @@
 	"queueBusyBody": "A fila foi interrompida. Pressione Continuar para tentar novamente.",
 	"queueContinue": "Continuar",
 	"transcribeOutOfMemory": "Memória insuficiente para carregar este modelo. Feche outros aplicativos ou escolha um modelo menor.",
+	"transcribeFileOutOfMemory": "Memória insuficiente para este arquivo. Feche outros aplicativos ou divida o arquivo em partes menores.",
 	"downloadConnectionLost": "Conexão perdida.",
 	"downloadRetry": "Tentar novamente",
 	"downloadResuming": "Conexão perdida. Retomando de {percent}%…",

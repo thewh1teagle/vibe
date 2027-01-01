@@ -23,7 +23,7 @@ import { notify } from '~/lib/notify'
 import { autoProjectName } from '~/lib/project-name'
 import { rememberGpuOutOfMemory, runsOnCpuHere } from '~/lib/gpu-memory'
 import { reportEngineMissing } from '~/lib/engine'
-import { isGpuOutOfMemory, serverErrorCodes } from '~/lib/server-errors'
+import { engineDied, isOutOfMemory, serverErrorCodes } from '~/lib/server-errors'
 import type { Segment, Transcript } from '~/lib/transcript'
 import type { LinesMode } from '~/lib/transcript-grouping'
 import {
@@ -40,7 +40,7 @@ import { ErrorModalContext } from '~/providers/error-modal'
 import { useModelGates } from '~/providers/model-gates'
 import { downloadErrorMessage, withoutUnsupportedOptions } from '~/lib/model'
 import { usePreferenceProvider } from '~/providers/preference'
-import { buildSharedOptions, classifyRunFailure, errorParts, reloadOnCpu } from './queue-engine'
+import { buildSharedOptions, classifyRunFailure, errorParts, reloadModel } from './queue-engine'
 import type { BatchProgress, BatchSummary, EnqueueItem, Job, JobStage, QueuePause, TranscribeQueue } from './queue-types'
 import { useJobEdits } from './use-job-edits'
 
@@ -369,16 +369,16 @@ export function useTranscribeQueue(): TranscribeQueue {
 						trackTranscribeCancelled('main', next.path)
 					} else {
 						const { code, message } = errorParts(error)
-						if (!onCpu && isGpuOutOfMemory(code, message) && (await reloadOnCpu(current))) {
+						if (!onCpu && code === serverErrorCodes.GPU_OUT_OF_MEMORY && (await reloadModel(current, true))) {
 							onCpu = true
 							rememberGpuOutOfMemory(current.modelPath)
-							trackGpuOutOfMemory('main', { signal: code === serverErrorCodes.GPU_OUT_OF_MEMORY ? 'error_code' : 'process_death' })
+							trackGpuOutOfMemory('main')
 							toast.warning(m.gpuFallbackToCpu(), { position: 'bottom-center', duration: 8000 })
 							// Back to the queue for one more try; on the CPU an overflow is the plain error.
 							patch(next.id, { status: 'queued', progress: 0 })
 							continue
 						}
-						const failure = classifyRunFailure(code, message)
+						const failure = classifyRunFailure(code, message, 'file')
 						const shown =
 							failure.kind === 'plain'
 								? failure.message
@@ -388,7 +388,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 										: m.queueBusyTitle()
 									: message
 						patch(next.id, { status: 'error', progress: 0, error: shown })
-						trackTranscribeFailed('main', next.path, { errorCode: errorCode(error), errorMessage: message, userError: failure.kind === 'user' })
+						const reported = isOutOfMemory(code, message) ? serverErrorCodes.OUT_OF_MEMORY : errorCode(error)
+						trackTranscribeFailed('main', next.path, { errorCode: reported, errorMessage: message, userError: failure.kind === 'user' })
 						if (failure.kind === 'pause') {
 							// One message for the run, not one failure per file: everything behind this file
 							// stays queued, and Continue starts again from this one.
@@ -402,6 +403,14 @@ export function useTranscribeQueue(): TranscribeQueue {
 						}
 						if (failure.kind === 'plain') {
 							toast.error(failure.message, { position: 'bottom-center' })
+							// Memory ran out for this file, not for the shorter ones behind it, but when that
+							// killed the engine they need a new one. Without it the run is over.
+							const more = jobsRef.current.some((job) => job.status === 'queued')
+							if (engineDied(message) && more && !(await reloadModel(current, onCpu))) {
+								toast.error(m.transcribeEngineStoppedBatchStopped(), { position: 'bottom-center' })
+								failPending(failure.message)
+								break
+							}
 						} else if (failure.kind === 'user') {
 							toast.error(`${m.error()}: ${message}`, { position: 'bottom-center' })
 						} else {

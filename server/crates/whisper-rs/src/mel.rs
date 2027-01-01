@@ -4,6 +4,7 @@
 //! threads the way the C++ does, with identical output.
 
 use crate::model::Filters;
+use crate::Error;
 
 pub const SAMPLE_RATE: usize = 16_000;
 pub const N_FFT: usize = 400;
@@ -12,6 +13,7 @@ pub const CHUNK_SIZE: usize = 30;
 
 const SIN_COS_N_COUNT: usize = N_FFT;
 
+#[derive(Default)]
 pub(crate) struct Mel {
     pub n_len: i32,
     pub n_len_org: i32,
@@ -102,9 +104,25 @@ fn fft(t: &Tables, input: &[f32], n: usize, out: &mut [f32]) {
     }
 }
 
-/// Port of `log_mel_spectrogram`.
+/// Reads `out.len()` samples of the padded signal from `offset` on: the signal preceded by a
+/// reflection of its first `pad` samples and followed by silence. The C++ builds that buffer
+/// in full, a second copy of the audio.
+fn read_padded(samples: &[f32], pad: usize, offset: usize, out: &mut [f32]) {
+    for (i, value) in out.iter_mut().enumerate() {
+        let at = offset + i;
+        let source = if at < pad {
+            (pad - at).min(samples.len().saturating_sub(1))
+        } else {
+            at - pad
+        };
+        *value = samples.get(source).copied().unwrap_or(0.0);
+    }
+}
+
+/// Port of `log_mel_spectrogram`. Hours of audio make this buffer hundreds of megabytes, so
+/// one that does not fit is an error rather than the end of the process.
 #[allow(clippy::needless_range_loop)] // loop shapes mirror the C++ for parity
-pub(crate) fn log_mel_spectrogram(samples: &[f32], filters: &Filters, n_mel: i32) -> Mel {
+pub(crate) fn log_mel_spectrogram(samples: &[f32], filters: &Filters, n_mel: i32) -> Result<Mel, Error> {
     let span = tracing::info_span!("mel");
     let _guard = span.enter();
     let start = std::time::Instant::now();
@@ -117,113 +135,97 @@ pub(crate) fn log_mel_spectrogram(samples: &[f32], filters: &Filters, n_mel: i32
     let stage_1_pad = SAMPLE_RATE * 30;
     let stage_2_pad = frame_size / 2;
 
-    let mut padded = vec![0.0f32; n_samples + stage_1_pad + stage_2_pad * 2];
-    padded[stage_2_pad..stage_2_pad + n_samples].copy_from_slice(samples);
-    // Reflective pad at the beginning: reverse of samples[1..=stage_2_pad].
-    for i in 0..stage_2_pad {
-        let src = (stage_2_pad - i).min(n_samples.saturating_sub(1));
-        padded[i] = samples.get(src).copied().unwrap_or(0.0);
-    }
-
-    let n_len = (padded.len() - frame_size) / frame_step;
+    let n_len = (n_samples + stage_1_pad + stage_2_pad * 2 - frame_size) / frame_step;
     let n_len_org = 1 + (n_samples + stage_2_pad - frame_size) / frame_step;
     let n_fft = filters.n_fft as usize;
+    let n_mel_usize = n_mel as usize;
 
+    let mut data = Vec::new();
+    data.try_reserve_exact(n_mel_usize * n_len).map_err(|_| Error::OutOfMemory {
+        what: "the mel spectrogram",
+        gpu: false,
+    })?;
+    // Frames past the signal keep this value.
+    data.resize(n_mel_usize * n_len, 1e-10f64.log10() as f32);
     let mut mel = Mel {
         n_len: n_len as i32,
         n_len_org: n_len_org as i32,
         n_mel,
-        data: vec![0.0f32; n_mel as usize * n_len],
+        data,
     };
 
     let effective_samples = n_samples + stage_2_pad;
     let n_frames_with_signal = (effective_samples / frame_step + 1).min(n_len);
 
     // Every frame is independent, so frames are spread over the cores in bands; each band computes
-    // exactly what the sequential loop did, and the output is the same bit for bit.
+    // exactly what the sequential loop did, and the output is the same bit for bit. A band writes
+    // straight into its stretch of every mel row.
     let workers = std::thread::available_parallelism()
         .map_or(1, |n| n.get())
         .min(n_frames_with_signal.max(1));
     let band = n_frames_with_signal.div_ceil(workers).max(1);
-    let n_mel_usize = n_mel as usize;
-    let padded_ref = &padded;
-    let bands: Vec<Vec<f32>> = std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..n_frames_with_signal)
-            .step_by(band)
-            .map(|first| {
-                scope.spawn(move || {
-                    let last = (first + band).min(n_frames_with_signal);
-                    let mut out = vec![0.0f32; (last - first) * n_mel_usize];
-                    let mut fft_in = vec![0.0f32; frame_size * 2];
-                    let mut fft_out = vec![0.0f32; frame_size * 2 * 2 * 2];
-                    for i in first..last {
-                        let offset = i * frame_step;
-                        let take = frame_size.min(effective_samples - offset);
-                        for j in 0..take {
-                            fft_in[j] = t.hann[j] * padded_ref[offset + j];
-                        }
-                        // The C++ zero-fills only when the frame runs past the signal; the
-                        // padded buffer already carries zeros there, so mirror the fill.
-                        if take < frame_size {
-                            for v in fft_in.iter_mut().skip(take) {
-                                *v = 0.0;
-                            }
-                        }
-
-                        fft(t, &fft_in[..frame_size], frame_size, &mut fft_out);
-
-                        // The shipped clang build fuses the real square into the add:
-                        // out = fma(re, re, im*im).
-                        for j in 0..n_fft {
-                            fft_out[j] = fft_out[2 * j].mul_add(fft_out[2 * j], fft_out[2 * j + 1] * fft_out[2 * j + 1]);
-                        }
-
-                        for j in 0..n_mel_usize {
-                            // Match the C++ unrolled accumulation exactly: each group of four
-                            // products is summed in f32, then accumulated in f64.
-                            let mut sum = 0.0f64;
-                            let flt = &filters.data[j * n_fft..(j + 1) * n_fft];
-                            let mut k = 0usize;
-                            while k < n_fft - 3 {
-                                let partial = fft_out[k + 3].mul_add(
-                                    flt[k + 3],
-                                    fft_out[k + 2].mul_add(flt[k + 2], fft_out[k + 1].mul_add(flt[k + 1], fft_out[k] * flt[k])),
-                                );
-                                sum += f64::from(partial);
-                                k += 4;
-                            }
-                            while k < n_fft {
-                                sum += f64::from(fft_out[k] * flt[k]);
-                                k += 1;
-                            }
-                            let sum = sum.max(1e-10).log10();
-                            out[(i - first) * n_mel_usize + j] = sum as f32;
+    let mut bands: Vec<Vec<&mut [f32]>> = Vec::new();
+    bands.resize_with(n_frames_with_signal.div_ceil(band), Vec::new);
+    for row in mel.data.chunks_exact_mut(n_len) {
+        for (rows, part) in bands.iter_mut().zip(row[..n_frames_with_signal].chunks_mut(band)) {
+            rows.push(part);
+        }
+    }
+    std::thread::scope(|scope| {
+        for (index, mut rows) in bands.into_iter().enumerate() {
+            scope.spawn(move || {
+                let first = index * band;
+                let last = (first + band).min(n_frames_with_signal);
+                let mut fft_in = vec![0.0f32; frame_size * 2];
+                let mut fft_out = vec![0.0f32; frame_size * 2 * 2 * 2];
+                for i in first..last {
+                    let offset = i * frame_step;
+                    let take = frame_size.min(effective_samples - offset);
+                    read_padded(samples, stage_2_pad, offset, &mut fft_in[..take]);
+                    for j in 0..take {
+                        fft_in[j] *= t.hann[j];
+                    }
+                    // The C++ zero-fills only when the frame runs past the signal; the
+                    // padded signal already carries zeros there, so mirror the fill.
+                    if take < frame_size {
+                        for v in fft_in.iter_mut().skip(take) {
+                            *v = 0.0;
                         }
                     }
-                    out
-                })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .map(|handle| handle.join().expect("mel worker panicked"))
-            .collect()
-    });
-    for (index, values) in bands.into_iter().enumerate() {
-        let first = index * band;
-        for (at, frame) in values.chunks_exact(n_mel_usize).enumerate() {
-            for (j, value) in frame.iter().enumerate() {
-                mel.data[j * n_len + first + at] = *value;
-            }
-        }
-    }
 
-    let silent = 1e-10f64.log10() as f32;
-    for i in n_frames_with_signal..n_len {
-        for j in 0..n_mel as usize {
-            mel.data[j * n_len + i] = silent;
+                    fft(t, &fft_in[..frame_size], frame_size, &mut fft_out);
+
+                    // The shipped clang build fuses the real square into the add:
+                    // out = fma(re, re, im*im).
+                    for j in 0..n_fft {
+                        fft_out[j] = fft_out[2 * j].mul_add(fft_out[2 * j], fft_out[2 * j + 1] * fft_out[2 * j + 1]);
+                    }
+
+                    for j in 0..n_mel_usize {
+                        // Match the C++ unrolled accumulation exactly: each group of four
+                        // products is summed in f32, then accumulated in f64.
+                        let mut sum = 0.0f64;
+                        let flt = &filters.data[j * n_fft..(j + 1) * n_fft];
+                        let mut k = 0usize;
+                        while k < n_fft - 3 {
+                            let partial = fft_out[k + 3].mul_add(
+                                flt[k + 3],
+                                fft_out[k + 2].mul_add(flt[k + 2], fft_out[k + 1].mul_add(flt[k + 1], fft_out[k] * flt[k])),
+                            );
+                            sum += f64::from(partial);
+                            k += 4;
+                        }
+                        while k < n_fft {
+                            sum += f64::from(fft_out[k] * flt[k]);
+                            k += 1;
+                        }
+                        let sum = sum.max(1e-10).log10();
+                        rows[j][i - first] = sum as f32;
+                    }
+                }
+            });
         }
-    }
+    });
 
     // Clamping and normalization.
     let mut mmax = -1e20f64;
@@ -246,5 +248,55 @@ pub(crate) fn log_mel_spectrogram(samples: &[f32], filters: &Filters, n_mel: i32
         elapsed_ms = start.elapsed().as_millis() as u64,
         "mel spectrogram computed"
     );
-    mel
+    Ok(mel)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn filters() -> Filters {
+        let (n_mel, n_fft) = (80, 1 + N_FFT / 2);
+        Filters {
+            n_mel: n_mel as i32,
+            n_fft: n_fft as i32,
+            data: (0..n_mel * n_fft).map(|i| ((i * 7919) % 101) as f32 / 1e4).collect(),
+        }
+    }
+
+    /// The signal is read in place; it used to be copied into a padded buffer first.
+    #[test]
+    fn the_padded_signal_is_the_one_the_cpp_builds() {
+        let pad = N_FFT / 2;
+        for n_samples in [0usize, 1, 150, 201, 1000] {
+            let samples: Vec<f32> = (0..n_samples).map(|i| i as f32 + 1.0).collect();
+            let mut expected = vec![0.0f32; n_samples + 2 * pad + 1000];
+            expected[pad..pad + n_samples].copy_from_slice(&samples);
+            for (i, value) in expected[..pad].iter_mut().enumerate() {
+                let source = (pad - i).min(n_samples.saturating_sub(1));
+                *value = samples.get(source).copied().unwrap_or(0.0);
+            }
+            for offset in [0, 160, 200, 320] {
+                let mut read = vec![-1.0f32; N_FFT];
+                read_padded(&samples, pad, offset, &mut read);
+                assert_eq!(read, expected[offset..offset + N_FFT], "{n_samples} samples from {offset}");
+            }
+        }
+    }
+
+    /// Frames are written by several threads into one buffer: each must land in its own place.
+    #[test]
+    fn a_frame_does_not_depend_on_which_band_computed_it() {
+        let tone = |n: usize| -> Vec<f32> { (0..n).map(|i| (i as f32 * 0.05).sin() * 0.5).collect() };
+        // The same audio with a second of it cut off the end has the same frames up to there,
+        // in bands of another size. The loudest value, which the scaling uses, is shared.
+        let long = log_mel_spectrogram(&tone(SAMPLE_RATE * 5), &filters(), 80).unwrap();
+        let short = log_mel_spectrogram(&tone(SAMPLE_RATE * 4), &filters(), 80).unwrap();
+        assert_eq!(long.data.len(), 80 * long.n_len as usize);
+        for mel in 0..80 {
+            let row = |m: &Mel| m.data[mel * m.n_len as usize..][..390].to_vec();
+            assert_eq!(row(&long), row(&short), "mel {mel}");
+        }
+        assert!(long.data[..390].iter().any(|&v| v != long.data[0]));
+    }
 }
