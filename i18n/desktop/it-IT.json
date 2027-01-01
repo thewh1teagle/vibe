@@ -797,6 +797,7 @@
 	"queueContinue": "Continua",
 	"transcribeOutOfMemory": "Memoria insufficiente per caricare questo modello. Chiudi altre app o scegli un modello più piccolo.",
 	"downloadConnectionLost": "Connessione persa.",
+	"downloadDiskFull": "Spazio su disco insufficiente. Il download richiede ancora {needed}: libera almeno {missing} sull'unità che contiene {folder}",
 	"downloadRetry": "Riprova",
 	"downloadResuming": "Connessione persa. Ripresa dal {percent}%…",
 	"engineMissingTitle": "Il motore di trascrizione non è presente",

@@ -797,6 +797,7 @@
 	"queueContinue": "Fortsätt",
 	"transcribeOutOfMemory": "Inte tillräckligt med minne för att läsa in modellen. Stäng andra appar eller välj en mindre modell.",
 	"downloadConnectionLost": "Anslutningen bröts.",
+	"downloadDiskFull": "Inte tillräckligt med diskutrymme. Nedladdningen behöver ytterligare {needed}: frigör minst {missing} på enheten som innehåller {folder}",
 	"downloadRetry": "Försök igen",
 	"downloadResuming": "Anslutningen bröts. Återupptar från {percent} %…",
 	"engineMissingTitle": "Transkriberingsmotorn saknas",

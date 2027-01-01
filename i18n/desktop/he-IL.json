@@ -797,6 +797,7 @@
 	"queueContinue": "המשך",
 	"transcribeOutOfMemory": "אין מספיק זיכרון לטעינת המודל הזה. סגרו אפליקציות אחרות או בחרו מודל קטן יותר.",
 	"downloadConnectionLost": "החיבור אבד.",
+	"downloadDiskFull": "אין מספיק מקום בדיסק. להורדה דרושים עוד {needed}: פנו לפחות {missing} בכונן שבו נמצאת התיקייה {folder}",
 	"downloadRetry": "נסה שוב",
 	"downloadResuming": "החיבור אבד. ממשיך מ-{percent}%…",
 	"engineMissingTitle": "מנוע התמלול חסר",

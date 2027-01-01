@@ -797,6 +797,7 @@
 	"queueContinue": "Pokračovat",
 	"transcribeOutOfMemory": "Nedostatek paměti pro načtení tohoto modelu. Zavřete jiné aplikace nebo vyberte menší model.",
 	"downloadConnectionLost": "Připojení bylo ztraceno.",
+	"downloadDiskFull": "Nedostatek místa na disku. Stahování potřebuje ještě {needed}: uvolněte alespoň {missing} na disku, kde je {folder}",
 	"downloadRetry": "Zkusit znovu",
 	"downloadResuming": "Připojení bylo ztraceno. Pokračování od {percent} %…",
 	"engineMissingTitle": "Chybí jádro přepisu",

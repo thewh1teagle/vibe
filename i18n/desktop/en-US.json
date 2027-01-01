@@ -797,6 +797,7 @@
 	"queueContinue": "Continue",
 	"transcribeOutOfMemory": "Not enough memory to load this model. Close other apps or pick a smaller model.",
 	"downloadConnectionLost": "Connection lost.",
+	"downloadDiskFull": "Not enough disk space. The download still needs {needed}: free up at least {missing} on the drive that holds {folder}",
 	"downloadRetry": "Retry",
 	"downloadResuming": "Connection lost. Resuming from {percent}%…",
 	"engineMissingTitle": "The transcription engine is missing",
