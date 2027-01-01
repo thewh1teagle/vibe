@@ -329,6 +329,7 @@ export const serverHandlers: CommandHandlerMap = {
 
 	// The store mock already keeps every value; the atomic file write has nothing left to do here.
 	save_app_config: () => undefined,
+	get_config_path: () => 'app_config.json',
 
 	get_api_base_url: () => apiBaseUrl,
 

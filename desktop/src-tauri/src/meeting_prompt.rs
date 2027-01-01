@@ -1,4 +1,4 @@
-use crate::config::STORE_FILENAME;
+use crate::cmd::config::config_store;
 use meeting_detect::{MeetingState, Source};
 use serde::Serialize;
 use std::sync::mpsc::{self, RecvTimeoutError, TryRecvError};
@@ -7,7 +7,6 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 use tauri::webview::PageLoadEvent;
 use tauri::{Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
-use tauri_plugin_store::StoreExt;
 
 #[cfg(target_os = "macos")]
 use tauri_nspanel::{CollectionBehavior, ManagerExt, PanelLevel, StyleMask, WebviewWindowExt};
@@ -141,7 +140,7 @@ pub struct MeetingPromptRuntime {
 }
 
 fn is_enabled(app: &tauri::AppHandle) -> bool {
-    app.store(STORE_FILENAME)
+    config_store(app)
         .ok()
         .and_then(|store| store.get(ENABLED_KEY))
         .and_then(|value| value.as_bool())
@@ -381,7 +380,7 @@ pub fn get_meeting_detection_enabled(app: tauri::AppHandle) -> bool {
 #[tauri::command]
 pub async fn set_meeting_detection_enabled(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let store = app.store(STORE_FILENAME).map_err(|error| error.to_string())?;
+        let store = config_store(&app).map_err(|error| error.to_string())?;
         store.set(ENABLED_KEY, serde_json::Value::Bool(enabled));
         crate::cmd::config::save_store(&app).map_err(|error| error.to_string())?;
         apply_enabled(&app)
