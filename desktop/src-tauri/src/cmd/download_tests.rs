@@ -1,6 +1,6 @@
 use super::{
-    check_model_files_in, cleanup_partial_downloads_in, download_client, failure_code, leftover_may_be_complete, partial_path,
-    publish_download, remove_if_exists, validate_model_file, verify_finished_download, ActivePart, DownloadError,
+    abort_is_for, check_model_files_in, cleanup_partial_downloads_in, download_client, failure_code, leftover_may_be_complete,
+    partial_path, publish_download, remove_if_exists, validate_model_file, verify_finished_download, ActivePart, DownloadError,
     DownloadFailure, DownloadIntegrity, MIN_MODEL_SIZE, PARTIAL_MAX_AGE,
 };
 use std::{
@@ -287,4 +287,16 @@ async fn redirects_stay_on_https() {
         assert!(response.status().is_success(), "{url}: {}", response.status());
         assert_ne!(response.url().as_str(), url, "{url} was expected to redirect");
     }
+}
+
+#[test]
+fn an_abort_that_names_a_file_leaves_other_downloads_alone() {
+    let vad = Path::new("/models/ggml-silero-v6.2.0.bin");
+    let model = Path::new("/models/ggml-large-v3-turbo.bin");
+    let named = "\"ggml-silero-v6.2.0.bin\"";
+    assert!(abort_is_for(named, vad));
+    assert!(!abort_is_for(named, model));
+    // `emit('abort_download')` without a payload still stops everything.
+    assert!(abort_is_for("null", model));
+    assert!(abort_is_for("", model));
 }

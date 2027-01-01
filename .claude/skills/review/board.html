@@ -1,0 +1,588 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review</title>
+<!-- The handwriting, Hebrew and Latin. Offline the line shows in the system's cursive. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playpen+Sans+Hebrew:wght@600&display=swap" referrerpolicy="no-referrer">
+<style>
+/* One screen, three things: the title, the picture, one sentence. Everything else opens on a click. */
+:root { color-scheme: light dark; --bg: light-dark(#fff, #0c0c0d); --soft: light-dark(#f7f7f8, #141416); --hover: light-dark(#f0f0f2, #1c1c1f); --line: light-dark(#00000014, #ffffff14);
+	--text: light-dark(#111113, #f2f2f3); --dim: light-dark(#6e6e76, #8f8f98); --ink: light-dark(#111113, #fff); --paper: light-dark(#fff, #0c0c0d);
+	--good: light-dark(#1a7f4b, #4cc38a); --warn: light-dark(#a15c00, #f0b456); --bad: light-dark(#c62f2f, #ff7b72); --mark: #ff5c38; }
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--bg); color: var(--text); font: 14px/1.5 Inter, -apple-system, 'Segoe UI', system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow: hidden; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: start; }
+:focus-visible { outline: 2px solid color-mix(in srgb, var(--ink) 55%, transparent); outline-offset: 2px; }
+a { color: inherit; text-decoration: none; } a:hover { color: var(--text); }
+.ok { --level: var(--good); } .look { --level: var(--warn); } .stop { --level: var(--bad); }
+.good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+.dot { flex: none; width: 7px; height: 7px; border-radius: 9px; background: var(--level, var(--line)); }
+
+nav { display: flex; align-items: center; gap: 4px; padding: 14px 48px; border-bottom: 1px solid var(--line); }
+nav button { padding: 7px 14px; border-radius: 9px; color: var(--dim); font-size: 15px; white-space: nowrap; } nav button:hover { color: var(--text); }
+nav button[aria-selected=true] { background: var(--hover); color: var(--text); font-weight: 500; } nav button sup { font-size: 12px; font-weight: 400; color: var(--dim); margin-inline-start: 6px; vertical-align: 1px; font-variant-numeric: tabular-nums; }
+#live { width: 7px; height: 7px; border-radius: 9px; background: var(--warn); margin-inline-end: 12px; } #live.on { background: var(--good); }
+nav .end { margin-inline-start: auto; display: flex; align-items: center; gap: 2px; } nav .end button { padding: 5px 10px; font-size: 13px; } nav .end button[aria-pressed=true] { color: var(--text); }
+/* How far along the round is: a line that fills, and next to it who is working and until when. */
+#run { height: 2px; margin-top: -1px; background: linear-gradient(var(--good), var(--good)) no-repeat; background-size: var(--done, 0%) 100%; transition: background-size .4s; } [dir=rtl] #run { background-position: right; }
+
+#load { display: flex; align-items: center; gap: 9px; margin-inline-end: 10px; font-variant-numeric: tabular-nums; } #load:hover, #load[aria-expanded=true] { background: var(--hover); } #load b { color: var(--text); font-weight: 600; } #load svg { width: 18px; height: 18px; transform: rotate(-90deg); }
+#load circle { fill: none; stroke: var(--line); stroke-width: 3; } #load circle + circle { stroke: var(--good); stroke-linecap: round; transition: stroke-dasharray .6s; } #load.busy i { width: 6px; height: 6px; border-radius: 9px; background: var(--good); animation: breathe 2s ease-in-out infinite; } @keyframes breathe { 50% { opacity: .25; } }
+#agents { position: fixed; top: 58px; inset-inline-end: 48px; z-index: 15; width: min(360px, calc(100vw - 32px)); max-height: min(520px, calc(100vh - 90px)); overflow: auto; padding: 8px; border-radius: 16px; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 30px 80px -16px #000c; animation: in .16s ease-out; } #agents[hidden] { display: none; }
+#agents button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 14px; width: 100%; padding: 9px 12px; border-radius: 10px; font-size: 13.5px; } #agents button:hover { background: var(--hover); } #agents b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #agents small { font-size: 12.5px; color: var(--dim); }
+#agents i { grid-column: 1 / -1; height: 3px; border-radius: 3px; background: var(--line); overflow: hidden; } #agents i::after { content: ''; display: block; height: 100%; width: var(--at); border-radius: 3px; background: var(--good); transition: width .6s; }
+
+/* The overview of a tab: what there is, before opening one. */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; max-width: 1240px; margin: auto; }
+.grid button { display: flex; flex-direction: column; min-height: 132px; padding: 20px 22px; border-radius: 14px; background: var(--soft); transition: background .12s, transform .12s; } .grid button:hover { background: var(--hover); transform: translateY(-2px); }
+.grid .why { font-size: 16px; margin: 8px 0 12px; } .grid b { font-size: 17px; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; } .grid p:not(.why) { margin: 6px 0 14px; color: var(--dim); font-size: 13.5px; }
+.grid small { display: flex; align-items: center; gap: 8px; margin-top: auto; font-size: 12.5px; color: var(--dim); }
+
+#all { overflow: auto; padding: 30px 48px; min-height: 0; }
+/* One card, above the others: they stay in sight and in place. */
+#shade { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; gap: 14px; padding: 72px 20px 32px; background: light-dark(#0004, #0008); animation: show .28s ease-out; } #shade[hidden] { display: none; }
+@keyframes show { from { opacity: 0; } }
+#modal { position: relative; display: flex; flex-direction: column; width: min(1320px, 100%); min-width: 0; max-height: 100%; border-radius: 20px; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 30px 80px -20px #000a; outline: 0; } #shade.full #modal { width: min(1700px, 100%); }
+#close { position: absolute; top: 14px; inset-inline-end: 14px; z-index: 2; width: 32px; height: 32px; border-radius: 10px; text-align: center; color: var(--dim); } #close:hover { background: var(--hover); color: var(--text); }
+#prev, #next { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--bg); box-shadow: 0 0 0 1px var(--line); text-align: center; font-size: 17px; } #prev:hover, #next:hover { background: var(--hover); } #prev:disabled, #next:disabled { visibility: hidden; }
+#scroll { flex: 1; overflow: auto; padding: 30px 36px 16px; }
+.card { max-width: 1240px; margin: auto; } .card.new { animation: in .18s ease-out; }
+@keyframes in { from { opacity: 0; transform: translateY(4px); } }
+.why { width: fit-content; margin: 8px 0 24px; font: 600 20px/1.35 'Playpen Sans Hebrew', 'Bradley Hand', 'Segoe Print', cursive; color: var(--mark); transform: rotate(-.8deg); }
+header { display: flex; align-items: baseline; gap: 14px; padding-inline-end: 34px; }
+header h2 { font-size: 26px; font-weight: 600; line-height: 1.2; letter-spacing: -.022em; margin: 0; }
+header small { margin-inline-start: auto; display: flex; gap: 12px; font-size: 13px; color: var(--dim); white-space: nowrap; }
+.impact { color: var(--dim); margin: 0 0 12px; }
+
+.sides { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.sides.one { grid-template-columns: 1fr; }
+.side { min-width: 0; } .side > b { display: block; font-size: 13px; font-weight: 500; color: var(--dim); margin-bottom: 10px; } .side.after > b { color: var(--text); }
+.frame { position: relative; height: clamp(300px, calc(100vh - 470px), 560px); border-radius: 12px; overflow: hidden; background: var(--soft); box-shadow: 0 0 0 1px var(--line), 0 12px 32px -12px #0006; }
+.sides.full .frame { height: calc(100vh - 430px); }
+.frame iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; transition: opacity .25s; }
+.frame.loading iframe { opacity: 0; }
+.frame.loading::after { content: ''; position: absolute; inset: 0; margin: auto; width: 18px; height: 18px; border: 2px solid var(--line); border-top-color: var(--dim); border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+.frame svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; direction: ltr; }
+.frame svg text { font-size: 13px; font-weight: 600; fill: #fff; text-anchor: middle; dominant-baseline: central; }
+.zoom { position: absolute; bottom: 10px; left: 10px; width: 28px; height: 28px; text-align: center; border-radius: 8px; background: #000a; color: #fff; opacity: 0; transition: opacity .15s; } .frame:hover .zoom, .zoom:focus-visible { opacity: 1; }
+.plain { border-radius: 12px; background: var(--soft); padding: 26px 28px; height: calc(100% - 31px); }
+.flow { display: grid; align-content: start; }
+.flow span { position: relative; padding: 0 24px 22px 0; padding-inline: 24px 0; font-size: 17px; line-height: 1.35; color: var(--dim); } .flow span:last-child { padding-bottom: 0; font-weight: 600; color: var(--text); }
+.flow span::before { content: ''; position: absolute; inset-inline-start: 0; top: 8px; width: 7px; height: 7px; border-radius: 9px; background: currentColor; }
+.flow span:not(:last-child)::after { content: ''; position: absolute; inset-inline-start: 3px; top: 20px; bottom: -3px; width: 1px; background: var(--line); }
+.flow span.bad { color: var(--bad); } .flow span.good { color: var(--good); }
+pre { margin: 0; font: 14px/1.7 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; white-space: pre-wrap; direction: ltr; text-align: left; unicode-bidi: plaintext; }
+pre mark { color: inherit; border-radius: 4px; padding: 2px 4px; background: color-mix(in srgb, var(--bad) 20%, transparent); } .after pre mark { background: color-mix(in srgb, var(--good) 22%, transparent); }
+
+.verdict { display: flex; align-items: center; gap: 12px; margin-top: 28px; font-size: 17px; font-weight: 500; } .verdict .dot { width: 9px; height: 9px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px -12px 0; }
+.tabs button { padding: 5px 12px; border-radius: 8px; color: var(--dim); } .tabs button:hover { background: var(--hover); } .tabs button[aria-expanded=true] { background: var(--hover); color: var(--text); } .tabs .warn { color: var(--warn); }
+.panel { margin-top: 10px; animation: in .15s ease-out; }
+.row { display: grid; grid-template-columns: 7px 1fr; gap: 0 14px; align-items: baseline; width: 100%; padding: 13px 0; border-top: 1px solid var(--line); } .row:first-child { border-top: 0; }
+.row .dot { transform: translateY(-2px); } .row b { font-weight: 500; font-size: 15px; } .row p { grid-column: 2; margin: 1px 0 0; color: var(--dim); } button.row:hover b { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; }
+.panel pre { font-size: 12.5px; line-height: 1.6; white-space: pre; unicode-bidi: normal; background: var(--soft); border-radius: 10px; padding: 12px 0; margin-bottom: 12px; max-height: 46vh; overflow: auto; }
+.panel pre div { padding: 0 16px; min-width: max-content; } .panel pre .at { color: var(--dim); padding-bottom: 6px; } .panel pre .add { background: color-mix(in srgb, var(--good) 11%, transparent); } .panel pre .del { background: color-mix(in srgb, var(--bad) 11%, transparent); }
+.list { display: flex; flex-wrap: wrap; gap: 6px 22px; color: var(--dim); padding: 8px 0; } bdi { direction: ltr; }
+.ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 24px; } .ask b { font-size: 17px; font-weight: 600; margin-inline-end: 8px; }
+.ask button { padding: 7px 14px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--line); } .ask button:hover { background: var(--hover); } .ask button.on { background: var(--ink); color: var(--paper); }
+#chat, .chat { flex: none; max-height: 30vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 14px 36px 2px; border-top: 1px solid var(--line); } #chat:empty { display: none; } #chat .options { align-self: flex-start; max-width: 100%; font-size: 14px; }
+#chat p, .chat p { margin: 0; width: fit-content; max-width: 76%; padding: 9px 15px; border-radius: 16px; background: var(--hover); white-space: pre-wrap; overflow-wrap: anywhere; } #chat .you, .chat .you { background: var(--ink); color: var(--paper); border-end-start-radius: 5px; } #chat .agent, .chat .agent { align-self: flex-end; border-end-end-radius: 5px; }
+#chat .busy, .chat .busy { display: flex; align-items: center; gap: 10px; color: var(--dim); } #chat .busy i, .chat .busy i { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--text); border-radius: 50%; animation: spin .8s linear infinite; }
+
+footer { padding: 12px 36px 24px; display: flex; gap: 10px; align-items: center; } footer:empty { display: none; }
+footer textarea { flex: 1; min-width: 80px; } footer textarea, #talk textarea { height: 44px; flex-shrink: 0; resize: none; font: inherit; color: inherit; background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 11px 16px; outline: 0 !important; } textarea:focus { border-color: var(--dim) !important; } textarea::placeholder { color: var(--dim); }
+footer button { height: 44px; padding: 0 18px; border-radius: 12px; color: var(--dim); } footer button:hover { background: var(--hover); color: var(--text); }
+#bubble { position: fixed; bottom: 24px; inset-inline-end: 24px; z-index: 20; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 15px; font-size: 13.5px; border-radius: 18px; background: var(--ink); color: var(--paper); font-weight: 600; box-shadow: 0 10px 30px -8px #000a; } #bubble:hover { opacity: .9; } #bubble i { width: 9px; height: 9px; border-radius: 9px; background: var(--mark); } #bubble[hidden] { display: none; }
+#talk { position: fixed; bottom: 24px; inset-inline-end: 24px; z-index: 20; display: flex; flex-direction: column; width: min(300px, calc(100vw - 32px)); max-height: min(340px, calc(100vh - 48px)); font-size: 13.5px; border-radius: 16px; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 30px 80px -16px #000c;  } #talk[hidden] { display: none; }
+#talk h3 { display: flex; align-items: center; margin: 0; padding: 9px 14px; font-size: 13.5px; font-weight: 600; border-bottom: 1px solid var(--line); } #talk h3 button { margin-inline-start: auto; width: 30px; height: 30px; margin-block: -5px; border-radius: 9px; text-align: center; color: var(--dim); } #talk h3 button:hover { background: var(--hover); }
+#talk .chat { flex: 1; max-height: none; border: 0; padding: 12px 14px; } #talk .chat p { padding: 7px 12px; border-radius: 13px; } #talk .chat p { max-width: 90%; } .chat .options, #chat .options { align-self: flex-end; display: flex; flex-wrap: wrap; gap: 6px; max-width: 90%; } .chat .options button, #chat .options button { padding: 6px 11px; border-radius: 11px; box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; } .chat .options button:hover, #chat .options button:hover { background: var(--hover); } .chat .options button.on { background: var(--ink); color: var(--paper); } .chat .options button:disabled:not(.on) { opacity: .4; }
+#talk textarea { height: 38px; padding: 8px 12px; margin: 2px 12px 12px; }
+.bulk { display: flex; gap: 8px; max-width: 1240px; margin: 0 auto 18px; } .bulk button { height: 40px; padding: 0 18px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; } .bulk button:hover { background: var(--hover); } .bulk .yes, .bulk .yes:hover { background: var(--ink); color: var(--paper); font-weight: 600; } .grid .marked { box-shadow: 0 0 0 2px var(--good); }
+.chat img, #chat img { display: block; max-width: 220px; max-height: 140px; border-radius: 8px; margin-bottom: 4px; } .thumb { position: relative; flex: none; align-self: flex-start; display: flex; align-items: center; gap: 8px; color: var(--dim); } .thumb img { height: 44px; max-width: 90px; object-fit: cover; border-radius: 8px; } #talk .thumb { margin: 4px 12px 6px; }
+footer .check { color: var(--text); box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap; }
+footer .merge { background: var(--ink); color: var(--paper); font-weight: 600; padding: 0 30px; } footer .merge:hover { background: var(--ink); color: var(--paper); opacity: .88; } footer .merge:disabled { opacity: .3; cursor: default; }
+.empty { display: grid; place-items: center; height: 60vh; font-size: 18px; color: var(--dim); text-align: center; }
+@media (max-width: 1000px) { nav { padding: 10px 16px; overflow-x: auto; scrollbar-width: none; } #all, #scroll { padding: 20px; } #chat { padding: 12px 20px 2px; } #shade { padding: 12px; } #prev, #next { display: none; } footer { padding: 10px 20px 16px; } header h2 { font-size: 22px; } }
+@media (max-width: 760px) { .sides { grid-template-columns: 1fr; } .frame { height: 34vh; } .plain { height: auto; } footer { flex-wrap: wrap; } footer textarea { flex-basis: 100%; order: -1; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="top"><nav id="nav"></nav><div id="run"></div></div>
+<aside id="agents" hidden></aside>
+<main id="all"></main>
+<div id="shade" hidden><button id="prev"></button><section id="modal" role="dialog" aria-modal="true" tabindex="-1"><button id="close">✕</button><div id="scroll"></div><div id="chat" aria-live="polite"></div><footer id="foot"></footer></section><button id="next"></button></div>
+<aside id="talk" hidden></aside><button id="bubble"></button>
+<script>
+const WORDS = {
+	en: { agents: (n) => n === 1 ? '1 agent' : `${n} agents`, left: (n) => `~${n} min`, soon: 'almost there', round: 'Merged this round, agents at work, and when the last one should finish', drop: 'Remove the image', other: '✏️ Other…', bulk: (n) => `Approve the ${n} simple ones`, sure: (n) => `Approve these ${n}?`, cancel: 'Cancel', before: 'Before', after: 'After', ready: 'To review', busy: 'In progress', merged: 'Merged', done: 'Done', approve: 'Approve', approveHint: 'The agent merges it as soon as it can: after the PR below it, a conflict or a fix', queuedUp: 'Approved, merged when it is its turn', write: 'Write to the agent', check: 'Check & merge', checkHint: 'Another agent reviews it, fixes what it finds, and then it is merged', close: 'Close', next: 'Next', prev: 'Previous', empty: 'Nothing here',  answered: 'Answered', handling: 'The agent is on it', queued: 'The agent will see this when it is back', first: 'After', kinds: { all: 'All', feat: 'Features', fix: 'Fixes' }, later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to the agent',
+		listening: 'The agent gets your clicks', away: 'The agent is busy, clicks are kept', loading: 'Starting the app…', full: 'Whole window', zoom: 'Zoom in', clear: 'Nothing is waiting for you', preparing: 'The agent is still working on this one',
+		library: 'New dependency', decision: 'Decision', data: 'User data', deploy: 'Goes live on merge', risk: 'Risk', conflict: 'Conflict', instead: 'Instead of', decisions: 'Decisions', questions: 'Questions', checked: 'Tested', of: '/', nocode: 'These lines did not change', old: 'The code changed since it was judged', levels: { ok: 'Nothing surprising', look: 'Worth a look', stop: 'Do not merge' },
+		areas: { ui: 'UI', rust: 'Rust', engine: 'Engine', website: 'Website', ci: 'CI', tests: 'Tests', other: 'Other' }, alarms: { library: 'New library', permission: 'Permission', unsafe: 'unsafe', setting: 'New setting', network: 'Address' }, ci: { ok: 'CI passed', fail: 'CI failed', wait: 'CI running', none: '' }, you: 'You', agent: 'Agent', talk: 'Chat', stale: 'This card changed. Look again.', failed: 'The board did not answer, so this was not sent.' },
+	he: { agents: (n) => n === 1 ? 'סוכן אחד' : `${n} סוכנים`, left: (n) => `~${n} דק׳`, soon: 'עוד רגע', round: 'כמה כבר מוזג, כמה סוכנים עובדים, ומתי האחרון צפוי לסיים', drop: 'להסיר את התמונה', other: '✏️ אחר…', bulk: (n) => `לאשר את ${n} הפשוטים`, sure: (n) => `לאשר את ${n} המסומנים?`, cancel: 'ביטול', before: 'לפני', after: 'אחרי', ready: 'לביקורת', busy: 'בעבודה', merged: 'מוזג', done: 'הסתיים', approve: 'לאשר', approveHint: 'הסוכן ימזג לבד ברגע שאפשר: אחרי ה-PR שלפניו, התנגשות או תיקון', queuedUp: 'אושר. ימוזג לבד בתורו', write: 'לכתוב לסוכן', check: 'בדוק ומזג', checkHint: 'סוכן נוסף עובר, מתקן אם צריך, ואז זה ממוזג', close: 'סגירה', next: 'הבא', prev: 'הקודם', empty: 'אין כאן כלום',  answered: 'התקבלה תשובה', handling: 'הסוכן מטפל בזה', queued: 'הסוכן יראה את זה כשיחזור', first: 'אחרי', kinds: { all: 'הכול', feat: 'פיצ׳רים', fix: 'תיקונים' }, later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה לסוכן',
+		listening: 'הסוכן מקבל את הלחיצות', away: 'הסוכן עסוק, הלחיצות נשמרות', loading: 'מפעיל את האפליקציה…', full: 'כל החלון', zoom: 'התקרבות', clear: 'שום דבר לא מחכה לך', preparing: 'הסוכן עדיין עובד על זה',
+		library: 'ספרייה חדשה', decision: 'החלטה', data: 'נתוני משתמשים', deploy: 'עולה לאוויר במיזוג', risk: 'סיכון', conflict: 'קונפליקט', instead: 'במקום', decisions: 'החלטות', questions: 'שאלות', checked: 'נבדק', of: '/', nocode: 'השורות האלה לא השתנו', old: 'הקוד השתנה מאז הביקורת', levels: { ok: 'אין הפתעות', look: 'שווה מבט', stop: 'לא למזג' },
+		areas: { ui: 'UI', rust: 'Rust', engine: 'מנוע', website: 'אתר', ci: 'CI', tests: 'בדיקות', other: 'אחר' }, alarms: { library: 'ספרייה חדשה', permission: 'הרשאה', unsafe: 'unsafe', setting: 'הגדרה חדשה', network: 'כתובת' }, ci: { ok: 'CI עבר', fail: 'CI נכשל', wait: 'CI רץ', none: '' }, you: 'אתה', agent: 'סוכן', talk: 'צ׳אט', stale: 'הכרטיס השתנה. כדאי להסתכל שוב.', failed: 'הלוח לא ענה, אז זה לא נשלח.' },
+}
+const $ = (id) => document.getElementById(id)
+const el = (tag, props = {}, ...kids) => { const node = Object.assign(document.createElement(tag), props); node.append(...kids.filter((kid) => kid != null && kid !== false)); return node }
+/** Paths and addresses keep their order inside a right-to-left sentence. */
+const ltr = (text) => document.dir === 'rtl' ? String(text).replace(/(^|[\s(-])([~/.\w-]*[~/][~/.\w-]*|\.\w+)/g, '$1\u2066$2\u2069') : text
+let state = { cards: [], unsent: [], v: -1 }, T = WORDS.en, current = null, full = false, tab = null, drawn = '', frames = new Map(), listening = null
+let drawnAll = null
+const card = (id = current) => state.cards.find((item) => item.id === id)
+const isIdea = (item) => Boolean(item.plan) && !item.sha
+/** A PR built on another one waits for it. */
+const blocker = (item) => state.cards.find((other) => other.id === (item.on ?? item.target) && other.status !== 'merged')
+/** Feature or fix, from the branch name. */
+let kind = localStorage.getItem('kind') ?? 'all'
+const shown = (item) => kind === 'all' || item.id.startsWith(`${kind}/`)
+const GROUPS = { ready: ['ready'], idea: ['idea'], busy: ['approved', 'fixing', 'working'], later: ['later'], done: ['merged', 'closed'] }
+let group = 'ready', listing = true
+const groupOf = (item) => Object.keys(GROUPS).find((name) => GROUPS[name].includes(item.status))
+/** What came back after a comment is first in line. */
+const items = (name = group) => state.cards.filter((item) => GROUPS[name].includes(item.status) && shown(item)).sort((a, b) => Boolean(b.asked) - Boolean(a.asked))
+const waiting = () => items('ready')
+/** Every tab opens on all it holds. */
+function openGroup(name) { marked = null; group = name; listing = true; full = false; tab = null; render(); $('all').scrollTop = 0 }
+/** Where a card grows out of and goes back to: its tile, or a little below when the tile is not on screen. */
+const calm = matchMedia('(prefers-reduced-motion: reduce)'), SPRING = 'cubic-bezier(.2, .9, .25, 1)'
+const tileOf = () => document.querySelector(`.grid [data-id="${CSS.escape(current ?? '')}"]`)
+function away() {
+	const to = $('modal').getBoundingClientRect(), from = tileOf()?.getBoundingClientRect()
+	if (!from || from.bottom < 0 || from.top > innerHeight) return { opacity: 0, transform: 'translateY(24px) scale(.97)' }
+	return { opacity: 0, transform: `translate(${from.x + from.width / 2 - to.x - to.width / 2}px, ${from.y + from.height / 2 - to.y - to.height / 2}px) scale(${Math.max(.3, from.width / to.width)})` }
+}
+let leaving = false
+async function close() {
+	if (leaving || listing) return
+	leaving = true
+	if (!calm.matches) await Promise.all([$('modal').animate([{}, away()], { duration: 190, easing: 'ease-in', fill: 'forwards' }), $('shade').animate([{}, { opacity: 0 }], { duration: 190, fill: 'forwards' })].map((move) => move.finished))
+	listing = true; full = false; leaving = false
+	render()
+	for (const node of [$('modal'), $('shade')]) node.getAnimations().forEach((move) => move.cancel())
+	tileOf()?.focus({ preventScroll: true })
+}
+function pick(name) {
+	marked = null; kind = name; localStorage.setItem('kind', name)
+	if (listing) render(); else openGroup(group)
+}
+
+async function act(body) {
+	const reply = await fetch('/api/act', { method: 'POST', headers: { 'X-Board': '1' }, body: JSON.stringify(body) }).catch(() => null)
+	if (!reply?.ok) alert(reply?.status === 409 ? T.stale : T.failed)
+	await poll()
+	return Boolean(reply?.ok)
+}
+/** One press decides one thing: the second half of a double click must not reach the button that took its place. */
+let quiet = 0
+const once = (go) => () => { if (performance.now() < quiet) return; quiet = performance.now() + 500; return go() }
+async function poll() {
+	try {
+		const next = await (await fetch('/api/state')).json()
+		skew = next.now - Date.now() / 1000
+		// The facts of a new commit arrive after it was fetched, without a new version.
+		if (next.v !== state.v || next.listening !== listening || JSON.stringify(next.facts) !== JSON.stringify(state.facts)) { state = next; listening = next.listening; render() }
+	} catch { if (listening !== false) { listening = false; render() } }
+}
+function go(id) { current = id; listing = false; group = groupOf(card(id)) ?? group; full = false; tab = isIdea(card(id)) ? 'plan' : null; render(); $('scroll').scrollTop = 0 }
+function step(by) {
+	const list = items()
+	const index = list.findIndex((item) => item.id === current)
+	if (list[index + by]) go(list[index + by].id)
+}
+
+// ---- the app frames -----------------------------------------------------------------------
+const size = (item) => item.visual.size ?? [1000, 700]
+function frame(item, side) {
+	const key = `${side}|${item.id}|${item.sha}|${JSON.stringify(item.visual)}`
+	let entry = frames.get(key)
+	if (!entry) {
+		const box = el('div', { className: 'frame loading' })
+		const view = el('iframe', { sandbox: 'allow-scripts allow-same-origin allow-forms', src: `http://${side}--${state.hosts[item.id]}.localhost:${location.port}/`, title: `${side}: ${item.title}` })
+		view.style.width = size(item)[0] + 'px'; view.style.height = size(item)[1] + 'px'
+		const arrows = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+		const zoom = el('button', { className: 'zoom', onclick: () => { full = !full; render() } })
+		box.append(view, arrows, zoom)
+		entry = { box, view, arrows, zoom, item, side, rects: [], done: false }
+		frames.set(key, entry)
+	}
+	entry.item = item
+	entry.zoom.textContent = full ? '⤡' : '⤢'; entry.zoom.title = entry.zoom.ariaLabel = full ? T.zoom : T.full
+	return entry
+}
+const sidesOf = (item) => item.visual.only ? [item.visual.only] : ['before', 'after']
+/** The part of the window both sides show: around everything an arrow points at. */
+function around(item) {
+	const [width, height] = size(item)
+	const all = [...frames.values()].filter((entry) => entry.item.id === item.id && entry.item.sha === item.sha).flatMap((entry) => entry.rects.filter((rect) => !rect.missing))
+	if (full || !all.length || item.visual.focus === 'full') return { x: 0, y: 0, w: width, h: height }
+	const x1 = Math.min(...all.map((r) => r.x)), x2 = Math.max(...all.map((r) => r.x + r.w)), y1 = Math.min(...all.map((r) => r.y)), y2 = Math.max(...all.map((r) => r.y + r.h))
+	const w = Math.min(width, Math.max(560, x2 - x1 + 120)), h = Math.min(height, Math.max(360, y2 - y1 + 200))
+	const clamp = (value, max) => Math.max(0, Math.min(max, value))
+	return { x: clamp((x1 + x2) / 2 - w / 2, width - w), y: clamp((y1 + y2) / 2 - h / 2, height - h), w, h }
+}
+function place(entry) {
+	const W = entry.box.clientWidth, H = entry.box.clientHeight
+	if (!W) return
+	const area = around(entry.item), [width, height] = size(entry.item)
+	const scale = Math.min(W / area.w, H / area.h)
+	const offset = (start, length, room, total) => { const middle = room / 2 - (start + length / 2) * scale; return total * scale <= room ? (room - total * scale) / 2 : Math.min(0, Math.max(room - total * scale, middle)) }
+	const left = offset(area.x, area.w, W, width), top = offset(area.y, area.h, H, height)
+	entry.view.style.transform = `translate(${left}px,${top}px) scale(${scale})`
+	const taken = [], boxes = entry.rects.filter((rect) => !rect.missing).map((rect) => ({ x: left + rect.x * scale - 6, y: top + rect.y * scale - 6, w: rect.w * scale + 12, h: rect.h * scale + 12 }))
+	let svg = '<defs><marker id="tip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff5c38"/></marker></defs>'
+	for (const rect of entry.rects) {
+		if (rect.missing) continue
+		const mark = entry.item.visual.marks[rect.index], x = left + rect.x * scale, y = top + rect.y * scale, w = rect.w * scale, h = rect.h * scale
+		const wide = Math.min(W - 16, mark.say.length * 7.3 + 26)
+		const cx = Math.max(wide / 2 + 8, Math.min(W - wide / 2 - 8, x + w / 2 + (x + w / 2 < W / 2 ? 70 : -70)))
+		// The nearest free spot: not on another label, and not on anything else an arrow points at.
+		const free = (at) => at > 20 && at < H - 20 && !taken.some((t) => Math.abs(t.cy - at) < 38 && Math.abs(t.cx - cx) < (t.wide + wide) / 2 + 8)
+			&& !boxes.some((box) => at + 19 > box.y && at - 19 < box.y + box.h && cx + wide / 2 > box.x && cx - wide / 2 < box.x + box.w)
+		const cy = [y + h + 62, y - 62, y + h + 104, y - 104, y + h + 146].find(free) ?? y + h + 62
+		taken.push({ cx, cy, wide })
+		const fromY = cy > y ? cy - 15 : cy + 15, toY = cy > y ? y + h + 7 : y - 7, toX = Math.max(8, Math.min(W - 8, x + w / 2))
+		svg += `<rect x="${x - 4}" y="${y - 4}" width="${w + 8}" height="${h + 8}" rx="9" fill="none" stroke="#ff5c38" stroke-width="2"/>`
+			+ `<path d="M${cx} ${fromY}Q${cx} ${(fromY + toY) / 2} ${toX} ${toY}" fill="none" stroke="#ff5c38" stroke-width="2" marker-end="url(#tip)"/>`
+			+ `<rect x="${cx - wide / 2}" y="${cy - 15}" width="${wide}" height="30" rx="15" fill="#e0431f"/><text x="${cx}" y="${cy}"></text>`
+	}
+	if (entry.svg === svg) return
+	entry.svg = svg
+	entry.arrows.innerHTML = svg
+	const labels = entry.rects.filter((rect) => !rect.missing).map((rect) => entry.item.visual.marks[rect.index].say)
+	entry.arrows.querySelectorAll('text').forEach((node, index) => { node.textContent = labels[index] })
+}
+addEventListener('message', (event) => {
+	const entry = [...frames.values()].find((item) => item.view.contentWindow === event.source)
+	if (!entry || !Array.isArray(event.data?.rects)) return
+	entry.rects = event.data.rects.filter((rect) => entry.item.visual.marks?.[rect.index])
+	if (event.data.done && !entry.done) {
+		entry.done = true
+		// The scene clicked inside the app; the keyboard belongs to the board until the maintainer clicks there.
+		if (document.activeElement === entry.view) { entry.view.blur(); window.focus() }
+		entry.box.classList.remove('loading')
+		// Tell the agent when a scene or an arrow did not work, so the maintainer never has to.
+		entry.problems = event.data.problems ?? []
+		const problems = [...frames.values()].filter((other) => other.item.id === entry.item.id).flatMap((other) => other.problems ?? [])
+		if (entry.side === 'after' || problems.length) void fetch('/api/act', { method: 'POST', headers: { 'X-Board': '1' }, body: JSON.stringify({ do: 'scene', id: entry.item.id, problems }) })
+	}
+	for (const other of frames.values()) if (other.item.id === entry.item.id) place(other)
+})
+addEventListener('resize', () => frames.forEach(place))
+
+// ---- drawing ------------------------------------------------------------------------------
+function visual(item) {
+	const { type } = item.visual, sides = el('div', { className: 'sides' + (sidesOf(item).length === 1 ? ' one' : '') })
+	for (const side of sidesOf(item)) {
+		let body
+		if (type === 'app') body = frame(item, side).box
+		if (type === 'text') {
+			body = el('div', { className: 'plain' }, el('pre'))
+			String(item.visual[side]).split(/(\[\[.*?\]\])/s).forEach((part) => body.firstChild.append(part.startsWith('[[') ? el('mark', { textContent: part.slice(2, -2) }) : part))
+		}
+		if (type === 'flow') {
+			body = el('div', { className: 'plain flow' })
+			item.visual[side].forEach((chip) => {
+				body.append(el('span', { className: chip[0] === '!' ? 'bad' : chip[0] === '+' ? 'good' : '', textContent: ltr(chip.replace(/^[!+]/, '')) }))
+			})
+		}
+		sides.append(el('div', { className: `side ${side}` }, el('b', { textContent: isIdea(item) ? T[side === 'before' ? 'now' : 'then'] : T[side] }), body))
+	}
+	return sides
+}
+function tile(item) {
+	const last = item.thread?.at(-1), said = last?.who === 'agent' && last.text
+	const box = el('button', { onclick: () => go(item.id) }, el('b', { textContent: item.title || item.id }), item.why && el('p', { className: 'why', textContent: item.why }),
+		['fixing', 'working'].includes(item.status) && said && el('p', { textContent: said }),
+		el('small', {}, last && !['merged', 'closed'].includes(item.status) && el('span', { className: said ? 'good' : 'warn', textContent: said ? T.answered : T.handling }), el('i', { className: `dot ${item.verdict?.level ?? ''}` }), item.pr ? `#${item.pr}` : item.minutes ? `~${item.minutes} ${T.minutes}` : '', item.pr && item.ci === 'fail' && el('span', { className: 'bad', textContent: T.ci.fail })))
+	box.dataset.id = item.id
+	box.classList.toggle('marked', Boolean(marked?.some((one) => one.id === item.id)))
+	return box
+}
+/** Cards with nothing to decide: judged green at this very commit, no note to read, nothing failing and no open talk. */
+const simple = () => items('ready').filter((item) => item.sha && item.verdict?.level === 'ok' && (!item.judged || item.judged === item.sha) && !item.notes?.length && state.facts?.[item.id] && !Object.keys(state.facts[item.id].alarms).length && item.ci !== 'fail' && !item.asked && !(item.ask && !item.ask.choice))
+/** Approves them together. The first click only marks them, with the commits that were on screen. */
+let marked = null
+function bulk() {
+	const list = simple()
+	if (marked && !marked.every((one) => list.some((item) => item.id === one.id && item.sha === one.sha))) marked = null // changed meanwhile: ask again
+	if (group !== 'ready' || (!marked && list.length < 2)) return ''
+	if (!marked) return el('div', { className: 'bulk' }, el('button', { textContent: T.bulk(list.length), onclick: once(() => { marked = list.map(({ id, sha }) => ({ id, sha })); render() }) }))
+	const sure = once(async () => { const all = marked; marked = null; for (const { id, sha } of all) await act({ do: 'merge', id, sha }); render() })
+	return el('div', { className: 'bulk' }, el('button', { className: 'yes', textContent: T.sure(marked.length), onclick: sure }), el('button', { textContent: T.cancel, onclick: () => { marked = null; render() } }))
+}
+/** What opens under the sentence, one at a time. Each entry: name, label, content, and whether it needs attention. */
+function tabs(item) {
+	const found = state.facts?.[item.id] ?? { areas: {}, alarms: {} }, list = []
+	if (isIdea(item)) list.push(['plan', T.plan, () => el('div', {}, ...item.plan.map((part) => el('div', { className: 'row' }, el('i', { className: 'dot' }), el('b', { textContent: ltr(part.what) }), el('p', { textContent: ltr(part.cost ?? '') }))))])
+	if (item.decisions?.length) list.push(['how', `${T.decisions} ${item.decisions.length}`, () => how(item)])
+	const notes = (item.notes ?? []).map((note) => [T[note.kind], note.text])
+	for (const [name, names] of Object.entries(found.alarms)) if (!(name === 'library' && item.notes?.some((note) => note.kind === 'library'))) notes.push([T.alarms[name], name === 'unsafe' ? `×${names.unsafe}` : Object.keys(names).join(', ')])
+	if (notes.length) list.push(['notes', [...new Set(notes.map(([kind]) => kind))].join(', '), () => el('div', {}, ...notes.map(([kind, text]) => el('div', { className: 'row look' }, el('i', { className: 'dot' }), el('b', { textContent: text }), el('p', { textContent: kind })))), true])
+	if (item.qa?.length) list.push(['qa', `${T.questions} ${item.qa.length}`, () => el('div', {}, ...item.qa.map((pair) => el('div', { className: 'row' }, el('i', { className: 'dot' }), el('b', { textContent: pair.q }), el('p', { textContent: pair.a }))))])
+	const tested = item.tested ?? [], sizes = Object.entries(T.areas).filter(([name]) => found.areas[name])
+	if (tested.length || sizes.length) list.push(['tested', `${T.checked} ${tested.filter((test) => test.ok).length}${T.of}${tested.length}`, () => el('div', {},
+		el('div', { className: 'list' }, ...tested.map((test) => el('span', { className: test.ok ? 'good' : 'warn', textContent: `${test.ok ? '✓' : '✗'} ${test.on}` }))),
+		el('div', { className: 'list' }, ...sizes.map(([name, label]) => el('span', {}, `${label} `, el('bdi', { textContent: `+${found.areas[name][0]} −${found.areas[name][1]}` })))))])
+	return list
+}
+function more(item) {
+	const box = el('div'), bar = el('div', { className: 'tabs' }), list = tabs(item)
+	const draw = () => {
+		box.querySelector('.panel')?.remove()
+		bar.replaceChildren(...list.map(([name, label, , attention]) => el('button', { className: attention ? 'warn' : '', ariaExpanded: String(tab === name), textContent: label, onclick: () => { tab = tab === name ? null : name; draw(); box.querySelector('.panel')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) } })))
+		const open = list.find(([name]) => name === tab)
+		if (open) box.append(el('div', { className: 'panel' }, item.impact && el('p', { className: 'impact', textContent: item.impact }), open[2]()))
+	}
+	box.append(bar); draw()
+	return box
+}
+/** How it was really done. Every row opens the code it talks about, read from git. */
+function how(item) {
+	const box = el('div')
+	for (const choice of item.decisions) {
+		const row = el('button', { className: `row ${choice.level}`, ariaExpanded: 'false' }, el('i', { className: 'dot' }), el('b', { textContent: ltr(choice.what) }),
+			el('p', { textContent: ltr([choice.instead && `${T.instead} ${choice.instead}`, choice.cost].filter(Boolean).join('. ')) }))
+		row.onclick = async () => {
+			const mine = row.ariaExpanded === 'true'
+			box.querySelector('pre')?.remove(); box.querySelectorAll('button').forEach((other) => { other.ariaExpanded = 'false' })
+			if (mine) return
+			row.ariaExpanded = 'true'
+			const rows = await (await fetch(`/api/code?${new URLSearchParams({ id: item.id, at: choice.at })}`)).json()
+			if (row.ariaExpanded !== 'true') return
+			row.after(el('pre', { dir: 'ltr' }, el('div', { className: 'at', textContent: choice.at }), ...(rows.length ? rows.map(([mark, , text]) => el('div', { className: mark === '+' ? 'add' : mark === '-' ? 'del' : '', textContent: `${mark} ${text.replaceAll('\t', '  ')}` })) : [T.nocode])))
+			row.nextSibling.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+		}
+		box.append(row)
+	}
+	return box
+}
+/** Who works right now, how far the round is, and a forecast: the estimates, corrected by how long earlier ones really took. */
+let watching = false, skew = 0
+function load() {
+	const pace = [...state.pace ?? []].sort((a, b) => a - b), slow = pace.length > 2 ? Math.min(4, Math.max(.5, pace[pace.length >> 1])) : 1
+	const agents = state.cards.filter((item) => item.work).map((item) => {
+		const need = item.work.minutes * slow, gone = (Date.now() / 1000 + skew - item.work.at) / 60
+		return { item, left: Math.ceil(need - gone), at: Math.min(95, Math.max(2, 100 * gone / need)) }
+	}).sort((a, b) => a.left - b.left)
+	const round = state.cards.filter((item) => !['idea', 'later', 'closed'].includes(item.status)), part = Math.floor(100 * round.filter((item) => item.status === 'merged').length / (round.length || 1))
+	const time = (left) => left > 1 ? T.left(left) : T.soon
+	$('run').style.setProperty('--done', `${part}%`)
+	watching &&= agents.length > 0
+	const button = $('load'), box = $('agents')
+	button.hidden = !round.length; button.className = agents.length ? 'busy' : ''; button.ariaExpanded = String(watching)
+	button.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><circle cx="10" cy="10" r="8" pathLength="100" stroke-dasharray="${part} 100"/></svg>`
+	button.append(el('b', { textContent: `${part}%` }), ...(agents.length ? [el('i'), T.agents(agents.length), el('span', { textContent: time(agents.at(-1).left) })] : []))
+	box.hidden = !watching
+	if (watching) box.replaceChildren(...agents.map(({ item, left, at }) => { const bar = el('i'); bar.style.setProperty('--at', `${at}%`); return el('button', { onclick: () => { watching = false; go(item.id) } }, el('b', { textContent: item.title || item.id }), el('small', { textContent: time(left) }), bar) }))
+}
+setInterval(() => { if (state.v >= 0) load() }, 10_000)
+addEventListener('click', (event) => { if (watching && !event.target.closest('#agents')) { watching = false; load() } })
+function render() {
+	T = WORDS[state.lang] ?? WORDS.en
+	document.documentElement.lang = state.lang; document.dir = state.lang === 'he' ? 'rtl' : 'ltr'
+	document.title = `(${state.cards.filter((item) => item.status === 'ready').length}) ${state.title || 'Review'}`
+	if (!card() && !listing) current = items()[0]?.id ?? null
+
+	const nav = $('nav'), list = items(), at = list.findIndex((item) => item.id === current)
+	nav.replaceChildren(el('i', { id: 'live', className: listening ? 'on' : '', title: listening ? T.listening : T.away }),
+		...Object.keys(GROUPS).filter((name) => name === 'ready' || name === group || items(name).length).map((name) => el('button', { ariaSelected: String(name === group), onclick: () => openGroup(name) }, T[name], el('sup', { textContent: items(name).length }))),
+		el('div', { className: 'end' }, el('button', { id: 'load', title: T.round, onclick: (event) => { event.stopPropagation(); watching = !watching; load() } }), ...Object.entries(T.kinds).map(([name, label]) => el('button', { ariaPressed: String(kind === name), textContent: label, onclick: () => pick(name) }))))
+
+	load()
+
+	const all = JSON.stringify([group, list, state.lang, marked, simple().length])
+	if (all !== drawnAll) { drawnAll = all; $('all').replaceChildren(bulk(), list.length ? el('div', { className: 'grid' }, ...list.map(tile)) : el('div', { className: 'empty', textContent: group === 'ready' ? T.clear : T.empty })) }
+	const shade = $('shade'), opening = shade.hidden && !listing
+	shade.hidden = listing; shade.className = full ? 'full' : ''; $('all').inert = $('top').inert = !listing
+	for (const [name, off, arrow] of [['prev', at < 1, '→←'], ['next', at < 0 || at === list.length - 1, '←→']]) Object.assign($(name), { disabled: off, title: T[name], textContent: arrow[document.dir === 'rtl' ? 0 : 1] })
+	$('close').title = T.close
+	if (opening) { $('modal').focus(); requestAnimationFrame(() => { if (!calm.matches) $('modal').animate([away(), { opacity: 1, offset: .5 }, {}], { duration: 340, easing: SPRING }) }) }
+
+	const item = listing ? null : card()
+	// Redraw the card only when it changed, so a running app keeps its state.
+	const key = JSON.stringify([item, state.facts?.[item?.id], full, T === WORDS.he])
+	if (key !== drawn) {
+		drawn = key
+		const scroll = $('scroll')
+		if (!item) { frames.clear(); scroll.replaceChildren() }
+		else {
+			const look = JSON.stringify([item.id, item.sha, item.visual, T === WORDS.he]), same = scroll.querySelector('.card')?.dataset.id === item.id
+			let body = scroll.querySelector('.card'), middle = body?.querySelector(':scope > .middle')
+			if (!same) { body = el('div', { className: 'card new' }, el('div'), middle = el('div', { className: 'middle' }), el('div')); body.dataset.id = item.id; scroll.replaceChildren(body) }
+			const top = [], bottom = []
+			top.push(el('header', {}, el('h2', { textContent: item.title || item.id }), el('small', {},
+				item.conflict && el('span', { className: 'bad', textContent: T.conflict }),
+				['fail', 'wait'].includes(item.ci) && el('span', { className: item.ci === 'fail' ? 'bad' : 'warn', textContent: T.ci[item.ci] }),
+				isIdea(item) && el('span', { textContent: `~${item.minutes} ${T.minutes}` }),
+				...(item.refs ?? []).map((ref) => el('a', { href: `https://github.com/thewh1teagle/vibe/issues/${ref}`, target: '_blank', rel: 'noreferrer', textContent: `#${ref}` })),
+				item.pr && el('a', { href: `https://github.com/thewh1teagle/vibe/pull/${item.pr}`, target: '_blank', rel: 'noreferrer', textContent: `#${item.pr}` }))),
+				el('p', { className: 'why', textContent: item.why ?? '' }))
+			if (middle.dataset.look !== look) {
+				frames.clear()
+				middle.dataset.look = look
+				middle.replaceChildren(item.visual && (item.visual.type !== 'app' || item.sha) ? visual(item) : el('div', { className: 'empty', textContent: T.preparing }))
+			}
+			middle.firstChild.classList.toggle('full', full)
+			frames.forEach((entry) => frame(entry.item, entry.side))
+			if (item.verdict) bottom.push(el('div', { className: `verdict ${item.verdict.level}` }, el('i', { className: 'dot' }), ltr(item.verdict.text)))
+			if (item.judged && item.judged !== item.sha) bottom.push(el('p', { className: 'warn', textContent: T.old }))
+			if (item.ask) bottom.push(el('div', { className: 'ask' }, el('b', { textContent: item.ask.q }), ...item.ask.options.map((option) => el('button', { className: item.ask.choice === option ? 'on' : '', textContent: option, onclick: once(() => act({ do: 'answer', id: item.id, choice: option })) }))))
+			if (item.visual) bottom.push(more(item))
+			body.firstChild.replaceChildren(...top); body.lastChild.replaceChildren(...bottom)
+			requestAnimationFrame(() => frames.forEach(place))
+		}
+	}
+	chat(item)
+	foot(item)
+	talk()
+}
+/** A Hebrew line that starts with a file name is still Hebrew. */
+const way = (text) => /[\u0590-\u07ff]/.test(text) ? 'rtl' : 'ltr'
+const bubble = (line) => el('p', { className: line.who, dir: way(line.text) }, line.image && el('a', { href: `/image/${line.image}`, target: '_blank' }, el('img', { src: `/image/${line.image}`, alt: '', onload: (event) => { const box = event.target.closest('#chat, .chat'); if (box) box.scrollTop = box.scrollHeight } })), line.text)
+/** A screenshot pasted or dropped into a text box waits above it and goes with the next message. */
+function takesImages(input) {
+	const take = async (files, event) => {
+		const file = [...files].find((one) => one.type.startsWith('image/'))
+		if (!file) return
+		event.preventDefault()
+		const bitmap = await createImageBitmap(file), scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height))
+		const canvas = el('canvas', { width: bitmap.width * scale, height: bitmap.height * scale })
+		canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+		const png = canvas.toDataURL('image/png')
+		show(png.length < 8e6 ? png : canvas.toDataURL('image/jpeg', .9))
+	}
+	const show = input.show = (data) => {
+		input.image = data; input.thumb?.remove(); input.thumb = null
+		if (data) { input.thumb = el('button', { className: 'thumb', title: T.drop, onclick: () => show(null) }, el('img', { src: data, alt: '' }), '✕'); input.before(input.thumb) }
+		input.focus()
+	}
+	input.onpaste = (event) => take(event.clipboardData.files, event)
+	input.ondrop = (event) => take(event.dataTransfer.files, event)
+	/** Sends what is in the box, and puts it back when that failed. */
+	input.send = async (body) => {
+		const text = input.value, image = input.image
+		if (!text.trim() && !image) return
+		input.value = ''; show(null)
+		if (!(await act({ ...body, text, ...(image ? { image } : {}) }))) { input.value = text; if (image) show(image) }
+	}
+}
+const talks = (item) => item && !['merged', 'closed', 'approved'].includes(item.status)
+/** Answers in one click, written for this card: with the agent's last answer, or on the card itself. The rest is typed. */
+function chips(item, lines, waiting) {
+	const offered = lines.at(-1)?.options, asked = lines.filter((line) => line.who === 'you').map((line) => line.text)
+	const list = offered ?? (waiting ? [] : (item.replies ?? []).filter((text) => !asked.includes(text)))
+	if (!list.length) return ''
+	return el('div', { className: 'options' }, ...list.map((text) => el('button', { textContent: text, onclick: once(() => act({ do: 'comment', id: item.id, text })) })),
+		el('button', { textContent: T.other, onclick: () => document.querySelector('footer textarea').focus() }))
+}
+/** The talk about this card. It stays with it, and waits while the agent works. */
+function chat(item) {
+	const box = $('chat'), lines = item?.thread ?? [], waiting = lines.at(-1)?.who === 'you' && !['merged', 'closed'].includes(item.status), key = JSON.stringify([item?.id, item?.status, item?.replies, lines, waiting, listening, state.unsent.includes(item?.id), state.lang])
+	if (box.dataset.key === key) return
+	box.dataset.key = key
+	box.replaceChildren(...lines.map((line) => bubble(line)), ...(waiting ? [el('p', { className: 'agent busy' }, el('i'), !listening && state.unsent.includes(item.id) ? T.queued : T.handling)] : []), ...(talks(item) ? [chips(item, lines, waiting)] : []))
+	box.scrollTop = box.scrollHeight
+}
+/** The talk about the whole round. A question opens it over whatever is on screen; a note only marks the button. */
+let talking = false, unread = false, heard = null
+function talk() {
+	const box = $('talk'), lines = state.talk ?? [], open = lines.some((line) => line.options && !line.choice)
+	if (heard !== null && lines.length < heard) heard = 0
+	if (heard === null) heard = lines.length
+	const fresh = lines.slice(heard).filter((line) => line.who === 'agent')
+	if (fresh.some((line) => line.options)) talking = true
+	unread = !talking && (unread || fresh.length > 0)
+	heard = lines.length
+	const opened = talking && box.hidden, end = () => { const list = box.querySelector('.chat'); if (list) list.scrollTop = list.scrollHeight }
+	if (box.hidden === talking) {
+		box.hidden = !talking; $('bubble').hidden = talking
+		const node = talking ? box : $('bubble')
+		node.style.transformOrigin = document.dir === 'rtl' ? 'bottom left' : 'bottom right'
+		if (!calm.matches) node.animate([{ opacity: 0, transform: talking ? 'translateY(12px) scale(.85)' : 'scale(.7)' }, {}], { duration: talking ? 300 : 200, easing: SPRING })
+	}
+	$('bubble').replaceChildren(...(open || unread ? [el('i')] : []), T.talk)
+	const waiting = lines.at(-1)?.who === 'you', key = JSON.stringify([lines, waiting, listening, state.unsent.includes(null), state.lang])
+	if (box.dataset.key === key) { if (opened) end(); return }
+	box.dataset.key = key
+	const typed = box.querySelector('textarea'), had = document.activeElement === typed
+	const input = typed ?? el('textarea')
+	if (!typed) takesImages(input)
+	input.placeholder = input.ariaLabel = T.write
+	input.onkeydown = async (event) => {
+		if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
+		event.preventDefault()
+		await input.send({ do: 'chat' })
+	}
+	const list = el('div', { className: 'chat' }, ...lines.flatMap((line, index) => [bubble(line),
+		...(line.options ? [el('div', { className: 'options' }, ...line.options.map((option) => el('button', { className: line.choice === option ? 'on' : '', disabled: Boolean(line.choice), textContent: option, onclick: once(() => { talking = false; void act({ do: 'reply', line: index, text: option }) }) })), !line.choice && el('button', { textContent: T.other, onclick: () => input.focus() }))] : [])]),
+		...(waiting ? [el('p', { className: 'agent busy' }, el('i'), !listening && state.unsent.includes(null) ? T.queued : T.handling)] : []))
+	box.replaceChildren(el('h3', {}, T.talk, el('button', { textContent: '✕', title: T.close, onclick: () => { talking = false; talk() } })), list, input.thumb ?? '', input)
+	end()
+	if (had) input.focus()
+}
+const nextUp = () => { const list = items(); return list[(list.findIndex((item) => item.id === current) + 1) % list.length] }
+/** What was typed on a card and not sent, until it is. */
+const drafts = new Map()
+function foot(item) {
+	const box = $('foot'), key = item ? `${item.id}|${item.status}|${item.sha}|${item.verdict?.level}|${item.conflict}|${blocker(item)?.id}|${state.unsent.includes(item.id)}|${state.lang}` : ''
+	if (box.dataset.key === key) return
+	const typed = box.querySelector('textarea'), before = box.dataset.key?.split('|')[0], same = before === item?.id
+	// Without the focus, the next letters typed would be shortcuts, and M merges.
+	const caret = same && typed && document.activeElement === typed ? [typed.selectionStart, typed.selectionEnd] : null
+	if (typed) drafts.set(before, { text: typed.value, image: typed.image })
+	box.dataset.key = key
+	box.replaceChildren()
+	if (!item) return
+	const draft = drafts.get(item.id)
+	const input = el('textarea', { placeholder: T.comment, ariaLabel: T.comment, value: draft?.text ?? '' })
+	takesImages(input)
+	const send = () => input.send({ do: 'comment', id: item.id })
+	input.onkeydown = (event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send() } if (event.key === 'Escape') input.blur() }
+	const can = ['ready', 'later', 'fixing'].includes(item.status) && item.sha && item.verdict && item.verdict.level !== 'stop'
+	const first = item.status === 'fixing' || item.conflict || blocker(item)
+	const merge = item.status === 'approved' ? el('button', { disabled: !state.unsent.includes(item.id), textContent: `${item.queued ? T.queuedUp : T.approved}${state.unsent.includes(item.id) ? ` · ${T.undo}` : ''}`, onclick: once(() => act({ do: 'undo', id: item.id })) })
+		: item.status === 'merged' ? el('span', { className: 'good', textContent: `✓ ${T.merged}` })
+		: el('button', { className: 'merge', disabled: !can, title: first ? T.approveHint : 'M', onclick: once(approve) }, !first ? T.merge : blocker(item) ? `${T.approve} · ${T.first} #${blocker(item).pr}` : T.approve)
+	const check = ['ready', 'later'].includes(item.status) && item.sha && el('button', { className: 'check', title: `${T.checkHint} (R)`, onclick: once(async () => { const next = nextUp(); if (await act({ do: 'check', id: item.id, text: T.check })) { if (next && next.id !== item.id) go(next.id); else close() } }) }, T.check)
+	const start = el('button', { className: 'merge', title: 'M', onclick: once(() => act({ do: 'start', id: item.id })) }, T.start)
+	box.append(isIdea(item) && ['idea', 'later'].includes(item.status) ? start : isIdea(item) ? '' : merge, !isIdea(item) && check || '', input, el('button', { onclick: send }, T.send))
+	if (['ready', 'later', 'idea'].includes(item.status)) box.append(el('button', { className: 'later', onclick: () => { const next = nextUp(); void act({ do: 'later', id: item.id }); if (next && item.status === 'ready') go(next.id) } }, item.status === 'later' ? (isIdea(item) ? T.idea : T.ready) : T.later))
+	if (draft?.image) { const focused = document.activeElement; input.show(draft.image); input.blur(); focused?.focus({ preventScroll: true }) }
+	if (caret) { input.focus({ preventScroll: true }); input.setSelectionRange(...caret) }
+}
+async function approve() {
+	const item = card(), next = nextUp()
+	if (await act({ do: 'merge', id: item.id, sha: item.sha })) { if (next && next.id !== item.id) go(next.id); else close() }
+}
+addEventListener('keydown', (event) => {
+	if (event.key === 'Escape' && watching) { watching = false; return load() }
+	if (event.key === 'Escape' && talking && !event.defaultPrevented) { talking = false; return talk() }
+	if (event.key === 'Escape' && !listing && !/TEXTAREA/.test(event.target.tagName)) return close()
+	if (/TEXTAREA|INPUT/.test(event.target.tagName) || event.metaKey || event.ctrlKey || event.altKey) return
+	const key = event.code
+	if (listing && key !== 'KeyF') return
+	if (event.repeat && !key.startsWith('Arrow')) return // a key held down is one press
+	if (key === 'KeyM') document.querySelector('.merge:not(:disabled)')?.click()
+	else if (key === 'KeyR') document.querySelector('footer .check')?.click()
+	else if (key === 'KeyC') { event.preventDefault(); document.querySelector('footer textarea')?.focus() }
+	else if (key === 'KeyL') document.querySelector('footer .later')?.click()
+	else if (/^Digit[1-4]$/.test(key)) document.querySelectorAll('.tabs button')[key.slice(5) - 1]?.click()
+	else if (key === 'KeyF') { const names = Object.keys(T.kinds); pick(names[(names.indexOf(kind) + 1) % names.length]) }
+	else if (key === 'KeyZ') { full = !full; render() }
+	else if (['ArrowLeft', 'ArrowRight'].includes(key)) step((key === 'ArrowRight') === (document.dir === 'rtl') ? -1 : 1)
+})
+$('shade').onclick = (event) => { if (event.target === $('shade')) close() }
+/** A click anywhere else, or Escape from anywhere, puts the talk away. What was typed stays. */
+addEventListener('pointerdown', (event) => { if (talking && !$('talk').contains(event.target) && event.target !== $('bubble')) { talking = false; talk() } })
+addEventListener('blur', () => setTimeout(() => { if (talking && document.activeElement?.tagName === 'IFRAME') { talking = false; talk() } }))
+$('bubble').onclick = () => { talking = true; talk(); $('talk').querySelector('textarea').focus() }
+$('close').onclick = close; $('prev').onclick = () => step(-1); $('next').onclick = () => step(1)
+void poll(); setInterval(poll, 1000)
+</script>
+</body>
+</html>

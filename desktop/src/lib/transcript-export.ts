@@ -1,5 +1,5 @@
 import type { TextFormat } from '~/components/format-select'
-import { formatTimestamp, speakerName, type Segment, type SpeakerNames } from '~/lib/transcript'
+import { formatTimestamp, speakerName, unknownSpeaker, type Segment, type SpeakerNames } from '~/lib/transcript'
 import { linesForExport, type LinesMode } from '~/lib/transcript-grouping'
 
 export type TranscriptExportContent = 'transcript' | 'summary' | 'both'
@@ -46,10 +46,13 @@ function chosenSpeakerName(segment: Segment, options: TranscriptExportOptions) {
 	return name || undefined
 }
 
-export function segmentMetadata(segment: Segment, options: TranscriptExportOptions) {
+export function segmentMetadata(segment: Segment, options: TranscriptExportOptions, previous?: Segment) {
 	const time = options.showTimestamps ? timestamp(segment.start, segment.stop) : ''
 	const directionalTime = time && options.direction === 'rtl' ? `\u2066${time}\u2069` : time
-	return [directionalTime, speaker(segment, options)].filter(Boolean).join(' · ')
+	let name = speaker(segment, options)
+	if (previous && (previous.speaker ?? null) === (segment.speaker ?? null)) name = ''
+	else if (options.showSpeakers && previous?.speaker != null && segment.speaker == null) name = unknownSpeaker(options.speakerLabel)
+	return [directionalTime, name].filter(Boolean).join(' · ')
 }
 
 function sectioned(transcript: string, summary: string, options: TranscriptExportOptions, heading: (value: string) => string) {
@@ -58,10 +61,11 @@ function sectioned(transcript: string, summary: string, options: TranscriptExpor
 	return `${heading('Transcript')}\n\n${transcript}\n\n${heading('Summary')}\n\n${summary}`
 }
 
-function serializeText(segments: Segment[], summary: string, options: TranscriptExportOptions) {
+/** With `speakerOnChange`, lines that follow one by the same speaker do not repeat the name. */
+function serializeText(segments: Segment[], summary: string, options: TranscriptExportOptions, speakerOnChange = false) {
 	const transcript = segments
-		.map((segment) => {
-			const metadata = segmentMetadata(segment, options)
+		.map((segment, index) => {
+			const metadata = segmentMetadata(segment, options, speakerOnChange ? segments[index - 1] : undefined)
 			return `${metadata ? `${metadata}\n` : ''}${segment.text.trim()}`
 		})
 		.join('\n\n')
@@ -234,6 +238,6 @@ export function serializeTranscriptExport(format: TextFormat, segments: Segment[
 		case 'pdf':
 			return serializeDocumentPreview(segments, normalizedSummary, options)
 		case 'normal':
-			return serializeText(segments, normalizedSummary, options)
+			return serializeText(segments, normalizedSummary, options, true)
 	}
 }
