@@ -12,7 +12,7 @@
 	--text: light-dark(#111113, #f2f2f3); --dim: light-dark(#6e6e76, #8f8f98); --ink: light-dark(#111113, #fff); --paper: light-dark(#fff, #0c0c0d);
 	--good: light-dark(#1a7f4b, #4cc38a); --warn: light-dark(#a15c00, #f0b456); --bad: light-dark(#c62f2f, #ff7b72); --mark: #ff5c38; }
 * { box-sizing: border-box; }
-body { margin: 0; height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--bg); color: var(--text); font: 14px/1.5 Inter, -apple-system, 'Segoe UI', system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow: hidden; }
+body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 14px/1.5 Inter, -apple-system, 'Segoe UI', system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow: hidden; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: start; }
 :focus-visible { outline: 2px solid color-mix(in srgb, var(--ink) 55%, transparent); outline-offset: 2px; }
 a { color: inherit; text-decoration: none; } a:hover { color: var(--text); }
@@ -20,7 +20,7 @@ a { color: inherit; text-decoration: none; } a:hover { color: var(--text); }
 .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
 .dot { flex: none; width: 7px; height: 7px; border-radius: 9px; background: var(--level, var(--line)); }
 
-nav { display: flex; align-items: center; gap: 4px; padding: 14px 48px; border-bottom: 1px solid var(--line); }
+nav { flex: none; display: flex; align-items: center; gap: 4px; padding: 14px 48px; border-bottom: 1px solid var(--line); }
 nav button { padding: 7px 14px; border-radius: 9px; color: var(--dim); font-size: 15px; white-space: nowrap; } nav button:hover { color: var(--text); }
 nav button[aria-selected=true] { background: var(--hover); color: var(--text); font-weight: 500; } nav button sup { font-size: 12px; font-weight: 400; color: var(--dim); margin-inline-start: 6px; vertical-align: 1px; font-variant-numeric: tabular-nums; }
 #live { width: 7px; height: 7px; border-radius: 9px; background: var(--warn); margin-inline-end: 12px; } #live.on { background: var(--good); }
@@ -40,7 +40,7 @@ nav .end { margin-inline-start: auto; display: flex; align-items: center; gap: 2
 .grid .why { font-size: 16px; margin: 8px 0 12px; } .grid b { font-size: 17px; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; } .grid p:not(.why) { margin: 6px 0 14px; color: var(--dim); font-size: 13.5px; }
 .grid small { display: flex; align-items: center; gap: 8px; margin-top: auto; font-size: 12.5px; color: var(--dim); }
 
-#all { overflow: auto; padding: 30px 48px; min-height: 0; }
+#all { flex: 1; overflow: auto; padding: 30px 48px; min-height: 0; }
 /* One card, above the others: they stay in sight and in place. */
 #shade { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; gap: 14px; padding: 72px 20px 32px; background: light-dark(#0004, #0008); animation: show .28s ease-out; } #shade[hidden] { display: none; }
 @keyframes show { from { opacity: 0; } }
@@ -99,14 +99,13 @@ footer button { height: 44px; padding: 0 18px; border-radius: 12px; color: var(-
 #talk { position: fixed; bottom: 24px; inset-inline-end: 24px; z-index: 20; display: flex; flex-direction: column; width: min(300px, calc(100vw - 32px)); max-height: min(340px, calc(100vh - 48px)); font-size: 13.5px; border-radius: 16px; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 30px 80px -16px #000c;  } #talk[hidden] { display: none; }
 #talk h3 { display: flex; align-items: center; margin: 0; padding: 9px 14px; font-size: 13.5px; font-weight: 600; border-bottom: 1px solid var(--line); } #talk h3 button { margin-inline-start: auto; width: 30px; height: 30px; margin-block: -5px; border-radius: 9px; text-align: center; color: var(--dim); } #talk h3 button:hover { background: var(--hover); }
 #talk .chat { flex: 1; max-height: none; border: 0; padding: 12px 14px; } #talk .chat p { padding: 7px 12px; border-radius: 13px; } #talk .chat p { max-width: 90%; } .chat .options, #chat .options { align-self: flex-end; display: flex; flex-wrap: wrap; gap: 6px; max-width: 90%; } .chat .options button, #chat .options button { padding: 6px 11px; border-radius: 11px; box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; } .chat .options button:hover, #chat .options button:hover { background: var(--hover); } .chat .options button.on { background: var(--ink); color: var(--paper); } .chat .options button:disabled:not(.on) { opacity: .4; }
-#talk textarea { height: 38px; padding: 8px 12px; margin: 2px 12px 12px; } #talk.asks { width: min(360px, calc(100vw - 32px)); max-height: min(520px, calc(100vh - 48px)); }
-/* What waits for an answer stays above the talk, however long the talk gets. */
-#talk.asks .chat { flex: 1 1 90px; min-height: 90px; } #asks { flex: 0 0 auto; max-height: min(330px, calc(100vh - 240px)); overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-bottom: 1px solid var(--line); }
-#asks section { flex: none; display: flex; flex-direction: column; gap: 7px; padding: 11px 12px; border-radius: 13px; background: var(--soft); box-shadow: inset 0 0 0 1px var(--line); } #asks section.on { box-shadow: inset 0 0 0 2px var(--dim); }
-#asks b { font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; } #asks small { color: var(--dim); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; } #asks .clip { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; cursor: pointer; }
-#asks .from { align-self: flex-start; color: var(--dim); font-size: 12px; } #asks .from:hover { color: var(--text); } #asks div { display: flex; flex-wrap: wrap; gap: 6px; } #asks div button { padding: 6px 11px; border-radius: 11px; box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; text-align: start; } #asks div button:hover { background: var(--hover); } #asks div .pick { background: var(--ink); color: var(--paper); } #asks div .pick:hover { background: var(--ink); opacity: .88; }
-.count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--mark); color: #fff; font-size: 12px; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; } #talk h3 .count { margin-inline-start: 8px; }
-#talk .to { display: flex; align-items: center; gap: 8px; margin: 6px 12px 4px; color: var(--dim); font-size: 12.5px; } #talk .to span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#talk textarea { height: 38px; padding: 8px 12px; margin: 2px 12px 12px; }
+/* One open question at a time, above the cards. Over an open card it is only a small mark at the top. */
+#ask { flex: none; box-sizing: border-box; display: flex; align-items: center; flex-wrap: wrap; gap: 10px 20px; width: min(1240px, calc(100% - 96px)); margin: 22px auto 0; padding: 13px 18px; border-radius: 14px; background: var(--soft); } #ask[hidden] { display: none; }
+#ask > div { flex: 1 1 260px; min-width: 0; } #ask b { font-size: 15.5px; font-weight: 600; } #ask b::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-inline-end: 10px; border-radius: 9px; background: var(--mark); vertical-align: 1px; } #ask p { margin: 3px 0 0; padding-inline-start: 18px; color: var(--dim); font-size: 13.5px; line-height: 1.45; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+#ask nav { padding: 0; border: 0; gap: 6px; flex-wrap: wrap; } #ask nav button { height: 34px; padding: 0 14px; border-radius: 10px; font-size: 14px; font-weight: 500; color: var(--text); box-shadow: inset 0 0 0 1px var(--line); } #ask nav button:hover { background: var(--hover); } #ask nav .pick, #ask nav .pick:hover { background: var(--ink); color: var(--paper); } #ask nav .bare { box-shadow: none; color: var(--dim); padding: 0 9px; font-weight: 400; font-variant-numeric: tabular-nums; }
+#ask input { width: 260px; height: 34px; padding: 0 13px; font: inherit; font-size: 14px; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; outline: 0 !important; } #ask input:focus { border-color: var(--dim); }
+#asked { position: fixed; top: 19px; left: 50%; translate: -50% 0; z-index: 10; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 14px; border-radius: 16px; background: var(--ink); color: var(--paper); font-size: 13px; font-weight: 600; animation: in .2s ease-out; } #asked::before { content: ''; width: 8px; height: 8px; border-radius: 9px; background: var(--mark); } #asked[hidden] { display: none; }
 .bulk { display: flex; gap: 8px; max-width: 1240px; margin: 0 auto 18px; } .bulk button { height: 40px; padding: 0 18px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; } .bulk button:hover { background: var(--hover); } .bulk .yes, .bulk .yes:hover { background: var(--ink); color: var(--paper); font-weight: 600; } .grid .marked { box-shadow: 0 0 0 2px var(--good); }
 .chat img, #chat img { display: block; max-width: 220px; max-height: 140px; border-radius: 8px; margin-bottom: 4px; } .thumb { position: relative; flex: none; align-self: flex-start; display: flex; align-items: center; gap: 8px; color: var(--dim); } .thumb img { height: 44px; max-width: 90px; object-fit: cover; border-radius: 8px; } #talk .thumb { margin: 4px 12px 6px; }
 footer .check { color: var(--text); box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap; }
@@ -120,16 +119,17 @@ footer .merge { background: var(--ink); color: var(--paper); font-weight: 600; p
 <body>
 <div id="top"><nav id="nav"></nav><div id="run"></div></div>
 <aside id="agents" hidden></aside>
+<section id="ask" hidden></section>
 <main id="all"></main>
 <div id="shade" hidden><button id="prev"></button><section id="modal" role="dialog" aria-modal="true" tabindex="-1"><button id="close">✕</button><div id="scroll"></div><div id="chat" aria-live="polite"></div><footer id="foot"></footer></section><button id="next"></button></div>
-<aside id="talk" hidden></aside><button id="bubble"></button>
+<button id="asked" hidden></button><aside id="talk" hidden></aside><button id="bubble"></button>
 <script>
 const WORDS = {
-	en: { agents: (n) => n === 1 ? '1 agent' : `${n} agents`, left: (n) => `~${n} min`, soon: 'almost there', round: 'Merged this round, agents at work, and when the last one should finish', drop: 'Remove the image', asks: 'Open questions', pick: 'Advised', own: 'Your answer…', other: '✏️ Other…', bulk: (n) => `Approve the ${n} simple ones`, sure: (n) => `Approve these ${n}?`, cancel: 'Cancel', before: 'Before', after: 'After', ready: 'To review', busy: 'In progress', merged: 'Merged', done: 'Done', approve: 'Approve', approveHint: 'The agent merges it as soon as it can: after the PR below it, a conflict or a fix', queuedUp: 'Approved, merged when it is its turn', write: 'Write to the agent', check: 'Check & merge', checkHint: 'Another agent reviews it, fixes what it finds, and then it is merged', close: 'Close', next: 'Next', prev: 'Previous', empty: 'Nothing here',  answered: 'Answered', handling: 'The agent is on it', queued: 'The agent will see this when it is back', first: 'After', kinds: { all: 'All', feat: 'Features', fix: 'Fixes' }, later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to the agent',
+	en: { agents: (n) => n === 1 ? '1 agent' : `${n} agents`, left: (n) => `~${n} min`, soon: 'almost there', round: 'Merged this round, agents at work, and when the last one should finish', drop: 'Remove the image', asks: (n) => n === 1 ? 'A question for you' : `${n} questions for you`, pick: 'Advised', own: 'Your answer…', open: 'Open the card', other: '✏️ Other…', bulk: (n) => `Approve the ${n} simple ones`, sure: (n) => `Approve these ${n}?`, cancel: 'Cancel', before: 'Before', after: 'After', ready: 'To review', busy: 'In progress', merged: 'Merged', done: 'Done', approve: 'Approve', approveHint: 'The agent merges it as soon as it can: after the PR below it, a conflict or a fix', queuedUp: 'Approved, merged when it is its turn', write: 'Write to the agent', check: 'Check & merge', checkHint: 'Another agent reviews it, fixes what it finds, and then it is merged', close: 'Close', next: 'Next', prev: 'Previous', empty: 'Nothing here',  answered: 'Answered', handling: 'The agent is on it', queued: 'The agent will see this when it is back', first: 'After', kinds: { all: 'All', feat: 'Features', fix: 'Fixes' }, later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to the agent',
 		listening: 'The agent gets your clicks', away: 'The agent is busy, clicks are kept', loading: 'Starting the app…', full: 'Whole window', zoom: 'Zoom in', clear: 'Nothing is waiting for you', preparing: 'The agent is still working on this one',
 		library: 'New dependency', decision: 'Decision', data: 'User data', deploy: 'Goes live on merge', risk: 'Risk', conflict: 'Conflict', instead: 'Instead of', decisions: 'Decisions', questions: 'Questions', checked: 'Tested', of: '/', nocode: 'These lines did not change', old: 'The code changed since it was judged', levels: { ok: 'Nothing surprising', look: 'Worth a look', stop: 'Do not merge' },
 		areas: { ui: 'UI', rust: 'Rust', engine: 'Engine', website: 'Website', ci: 'CI', tests: 'Tests', other: 'Other' }, alarms: { library: 'New library', permission: 'Permission', unsafe: 'unsafe', setting: 'New setting', network: 'Address' }, ci: { ok: 'CI passed', fail: 'CI failed', wait: 'CI running', none: '' }, you: 'You', agent: 'Agent', talk: 'Chat', stale: 'This card changed. Look again.', failed: 'The board did not answer, so this was not sent.' },
-	he: { agents: (n) => n === 1 ? 'סוכן אחד' : `${n} סוכנים`, left: (n) => `~${n} דק׳`, soon: 'עוד רגע', round: 'כמה כבר מוזג, כמה סוכנים עובדים, ומתי האחרון צפוי לסיים', drop: 'להסיר את התמונה', asks: 'שאלות פתוחות', pick: 'מומלץ', own: 'התשובה שלך…', other: '✏️ אחר…', bulk: (n) => `לאשר את ${n} הפשוטים`, sure: (n) => `לאשר את ${n} המסומנים?`, cancel: 'ביטול', before: 'לפני', after: 'אחרי', ready: 'לביקורת', busy: 'בעבודה', merged: 'מוזג', done: 'הסתיים', approve: 'לאשר', approveHint: 'הסוכן ימזג לבד ברגע שאפשר: אחרי ה-PR שלפניו, התנגשות או תיקון', queuedUp: 'אושר. ימוזג לבד בתורו', write: 'לכתוב לסוכן', check: 'בדוק ומזג', checkHint: 'סוכן נוסף עובר, מתקן אם צריך, ואז זה ממוזג', close: 'סגירה', next: 'הבא', prev: 'הקודם', empty: 'אין כאן כלום',  answered: 'התקבלה תשובה', handling: 'הסוכן מטפל בזה', queued: 'הסוכן יראה את זה כשיחזור', first: 'אחרי', kinds: { all: 'הכול', feat: 'פיצ׳רים', fix: 'תיקונים' }, later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה לסוכן',
+	he: { agents: (n) => n === 1 ? 'סוכן אחד' : `${n} סוכנים`, left: (n) => `~${n} דק׳`, soon: 'עוד רגע', round: 'כמה כבר מוזג, כמה סוכנים עובדים, ומתי האחרון צפוי לסיים', drop: 'להסיר את התמונה', asks: (n) => n === 1 ? 'שאלה אחת בשבילך' : `${n} שאלות בשבילך`, pick: 'מומלץ', own: 'התשובה שלך…', open: 'לפתוח את הכרטיס', other: '✏️ אחר…', bulk: (n) => `לאשר את ${n} הפשוטים`, sure: (n) => `לאשר את ${n} המסומנים?`, cancel: 'ביטול', before: 'לפני', after: 'אחרי', ready: 'לביקורת', busy: 'בעבודה', merged: 'מוזג', done: 'הסתיים', approve: 'לאשר', approveHint: 'הסוכן ימזג לבד ברגע שאפשר: אחרי ה-PR שלפניו, התנגשות או תיקון', queuedUp: 'אושר. ימוזג לבד בתורו', write: 'לכתוב לסוכן', check: 'בדוק ומזג', checkHint: 'סוכן נוסף עובר, מתקן אם צריך, ואז זה ממוזג', close: 'סגירה', next: 'הבא', prev: 'הקודם', empty: 'אין כאן כלום',  answered: 'התקבלה תשובה', handling: 'הסוכן מטפל בזה', queued: 'הסוכן יראה את זה כשיחזור', first: 'אחרי', kinds: { all: 'הכול', feat: 'פיצ׳רים', fix: 'תיקונים' }, later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה לסוכן',
 		listening: 'הסוכן מקבל את הלחיצות', away: 'הסוכן עסוק, הלחיצות נשמרות', loading: 'מפעיל את האפליקציה…', full: 'כל החלון', zoom: 'התקרבות', clear: 'שום דבר לא מחכה לך', preparing: 'הסוכן עדיין עובד על זה',
 		library: 'ספרייה חדשה', decision: 'החלטה', data: 'נתוני משתמשים', deploy: 'עולה לאוויר במיזוג', risk: 'סיכון', conflict: 'קונפליקט', instead: 'במקום', decisions: 'החלטות', questions: 'שאלות', checked: 'נבדק', of: '/', nocode: 'השורות האלה לא השתנו', old: 'הקוד השתנה מאז הביקורת', levels: { ok: 'אין הפתעות', look: 'שווה מבט', stop: 'לא למזג' },
 		areas: { ui: 'UI', rust: 'Rust', engine: 'מנוע', website: 'אתר', ci: 'CI', tests: 'בדיקות', other: 'אחר' }, alarms: { library: 'ספרייה חדשה', permission: 'הרשאה', unsafe: 'unsafe', setting: 'הגדרה חדשה', network: 'כתובת' }, ci: { ok: 'CI עבר', fail: 'CI נכשל', wait: 'CI רץ', none: '' }, you: 'אתה', agent: 'סוכן', talk: 'צ׳אט', stale: 'הכרטיס השתנה. כדאי להסתכל שוב.', failed: 'הלוח לא ענה, אז זה לא נשלח.' },
@@ -446,6 +446,7 @@ function render() {
 	}
 	chat(item)
 	foot(item)
+	ask()
 	talk()
 }
 /** A Hebrew line that starts with a file name is still Hebrew. */
@@ -506,25 +507,43 @@ function asks() {
 	}
 	return list
 }
-function question(one, input) {
-	const long = one.text.length > 110
-	return el('section', { className: answering === one.key ? 'on' : '', dir: way(one.text) },
-		one.from && el('button', { className: 'from', textContent: `${one.from} ↗`, onclick: () => { talking = false; go(one.id) } }),
-		el(long ? 'small' : 'b', { className: long ? 'clip' : '', textContent: ltr(one.text), onclick: (event) => event.target.classList.remove('clip') }),
-		one.why && el('small', { textContent: ltr(one.why) }),
-		el('div', {}, ...one.options.map((text) => el('button', { className: text === one.pick ? 'pick' : '', title: text === one.pick ? T.pick : '', textContent: text, onclick: once(async () => { if (await act(one.body(text, false)) && !asks().length) { talking = false; talk() } }) })),
-			el('button', { textContent: T.other, onclick: () => { answering = one.key; talk(); input.focus() } })))
+/** One question at a time, with its answers beside it. The answer stays in the talk. */
+let turn = 0, typing = null, asking = null
+function ask() {
+	const box = $('ask'), open = asks(), one = open[turn %= open.length || 1]
+	$('asked').hidden = listing || !open.length; $('asked').textContent = T.asks(open.length)
+	box.hidden = !one
+	if (!one) { box.dataset.key = asking = ''; return }
+	if (typing !== one.key) typing = null
+	const key = JSON.stringify([one, typing, turn, open.length, state.lang])
+	if (box.dataset.key === key) return
+	box.dataset.key = key
+	const answer = (text, typed) => { typing = null; return act(one.body(text, typed)) }
+	const input = typing && el('input', { placeholder: T.own, ariaLabel: T.own, onkeydown: async (event) => {
+		if (event.key === 'Escape') { event.stopPropagation(); typing = null; return ask() }
+		const text = input.value.trim()
+		if (event.key !== 'Enter' || event.isComposing || !text) return
+		if (!(await answer(text, true))) { typing = one.key; ask(); $('ask').querySelector('input').value = text }
+	} })
+	box.replaceChildren(
+		el('div', { dir: way(one.from ?? one.text) }, el('b', { textContent: ltr(one.from ?? one.text) }), (one.from ? one.text : one.why) && el('p', { textContent: ltr(one.from ? one.text : one.why), title: one.from ? one.text : '' })),
+		el('nav', {}, ...(input ? [input, el('button', { className: 'bare', textContent: '✕', title: T.cancel, onclick: () => { typing = null; ask() } })] : [
+			...one.options.map((text) => el('button', { className: text === one.pick ? 'pick' : '', title: text === one.pick ? T.pick : '', textContent: text, onclick: once(() => answer(text, false)) })),
+			el('button', { className: 'bare', textContent: '✏️', title: T.other, ariaLabel: T.other, onclick: () => { typing = one.key; ask() } }),
+			one.id && el('button', { className: 'bare', textContent: '↗', title: T.open, ariaLabel: T.open, onclick: () => go(one.id) }),
+			open.length > 1 && el('button', { className: 'bare', textContent: `${turn + 1}/${open.length} ${document.dir === 'rtl' ? '‹' : '›'}`, title: T.next, onclick: () => { turn++; ask() } })])))
+	input?.focus()
+	if (asking !== one.key && !calm.matches) box.firstChild.animate([{ opacity: 0, transform: 'translateY(6px)' }, {}], { duration: 260, easing: SPRING })
+	asking = one.key
 }
-/** The talk about the whole round. A question opens it over whatever is on screen; a note only marks the button. */
-let talking = false, unread = false, heard = null, answering = null
+$('asked').onclick = () => close()
+/** The talk about the whole round. A note only marks the button. */
+let talking = false, unread = false, heard = null
 function talk() {
-	const box = $('talk'), lines = state.talk ?? [], open = asks(), to = open.find((one) => one.key === answering)
-	if (!to) answering = null
+	const box = $('talk'), lines = state.talk ?? []
 	if (heard !== null && lines.length < heard) heard = 0
 	if (heard === null) heard = lines.length
-	const fresh = lines.slice(heard).filter((line) => line.who === 'agent' && !line.choice && !line.closed)
-	if (fresh.some((line) => line.options)) talking = true
-	unread = !talking && (unread || fresh.length > 0)
+	unread = !talking && (unread || lines.slice(heard).some((line) => line.who === 'agent' && !line.options))
 	heard = lines.length
 	const opened = talking && box.hidden, end = () => { const list = box.querySelector('.chat'); if (list) list.scrollTop = list.scrollHeight }
 	if (box.hidden === talking) {
@@ -533,28 +552,22 @@ function talk() {
 		node.style.transformOrigin = document.dir === 'rtl' ? 'bottom left' : 'bottom right'
 		if (!calm.matches) node.animate([{ opacity: 0, transform: talking ? 'translateY(12px) scale(.85)' : 'scale(.7)' }, {}], { duration: talking ? 300 : 200, easing: SPRING })
 	}
-	const count = () => el('span', { className: 'count', textContent: open.length, title: T.asks })
-	$('bubble').replaceChildren(...(open.length ? [count()] : unread ? [el('i')] : []), open.length ? T.asks : T.talk)
-	const last = lines.at(-1), waiting = last?.who === 'you' || Boolean(last?.choice), key = JSON.stringify([lines, open, answering, waiting, listening, state.unsent.includes(null), state.lang])
+	$('bubble').replaceChildren(...(unread ? [el('i')] : []), T.talk)
+	const last = lines.at(-1), waiting = last?.who === 'you' || Boolean(last?.choice), key = JSON.stringify([lines, waiting, listening, state.unsent.includes(null), state.lang])
 	if (box.dataset.key === key) { if (opened) end(); return }
 	box.dataset.key = key
-	const typed = box.querySelector('textarea'), had = document.activeElement === typed, at = $('asks')?.scrollTop ?? 0
+	const typed = box.querySelector('textarea'), had = document.activeElement === typed
 	const input = typed ?? el('textarea')
 	if (!typed) takesImages(input)
-	input.placeholder = input.ariaLabel = to ? T.own : T.write
+	input.placeholder = input.ariaLabel = T.write
 	input.onkeydown = async (event) => {
-		if (event.key === 'Escape' && answering) { event.preventDefault(); answering = null; return talk() }
 		if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
 		event.preventDefault()
-		await input.send(to ? to.body(input.value, true) : { do: 'chat' })
+		await input.send({ do: 'chat' })
 	}
 	const list = el('div', { className: 'chat' }, ...lines.filter((line) => !line.gone && (!line.options || line.choice || line.closed)).flatMap((line) => [bubble(line), ...(line.choice ? [bubble({ who: 'you', text: line.choice })] : [])]),
 		...(waiting ? [el('p', { className: 'agent busy' }, el('i'), !listening && state.unsent.includes(null) ? T.queued : T.handling)] : []))
-	box.classList.toggle('asks', open.length > 0)
-	box.replaceChildren(el('h3', {}, open.length ? T.asks : T.talk, open.length > 0 && count(), el('button', { textContent: '✕', title: T.close, onclick: () => { talking = false; talk() } })),
-		open.length ? el('div', { id: 'asks' }, ...open.map((one) => question(one, input))) : '', list,
-		to ? el('div', { className: 'to' }, el('button', { textContent: '✕', title: T.cancel, onclick: () => { answering = null; talk(); input.focus() } }), el('span', { textContent: `↩ ${to.text}`, dir: way(to.text) })) : '', input.thumb ?? '', input)
-	if ($('asks')) $('asks').scrollTop = at
+	box.replaceChildren(el('h3', {}, T.talk, el('button', { textContent: '✕', title: T.close, onclick: () => { talking = false; talk() } })), list, input.thumb ?? '', input)
 	end()
 	if (had) input.focus()
 }

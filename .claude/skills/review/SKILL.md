@@ -123,8 +123,8 @@ once. Clicks made meanwhile are kept.
 
 The user looks at the board, not at the session. Ask every question that matters there, with the answers as
 buttons: `board.py ask "Split transcribe.rs?" "Split at the end" "Leave it" --why "It passed 700 lines"`. Your advice is
-the first answer. It opens over whatever is on screen, then stays at the top of the talk, and its number on the button,
-until it is answered; the answer comes as a `reply` with the `question`, in their own words if they typed it. Answers
+the first answer. It stays above the cards, one question at a time, until it is answered, and the answer is kept in the
+talk; it comes as a `reply` with the `question`, in their own words if they typed it. Answers
 offered on a card are listed there too. When something settles a question elsewhere: `board.py answered "transcribe.rs"`.
 `board.py show` ends with what is open. `say` is for notes only.
 
