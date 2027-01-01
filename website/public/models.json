@@ -15,6 +15,108 @@
 				"url": "https://huggingface.co/openai/whisper-large-v3-turbo"
 			},
 			"license": "MIT",
+			"accuracy": [
+				{
+					"source": {
+						"name": "ivrit.ai leaderboard",
+						"url": "https://leaderboard.ivrit.ai"
+					},
+					"tests": [
+						"eval-d1",
+						"Reversim",
+						"eval-whatsapp",
+						"HUJI"
+					],
+					"ourAverage": true,
+					"speech": "mixed",
+					"unit": "words",
+					"errors": {
+						"he": 19.8
+					}
+				},
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"tests": [
+						"Private (conversational)"
+					],
+					"speech": "natural",
+					"unit": "words",
+					"errors": {
+						"en": 15.95
+					}
+				},
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"tests": [
+						"Voice Arena Monsoon",
+						"Voice Arena Private",
+						"Vaani"
+					],
+					"speech": "natural",
+					"unit": "words",
+					"errors": {
+						"hi": 39.5
+					}
+				},
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"tests": [
+						"ESLO Telephony",
+						"Accueil UBS"
+					],
+					"ourAverage": true,
+					"speech": "phone",
+					"unit": "words",
+					"errors": {
+						"fr": 27.56
+					}
+				},
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"tests": [
+						"FLEURS"
+					],
+					"speech": "read",
+					"unit": "words",
+					"errors": {
+						"de": 3.67,
+						"es": 2.72,
+						"it": 3.3,
+						"nl": 4.95,
+						"pl": 5.3,
+						"pt": 3.77,
+						"tr": 4.14,
+						"vi": 8.65
+					}
+				},
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"tests": [
+						"FLEURS"
+					],
+					"speech": "read",
+					"unit": "characters",
+					"errors": {
+						"ko": 4.51,
+						"zh": 4.84
+					}
+				}
+			],
 			"url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin",
 			"mirrors": [
 				"https://huggingface.co/vibe-app/whisper-large-v3-turbo-gguf/resolve/main/ggml-large-v3-turbo.bin",
@@ -105,6 +207,26 @@
 				"url": "https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ggml"
 			},
 			"license": "Apache-2.0",
+			"accuracy": [
+				{
+					"source": {
+						"name": "ivrit.ai leaderboard",
+						"url": "https://leaderboard.ivrit.ai"
+					},
+					"tests": [
+						"eval-d1",
+						"Reversim",
+						"eval-whatsapp",
+						"HUJI"
+					],
+					"ourAverage": true,
+					"speech": "mixed",
+					"unit": "words",
+					"errors": {
+						"he": 14.9
+					}
+				}
+			],
 			"url": "https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ggml/resolve/main/ggml-model.bin",
 			"size": 1624555275,
 			"sha256": "c8090411113357097bfafc2b8e228ec1639fa7f5fe4ecb5d054ac0ccef8641b1",
@@ -192,6 +314,26 @@
 				"url": "https://huggingface.co/thewh1teagle/parakeet-tdt-0.6b-v3-he"
 			},
 			"license": "CC-BY-4.0",
+			"accuracy": [
+				{
+					"source": {
+						"name": "ivrit.ai leaderboard",
+						"url": "https://leaderboard.ivrit.ai"
+					},
+					"tests": [
+						"eval-d1",
+						"Reversim",
+						"eval-whatsapp",
+						"HUJI"
+					],
+					"ourAverage": true,
+					"speech": "mixed",
+					"unit": "words",
+					"errors": {
+						"he": 16.2
+					}
+				}
+			],
 			"url": "https://huggingface.co/vibe-app/parakeet-tdt-0.6b-v3-he-gguf/resolve/main/parakeet-tdt-0.6b-v3-he-q8_0.gguf",
 			"size": 758224288,
 			"sha256": "37a6787344617fd7402397cd7ec4dd4f4bda779cb3112ac571e7b3329194e8dd",
@@ -470,6 +612,57 @@
 				"url": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3"
 			},
 			"license": "CC-BY-4.0",
+			"accuracy": [
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"tests": [
+						"Private (conversational)"
+					],
+					"speech": "natural",
+					"unit": "words",
+					"errors": {
+						"en": 13.53
+					}
+				},
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"tests": [
+						"ESLO Telephony",
+						"Accueil UBS"
+					],
+					"ourAverage": true,
+					"speech": "phone",
+					"unit": "words",
+					"errors": {
+						"fr": 33.96
+					}
+				},
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"tests": [
+						"FLEURS"
+					],
+					"speech": "read",
+					"unit": "words",
+					"errors": {
+						"de": 4.16,
+						"es": 3.25,
+						"it": 2.48,
+						"nl": 6.38,
+						"pl": 6.84,
+						"pt": 4.47
+					}
+				}
+			],
 			"url": "https://huggingface.co/vibe-app/parakeet-tdt-0.6b-v3-gguf/resolve/main/parakeet-tdt-0.6b-v3-Q4_K_M.gguf",
 			"size": 485425536,
 			"sha256": "5c61c041314d87ef1ffc278f5fb1a8ea25cceb8ce6053f8b516bab7ba16d7508",
@@ -584,65 +777,109 @@
 				"hi",
 				"zh",
 				"vi",
-				"he",
 				"nl",
 				"cs",
 				"da",
 				"pl",
 				"no",
 				"sv",
-				"th",
 				"tr",
 				"bg",
-				"el",
 				"et",
 				"fi",
 				"hr",
 				"hu",
-				"lt",
-				"lv",
 				"ro",
 				"sk",
-				"uk",
-				"mt",
-				"sl"
+				"uk"
 			],
 			"tags": [
 				"fast",
 				"dictation"
+			],
+			"recommendedFor": [
+				"hi"
 			],
 			"publisher": {
 				"name": "NVIDIA",
 				"url": "https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b"
 			},
 			"license": "OpenMDW-1.1",
+			"accuracy": [
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"tests": [
+						"Private (conversational)"
+					],
+					"speech": "natural",
+					"unit": "words",
+					"errors": {
+						"en": 18.44
+					}
+				},
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"tests": [
+						"Voice Arena Monsoon",
+						"Voice Arena Private",
+						"Vaani"
+					],
+					"speech": "natural",
+					"unit": "words",
+					"errors": {
+						"hi": 14.82
+					}
+				},
+				{
+					"source": {
+						"name": "Open ASR Leaderboard",
+						"url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"
+					},
+					"tests": [
+						"ESLO Telephony",
+						"Accueil UBS"
+					],
+					"ourAverage": true,
+					"speech": "phone",
+					"unit": "words",
+					"errors": {
+						"fr": 47.75
+					}
+				}
+			],
 			"url": "https://huggingface.co/vibe-app/nemotron-3.5-asr-streaming-0.6b-gguf/resolve/main/nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf",
 			"size": 495831520,
 			"sha256": "41c99fa5fb6f3d35f68e79adc3e755eca2232a8d921178bd647b71194792b8fd",
 			"minAppVersion": "3.0.22",
 			"description": {
-				"en-US": "Streaming model for 35 languages; good for dictation.",
-				"bg-BG": "Поточен модел за 35 езика; добър за диктовка.",
-				"ca-AD": "Model en streaming per a 35 llengües; bo per al dictat.",
-				"cs-CZ": "Streamovací model pro 35 jazyků; dobrý pro diktování.",
-				"de-DE": "Streaming-Modell für 35 Sprachen; gut für Diktat.",
-				"es-ES": "Modelo de streaming para 35 idiomas; bueno para el dictado.",
-				"es-MX": "Modelo de transmisión para 35 idiomas; bueno para el dictado.",
-				"fr-FR": "Modèle en streaming pour 35 langues ; idéal pour la dictée.",
-				"he-IL": "מודל סטרימינג ל-35 שפות; טוב להכתבה.",
-				"hi-IN": "35 भाषाओं के लिए स्ट्रीमिंग मॉडल; डिक्टेशन के लिए अच्छा।",
-				"it-IT": "Modello in streaming per 35 lingue; ottimo per la dettatura.",
-				"ja-JP": "35言語対応のストリーミングモデル。音声入力に向いています。",
-				"ko-KR": "35개 언어를 지원하는 스트리밍 모델로, 받아쓰기에 좋습니다.",
-				"no-NO": "Strømmemodell for 35 språk; god til diktering.",
-				"pl-PL": "Model strumieniowy dla 35 języków; dobry do dyktowania.",
-				"pt-BR": "Modelo de streaming para 35 idiomas; bom para ditado.",
-				"ru-RU": "Потоковая модель для 35 языков; хороша для диктовки.",
-				"sv-SE": "Streamingmodell för 35 språk; bra för diktering.",
-				"tr-TR": "35 dil için akışlı model; dikte için iyi.",
-				"vi-VN": "Mô hình streaming cho 35 ngôn ngữ; phù hợp để đọc chính tả.",
-				"zh-CN": "支持 35 种语言的流式模型；适合听写。",
-				"zh-HK": "支援 35 種語言的串流模型；適合語音輸入。"
+				"en-US": "Streaming model for 28 languages; good for dictation.",
+				"bg-BG": "Поточен модел за 28 езика; добър за диктовка.",
+				"ca-AD": "Model en streaming per a 28 llengües; bo per al dictat.",
+				"cs-CZ": "Streamovací model pro 28 jazyků; dobrý pro diktování.",
+				"de-DE": "Streaming-Modell für 28 Sprachen; gut für Diktat.",
+				"es-ES": "Modelo de streaming para 28 idiomas; bueno para el dictado.",
+				"es-MX": "Modelo de transmisión para 28 idiomas; bueno para el dictado.",
+				"fr-FR": "Modèle en streaming pour 28 langues ; idéal pour la dictée.",
+				"he-IL": "מודל סטרימינג ל-28 שפות; טוב להכתבה.",
+				"hi-IN": "28 भाषाओं के लिए स्ट्रीमिंग मॉडल; डिक्टेशन के लिए अच्छा।",
+				"it-IT": "Modello in streaming per 28 lingue; ottimo per la dettatura.",
+				"ja-JP": "28言語対応のストリーミングモデル。音声入力に向いています。",
+				"ko-KR": "28개 언어를 지원하는 스트리밍 모델로, 받아쓰기에 좋습니다.",
+				"no-NO": "Strømmemodell for 28 språk; god til diktering.",
+				"pl-PL": "Model strumieniowy dla 28 języków; dobry do dyktowania.",
+				"pt-BR": "Modelo de streaming para 28 idiomas; bom para ditado.",
+				"ru-RU": "Потоковая модель для 28 языков; хороша для диктовки.",
+				"sv-SE": "Streamingmodell för 28 språk; bra för diktering.",
+				"tr-TR": "28 dil için akışlı model; dikte için iyi.",
+				"vi-VN": "Mô hình streaming cho 28 ngôn ngữ; phù hợp để đọc chính tả.",
+				"zh-CN": "支持 28 种语言的流式模型；适合听写。",
+				"zh-HK": "支援 28 種語言的串流模型；適合語音輸入。"
 			}
 		}
 	],

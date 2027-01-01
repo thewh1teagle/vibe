@@ -9,7 +9,7 @@ export const serverErrorCodes = {
 	OUT_OF_MEMORY: 'out_of_memory',
 	/** A GPU backend failure; the backend retries the run once on the CPU by itself. */
 	GPU_ERROR: 'gpu_error',
-	/** No space left: for the converted audio, where nothing queued behind it can run either, or for a download. */
+	/** No space left: for an uploaded file, where nothing queued behind it can run either, or for a download. */
 	DISK_FULL: 'disk_full',
 	/** The engine binary is not on disk (usually quarantined by antivirus software). */
 	SERVER_BINARY_MISSING: 'server_binary_missing',

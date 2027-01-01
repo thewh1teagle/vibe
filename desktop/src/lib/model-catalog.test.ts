@@ -173,6 +173,16 @@ describe('groupForLanguage', () => {
 		expect(view('*')).toEqual({ primary: ['whisper-large-v3-turbo', 'whisper-tiny'], multilingual: [], recommendedId: 'whisper-large-v3-turbo' })
 	})
 
+	it('recommends a model for one of its languages without touching the others', () => {
+		const list = models(
+			entry({ id: 'turbo', languages: ['*'], tags: ['recommended'] }),
+			entry({ id: 'streaming', languages: ['hi', 'en'], tags: [], recommendedFor: ['hi', 'fr'] }),
+		)
+		expect(groupForLanguage(list, 'hi')).toMatchObject({ recommendedId: 'streaming' })
+		expect(groupForLanguage(list, 'en')).toMatchObject({ recommendedId: 'turbo' })
+		expect(list[1].recommendedFor).toEqual(['hi'])
+	})
+
 	it('never lists a model twice and copes with no recommendation at all', () => {
 		const both = groupForLanguage(models(entry({ languages: ['*', 'he'] }), tiny), 'he')
 		expect(both.primary.map((model) => model.id)).toEqual(['whisper-large-v3-turbo'])

@@ -146,7 +146,7 @@ static ACTIVE_PARTS: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 pub(super) struct ActivePart(PathBuf);
 
 impl ActivePart {
-    fn claim(partial: &Path) -> Result<Self> {
+    pub(super) fn claim(partial: &Path) -> Result<Self> {
         let mut active = ACTIVE_PARTS.lock().map_err(|_| eyre!("download registry poisoned"))?;
         if !active.get_or_insert_with(HashSet::new).insert(partial.to_path_buf()) {
             bail!("This file is already being downloaded");
@@ -210,7 +210,7 @@ fn partial_path(path: &Path) -> PathBuf {
     PathBuf::from(partial)
 }
 
-fn remove_if_exists(path: &Path) -> Result<()> {
+pub(super) fn remove_if_exists(path: &Path) -> Result<()> {
     match std::fs::remove_file(path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -238,7 +238,7 @@ fn read_magic(path: &Path) -> Result<[u8; 4]> {
     Ok(magic)
 }
 
-fn sha256_file(path: &Path) -> Result<String> {
+pub(super) fn sha256_file(path: &Path) -> Result<String> {
     let mut file = std::fs::File::open(path).context(format!("Failed to open {}", path.display()))?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; 1024 * 1024];
@@ -344,7 +344,7 @@ fn try_publish(partial: &Path, destination: &Path) -> Result<()> {
 /// Swap the finished `.part` in, retrying while the destination is locked. On Windows antivirus or
 /// a running server can hold the old model open for a moment; the caller keeps the `.part` when this
 /// still fails, so the next attempt publishes it instead of downloading the file again.
-fn publish_download(partial: &Path, destination: &Path) -> Result<()> {
+pub(super) fn publish_download(partial: &Path, destination: &Path) -> Result<()> {
     let mut attempt = 1;
     loop {
         match try_publish(partial, destination) {
