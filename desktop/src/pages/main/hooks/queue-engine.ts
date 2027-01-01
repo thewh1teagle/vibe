@@ -1,21 +1,32 @@
 import { invoke } from '@tauri-apps/api/core'
 import { m } from '~/paraglide/messages.js'
 import * as config from '~/lib/config'
+import { withoutUnsupportedOptions, type ModelCapabilities, type ModelMetadata } from '~/lib/model'
 import { fatalRunError, isUserError, serverErrorCodes } from '~/lib/server-errors'
 import type { Preference } from '~/providers/preference'
-import type { QueuePause } from './queue-types'
+import type { JobOptions, QueuePause } from './queue-types'
 
 /** What a queue run asks of the engine, and how it reads the engine's failures. */
 
-/** Options shared by every file of a run (diarize / vad model paths). */
-export async function buildSharedOptions(preference: Preference) {
-	const requiresVad = preference.modelMetadata?.capabilities.requires_vad ?? false
-	const needsFolder = preference.diarizeEnabled || preference.stableTimestampsEnabled || requiresVad
-	const modelsFolder = needsFolder ? await invoke<string>('get_models_folder') : null
+/** The settings a file joining the queue now will run with. */
+export function jobOptions({ modelOptions, diarizeEnabled, stableTimestampsEnabled }: Preference): JobOptions {
+	return { modelOptions: { ...modelOptions }, diarizeEnabled, stableTimestampsEnabled }
+}
+
+/** What the model at `modelPath` can do. Asked of the file itself: the preference follows the selected model, and a moment late. */
+export async function modelCapabilities(modelPath: string, preference: Preference): Promise<ModelCapabilities | undefined> {
+	const metadata = await invoke<ModelMetadata | null>('get_model_metadata', { modelPath }).catch(() => null)
+	return (metadata ?? preference.modelMetadata)?.capabilities
+}
+
+/** One file's request options, limited to what the model loaded for the run can do. */
+export function engineOptions(options: JobOptions, capabilities: ModelCapabilities | undefined, modelsFolder: string) {
+	const requiresVad = capabilities?.requires_vad ?? false
 	return {
-		...(preference.diarizeEnabled ? { diarize_model: `${modelsFolder}/${config.diarizeModelFilename}` } : {}),
-		...(preference.stableTimestampsEnabled || requiresVad ? { vad_model: `${modelsFolder}/${config.vadModelFilename}` } : {}),
-		...(preference.stableTimestampsEnabled ? { stable_timestamps: true } : {}),
+		...withoutUnsupportedOptions(options.modelOptions, capabilities),
+		...(options.diarizeEnabled ? { diarize_model: `${modelsFolder}/${config.diarizeModelFilename}` } : {}),
+		...(options.stableTimestampsEnabled || requiresVad ? { vad_model: `${modelsFolder}/${config.vadModelFilename}` } : {}),
+		...(options.stableTimestampsEnabled ? { stable_timestamps: true } : {}),
 	}
 }
 

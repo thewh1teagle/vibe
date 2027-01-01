@@ -2,6 +2,7 @@ import type { AutoExportResult } from '~/lib/auto-export'
 import type { Segment, SpeakerNames } from '~/lib/transcript'
 import type { AiThreadEntry, TranscriptRecord } from '~/lib/transcripts-store'
 import type { NamedPath, ProjectSource } from '~/lib/types'
+import type { Preference } from '~/providers/preference'
 
 /** The shapes the transcription queue shares with everything that renders or drives it. */
 
@@ -15,6 +16,9 @@ export interface EnqueueItem extends NamedPath {
 	projectName?: string
 }
 
+/** The choices a file is transcribed with, as they were when it joined the queue. */
+export type JobOptions = Pick<Preference, 'modelOptions' | 'diarizeEnabled' | 'stableTimestampsEnabled'>
+
 export interface Job {
 	id: string
 	name: string
@@ -27,6 +31,8 @@ export interface Job {
 	/** The step before the first word, while running; there is no percentage for it. */
 	stage?: JobStage
 	segments: Segment[]
+	/** Set when the job joins the queue, so a later change for another file leaves this one alone. */
+	options?: JobOptions
 	error?: string
 	/** wall clock seconds the transcription took */
 	seconds?: number

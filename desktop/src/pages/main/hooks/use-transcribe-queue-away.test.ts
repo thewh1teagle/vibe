@@ -8,26 +8,34 @@ import { useTranscribeQueue } from './use-transcribe-queue'
 const engine = vi.hoisted(() => ({
 	listeners: new Map<string, (event: { payload: unknown }) => void>(),
 	emitted: [] as [string, unknown][],
-	calls: [] as { path: string; diarize_model?: string }[],
+	calls: [] as { path: string; lang?: string; diarize_model?: string }[],
+	metadata: {} as Record<string, unknown>,
 	running: 0,
 	mostAtOnce: 0,
 	finish: null as ((value: unknown) => void) | null,
 	fail: null as ((error: unknown) => void) | null,
 }))
-const store = vi.hoisted(() => ({ updateSegments: vi.fn(async (..._args: unknown[]) => true), updateSummary: vi.fn(async (..._args: unknown[]) => true) }))
+const gates = vi.hoisted(() => ({ ready: true }))
+const store = vi.hoisted(() => ({
+	save: vi.fn(async (..._args: unknown[]) => null),
+	updateSegments: vi.fn(async (..._args: unknown[]) => true),
+	updateSummary: vi.fn(async (..._args: unknown[]) => true),
+}))
 const preference = vi.hoisted(() => ({
 	modelPath: '/models/model.bin',
 	diarizeEnabled: false,
+	setDiarizeEnabled: vi.fn(),
 	stableTimestampsEnabled: false,
-	modelMetadata: null,
-	modelOptions: { lang: 'en' },
+	modelMetadata: null as unknown,
+	modelOptions: { lang: 'en' } as Record<string, unknown>,
 	autoExport: { enabled: false },
 	saveTranscripts: false,
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({
-	invoke: vi.fn(async (command: string, args: { options: { path: string } }) => {
+	invoke: vi.fn(async (command: string, args: { modelPath: string; options: { path: string } }) => {
 		if (command === 'get_models_folder') return '/models'
+		if (command === 'get_model_metadata') return engine.metadata[args.modelPath] ?? null
 		if (command !== 'transcribe') return 'ok'
 		engine.calls.push(args.options)
 		engine.running += 1
@@ -62,11 +70,12 @@ vi.mock('~/lib/engine', () => ({ reportEngineMissing: vi.fn() }))
 vi.mock('~/lib/gpu-memory', () => ({ runsOnCpuHere: () => false, rememberGpuOutOfMemory: vi.fn() }))
 vi.mock('~/lib/transcripts-store', () => ({
 	notifyTranscriptsChanged: vi.fn(),
+	saveTranscript: store.save,
 	updateTranscriptSegments: store.updateSegments,
 	updateTranscriptSummary: store.updateSummary,
 }))
-vi.mock('~/providers/model-gates', () => ({ useModelGates: () => ({ ensureDiarizeModel: vi.fn(async () => true) }) }))
-vi.mock('~/providers/preference', () => ({ usePreferenceProvider: () => preference }))
+vi.mock('~/providers/model-gates', () => ({ useModelGates: () => ({ ensureDiarizeModel: vi.fn(async () => gates.ready) }) }))
+vi.mock('~/providers/preference', () => ({ usePreferenceProvider: () => ({ ...preference }) }))
 
 const segment = (text: string) => ({ start: 0, stop: 100, text })
 const file = (name: string) => ({ name: `${name}.wav`, path: `/media/${name}.wav` })
@@ -75,8 +84,15 @@ const saved = (name: string, segments = [segment(`${name} text`)]): [TranscriptR
 	`/projects/${name}/transcript.vibe.json`,
 ]
 
+/** What the settings, or the pickers on home, do while the queue runs. */
+let choose: (changes: Record<string, unknown>) => void
+
 async function start(...names: string[]) {
-	const { result } = renderHook(() => useTranscribeQueue())
+	const { result, rerender } = renderHook(() => useTranscribeQueue())
+	choose = (changes) => {
+		Object.assign(preference, changes)
+		rerender()
+	}
 	await waitFor(() => expect(engine.listeners.has('transcribe_restart')).toBe(true))
 	act(() => result.current.enqueue(names.map(file)))
 	await waitFor(() => expect(engine.calls).toHaveLength(1))
@@ -93,9 +109,18 @@ beforeEach(() => {
 	engine.listeners.clear()
 	engine.emitted.length = 0
 	engine.calls.length = 0
+	engine.metadata = {}
 	engine.running = 0
 	engine.mostAtOnce = 0
-	preference.diarizeEnabled = false
+	gates.ready = true
+	Object.assign(preference, {
+		modelPath: '/models/model.bin',
+		diarizeEnabled: false,
+		modelMetadata: null,
+		modelOptions: { lang: 'en' },
+		saveTranscripts: false,
+	})
+	store.save.mockClear()
 	store.updateSegments.mockClear()
 	store.updateSummary.mockClear()
 })
@@ -134,13 +159,52 @@ describe('home while the queue works', () => {
 		await waitFor(() => expect(queue.current.batchSummary?.total).toBe(2))
 	})
 
-	it('options switched on there apply to the files still waiting', async () => {
+	it('each file runs with the options it was queued with', async () => {
 		const queue = await start('a', 'b')
-		preference.diarizeEnabled = true
+		choose({ diarizeEnabled: true, modelOptions: { lang: 'he' }, saveTranscripts: true })
+		act(() => queue.current.enqueue([{ ...file('old'), projectName: 'old' }]))
+		choose({ diarizeEnabled: false, modelOptions: { lang: 'fr' } })
 		await finish()
 		await waitFor(() => expect(engine.calls).toHaveLength(2))
-		expect(engine.calls[0].diarize_model).toBeUndefined()
-		expect(engine.calls[1].diarize_model).toMatch(/^\/models\//)
+		await finish()
+		await waitFor(() => expect(engine.calls).toHaveLength(3))
+		await finish()
+		await idle(queue)
+		expect(engine.calls.map((call) => call.lang)).toEqual(['en', 'en', 'he'])
+		expect(engine.calls.map((call) => Boolean(call.diarize_model))).toEqual([false, false, true])
+		expect(store.save.mock.calls.map(([input]) => (input as { language: string }).language)).toEqual(['en', 'en', 'he'])
+	})
+
+	it('a model picked mid-run changes neither the options nor the record of files on the loaded one', async () => {
+		const capabilities = (on: boolean) => ({ capabilities: { text_prompts: on, translation: on, requires_vad: !on } })
+		engine.metadata = { '/models/model.bin': capabilities(true), '/models/other.gguf': capabilities(false) }
+		Object.assign(preference, {
+			modelOptions: { lang: 'en', init_prompt: 'names', translate: true },
+
+			// Not read yet: the preference learns what a model can do a moment after it is picked.
+			modelMetadata: null,
+			saveTranscripts: true,
+		})
+		const queue = await start('a', 'b')
+		choose({ modelPath: '/models/other.gguf', modelMetadata: capabilities(false) })
+		await finish()
+		await waitFor(() => expect(engine.calls).toHaveLength(2))
+		await finish()
+		await idle(queue)
+		expect(engine.calls[1]).toEqual({ ...engine.calls[0], path: '/media/b.wav' })
+		expect(engine.calls[1]).toMatchObject({ init_prompt: 'names', translate: true })
+		expect(engine.calls[1]).not.toHaveProperty('vad_model')
+		expect(store.save.mock.calls.map(([input]) => (input as { modelPath: string }).modelPath)).toEqual(['/models/model.bin', '/models/model.bin'])
+	})
+
+	it('a declined speaker model turns speakers off for every waiting file', async () => {
+		preference.diarizeEnabled = true
+		gates.ready = false
+		const queue = await start('a', 'b')
+		await finish()
+		await waitFor(() => expect(engine.calls).toHaveLength(2))
+		expect(preference.setDiarizeEnabled).toHaveBeenCalledWith(false)
+		expect(engine.calls.some((call) => call.diarize_model)).toBe(false)
 		expect(queue.current.running).toBe(true)
 	})
 

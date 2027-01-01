@@ -38,9 +38,9 @@ import {
 import type { ProjectSource } from '~/lib/types'
 import { ErrorModalContext } from '~/providers/error-modal'
 import { useModelGates } from '~/providers/model-gates'
-import { downloadErrorMessage, withoutUnsupportedOptions } from '~/lib/model'
+import { downloadErrorMessage } from '~/lib/model'
 import { usePreferenceProvider } from '~/providers/preference'
-import { buildSharedOptions, classifyRunFailure, errorParts, reloadOnCpu } from './queue-engine'
+import { classifyRunFailure, engineOptions, errorParts, jobOptions, modelCapabilities, reloadOnCpu } from './queue-engine'
 import { batchProgress, createRun, runFocus, type QueueRun } from './queue-run'
 import type { BatchProgress, BatchSummary, EnqueueItem, Job, JobStage, QueuePause, TranscribeQueue } from './queue-types'
 import { useJobEdits } from './use-job-edits'
@@ -211,7 +211,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 	 * must never delay or break the queue, so failures only surface in the console.
 	 */
 	const persist = useCallback(
-		(job: Job, segments: Segment[]) => {
+		(job: Job, segments: Segment[], modelPath: string) => {
 			const current = preferenceRef.current
 			if (!current.saveTranscripts || segments.length === 0) return
 			void saveTranscript({
@@ -220,8 +220,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 				projectsPath: current.projectsPath,
 				moveSourceMedia: job.source === 'record' || job.source === 'url',
 				segments,
-				language: current.modelOptions.lang,
-				modelPath: current.modelPath,
+				language: (job.options ?? current).modelOptions.lang,
+				modelPath,
 			}).then((saved) => {
 				if (!saved) return
 				// Vibe-owned staging media may be gone now; switch playback to the durable project copy
@@ -271,7 +271,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 			// this model on every later launch: a loaded model that fits can still overflow once
 			// the working buffers of a long file or diarization arrive.
 			let onCpu = current.noGpu || runsOnCpuHere(current.modelPath)
-			let shared: Record<string, unknown>
+			let modelsFolder: string
+			let capabilities: Awaited<ReturnType<typeof modelCapabilities>>
 			try {
 				const loadResult = await invoke<string>('load_model', {
 					modelPath: current.modelPath,
@@ -284,8 +285,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 				// an existing user may have it on with the new model missing: ask for it now rather than
 				// transcribing without speakers. Declining, or a failed download, turns the setting off and
 				// the run goes on.
-				let options = current
-				if (current.diarizeEnabled) {
+				if (jobsRef.current.some((job) => job.status === 'queued' && job.options?.diarizeEnabled)) {
 					const ready = await ensureDiarizeModel().catch((error) => {
 						console.error('diarization model download failed:', error)
 						toast.error(downloadErrorMessage(error), { position: 'bottom-center' })
@@ -293,10 +293,15 @@ export function useTranscribeQueue(): TranscribeQueue {
 					})
 					if (!ready) {
 						current.setDiarizeEnabled(false)
-						options = { ...current, diarizeEnabled: false }
+						commit(
+							jobsRef.current.map((job) =>
+								job.status === 'queued' && job.options ? { ...job, options: { ...job.options, diarizeEnabled: false } } : job,
+							),
+						)
 					}
 				}
-				shared = await buildSharedOptions(options)
+				modelsFolder = await invoke<string>('get_models_folder')
+				capabilities = await modelCapabilities(current.modelPath, current)
 			} catch (error) {
 				const { code, message } = errorParts(error)
 				const failure = classifyRunFailure(code, message)
@@ -311,15 +316,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 				return
 			}
 
-			let firstFile = true
 			while (!abortAllRef.current) {
-				// Options changed on home while the queue runs apply to the files still waiting. The model
-				// stays the one that was loaded.
-				if (!firstFile) {
-					const previous = shared
-					shared = await buildSharedOptions({ ...preferenceRef.current, modelMetadata: current.modelMetadata }).catch(() => previous)
-				}
-				firstFile = false
 				const next = jobsRef.current.find((job) => job.status === 'queued')
 				if (!next) break
 
@@ -337,8 +334,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 						transcriptionId: next.id,
 						options: {
 							path: next.path,
-							...withoutUnsupportedOptions(preferenceRef.current.modelOptions, preferenceRef.current.modelMetadata?.capabilities),
-							...shared,
+							// Its own options, on the model this run loaded: both settings may have changed since.
+							...engineOptions(next.options ?? jobOptions(current), capabilities, modelsFolder),
 						},
 					})
 					const seconds = Math.round((performance.now() - startedAt) / 1000)
@@ -355,7 +352,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 							if (savedPath && (await updateTranscriptSegments(savedPath, result.segments))) notifyTranscriptsChanged()
 						})
 					} else {
-						persist(next, result.segments)
+						persist(next, result.segments, current.modelPath)
 					}
 					if (!abortCurrentRef.current && !abortAllRef.current) void autoExportJob(next, result.segments)
 					// An abort resolves as a success carrying the partial segments, so only these flags tell them apart.
@@ -513,7 +510,9 @@ export function useTranscribeQueue(): TranscribeQueue {
 			if (!job?.hydrated || !job.savedPath || !job.path || !['done', 'error', 'cancelled'].includes(job.status) || job.segments.length > 0) return
 			commit(
 				jobsRef.current.map((candidate) =>
-					candidate.id === jobId ? { ...candidate, status: 'queued', progress: 0, error: undefined, opened: false } : candidate,
+					candidate.id === jobId
+						? { ...candidate, status: 'queued', progress: 0, error: undefined, opened: false, options: jobOptions(preferenceRef.current) }
+						: candidate,
 				),
 			)
 			updateRun((ids) => ids.add(jobId))
@@ -541,6 +540,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 				status: 'queued',
 				progress: 0,
 				segments: [],
+				options: jobOptions(preferenceRef.current),
 				opened: false,
 			}))
 			commit([...jobsRef.current, ...created])
