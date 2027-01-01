@@ -20,6 +20,8 @@ const FRAME_SECONDS: f32 = 0.04;
 /// after the last one they tend to drop it.
 pub(crate) const LEAD_FRAMES: usize = 8;
 pub(crate) const TAIL_FRAMES: usize = 20;
+/// How late these models write a word after its sound (0.32 s, which TinyASR measured on FLEURS).
+pub(crate) const LAG_FRAMES: usize = 8;
 /// Any size, in a shape to check.
 const ANY: usize = 0;
 /// `<blk>`, `<sos/eos>`, `<unk>`.
@@ -392,11 +394,12 @@ fn read_hybrid(source: &mut Source, front_dim: usize, encoder_dim: usize) -> Res
                 bias,
             },
             recurrent: Linear {
-                weight: recurrent,
+                weight: recurrent.expanded(),
                 bias: Vec::new(),
             },
             projection: unbiased(source.take("decoder.lstm_proj.weight", &[dim, size])?),
             gate: source.take("decoder.lstm_gate_m.g", &[])?.into_f32()[0],
+            inputs: Default::default(),
         })
     } else {
         None
@@ -410,6 +413,8 @@ fn read_hybrid(source: &mut Source, front_dim: usize, encoder_dim: usize) -> Res
     } else {
         None
     };
+    let mut output = source.linear("joiner.output_linear", vocab, hidden)?;
+    output.weight = output.weight.expanded();
     Ok(Hybrid {
         embedding: Matrix::new(source.take("decoder.embedding.weight", &[vocab, dim])?),
         conv: source.take("decoder.conv.weight", &[dim, CONV_GROUP, context])?.into_f32(),
@@ -417,7 +422,7 @@ fn read_hybrid(source: &mut Source, front_dim: usize, encoder_dim: usize) -> Res
         lstm,
         encoder_proj: source.linear("joiner.encoder_proj", hidden, encoder_dim)?,
         decoder_proj: source.linear("joiner.decoder_proj", hidden, dim)?,
-        output: source.linear("joiner.output_linear", vocab, hidden)?,
+        output,
         duration,
         languages: read_languages(source, front_dim, dim)?,
     })

@@ -5,12 +5,17 @@
 //! Rewritten for this crate after TinyASR, https://github.com/dkaraush/tinyasr
 //! (Apache-2.0, see `LICENSE-TINYASR`).
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
 use rayon::prelude::*;
 
 use crate::tzf::{Data, Tensor};
 
 /// Above this many products a matrix is worth spreading over threads.
-const PARALLEL_PRODUCTS: usize = 1 << 20;
+const PARALLEL_PRODUCTS: usize = 1 << 22;
+/// Tokens whose share of the LSTM's gates is remembered (2 MB at the published size).
+const REMEMBERED_TOKENS: usize = 256;
 
 /// `[rows][cols]`, kept as the file has it: INT8 rows are multiplied in f32, so
 /// nothing is rounded and a large vocabulary stays small in memory.
@@ -29,6 +34,19 @@ impl Matrix {
             data => data,
         };
         Self { rows, cols, data }
+    }
+
+    /// Trades memory for speed in the matrices the search multiplies most: converting INT8
+    /// on every product costs several times the product itself.
+    pub(crate) fn expanded(mut self) -> Self {
+        if let Data::I8 { codes, scales } = &self.data {
+            let rows = codes.chunks_exact(self.cols).zip(scales);
+            self.data = Data::F32(
+                rows.flat_map(|(row, scale)| row.iter().map(move |&code| code as f32 * scale))
+                    .collect(),
+            );
+        }
+        self
     }
 
     fn dot(&self, row: usize, input: &[f32]) -> f32 {
@@ -56,7 +74,7 @@ impl Matrix {
 
 #[inline(always)]
 fn dot<T: Copy>(row: &[T], input: &[f32], value: impl Fn(T) -> f32) -> f32 {
-    const LANES: usize = 16;
+    const LANES: usize = 32;
     let (row_chunks, row_tail) = row.as_chunks::<LANES>();
     let (input_chunks, input_tail) = input.as_chunks::<LANES>();
     let mut sums = [0.0f32; LANES];
@@ -100,6 +118,9 @@ pub(crate) struct Lstm {
     pub recurrent: Linear,
     pub projection: Linear,
     pub gate: f32,
+    /// `input` applied to the embeddings of recent tokens: half of a step depends on the token
+    /// alone, and a beam asks for the same few over and over.
+    pub inputs: Mutex<HashMap<u32, Arc<[f32]>>>,
 }
 
 pub(crate) struct Language {
@@ -160,9 +181,7 @@ impl Hybrid {
         }
         let mut output = self.convolve(&state.context);
         if let Some(lstm) = &self.lstm {
-            let mut embedded = vec![0.0; self.embedding.cols];
-            self.embedding.row(token as usize, &mut embedded);
-            lstm.step(&embedded, state);
+            lstm.step(&lstm.input_of(token, &self.embedding), state);
             for (value, added) in output.iter_mut().zip(lstm.projection.apply(&state.hidden)) {
                 *value += lstm.gate * added;
             }
@@ -219,12 +238,28 @@ impl Hybrid {
 }
 
 impl Lstm {
+    fn input_of(&self, token: u32, embedding: &Matrix) -> Arc<[f32]> {
+        let inputs = || self.inputs.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = inputs().get(&token) {
+            return known.clone();
+        }
+        let mut embedded = vec![0.0; embedding.cols];
+        embedding.row(token as usize, &mut embedded);
+        let input: Arc<[f32]> = self.input.apply(&embedded).into();
+        let mut inputs = inputs();
+        if inputs.len() >= REMEMBERED_TOKENS {
+            inputs.clear();
+        }
+        inputs.insert(token, input.clone());
+        input
+    }
+
     /// One step of `torch.nn.LSTM`, whose gates are ordered input, forget, cell, output.
     fn step(&self, input: &[f32], state: &mut State) {
         let size = state.hidden.len();
-        let mut gates = self.input.apply(input);
-        for (gate, recurrent) in gates.iter_mut().zip(self.recurrent.apply(&state.hidden)) {
-            *gate += recurrent;
+        let mut gates = self.recurrent.apply(&state.hidden);
+        for (gate, input) in gates.iter_mut().zip(input) {
+            *gate += input;
         }
         let sigmoid = |value: f32| 1.0 / (1.0 + (-value).exp());
         for index in 0..size {

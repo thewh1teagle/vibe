@@ -1,7 +1,8 @@
 //! Token timing and sentence segmentation.
 //!
 //! A token's time is the encoder frame it was emitted on, with no correction
-//! for the model's emission lag (about a quarter second after the sound).
+//! for the model's emission lag (about a quarter second after the sound), except
+//! for TinyASR's models, whose lag is known.
 
 use crate::{Token, Tokenizer, Transcription};
 

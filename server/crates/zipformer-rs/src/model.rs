@@ -14,7 +14,7 @@ use crate::fbank::{Fbank, NUM_BINS, SAMPLE_RATE};
 use crate::load::Weights;
 use crate::search::SearchConfig;
 use crate::segment::{assign_times, split_sentences};
-use crate::tinyasr::{self, LEAD_FRAMES, TAIL_FRAMES};
+use crate::tinyasr::{self, LAG_FRAMES, LEAD_FRAMES, TAIL_FRAMES};
 use crate::tzf::is_tzf;
 use crate::{Error, Result, Tokenizer};
 
@@ -304,7 +304,7 @@ impl Model {
             (_, Some((head, language))) => {
                 let mut tokens = head.decode(language, &encoded.data);
                 for token in &mut tokens {
-                    token.frame = token.frame.saturating_sub(LEAD_FRAMES);
+                    token.frame = token.frame.saturating_sub(LEAD_FRAMES + LAG_FRAMES);
                 }
                 tokens
             }

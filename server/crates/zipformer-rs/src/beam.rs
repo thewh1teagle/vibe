@@ -4,7 +4,9 @@
 //! Rewritten for this crate after TinyASR, https://github.com/dkaraush/tinyasr
 //! (Apache-2.0, see `LICENSE-TINYASR`).
 
-use std::rc::Rc;
+use std::sync::Arc;
+
+use rayon::prelude::*;
 
 use crate::hybrid::{Hybrid, Language, State, BLANK};
 use crate::Token;
@@ -17,7 +19,7 @@ const MAX_SYMBOLS: usize = 3;
 
 #[derive(Clone)]
 struct Hypothesis {
-    state: Rc<State>,
+    state: Arc<State>,
     score: f32,
     tokens: Vec<Token>,
     /// The last token is not in `state` yet: only survivors are advanced.
@@ -143,8 +145,23 @@ fn merge(list: &mut Vec<Hypothesis>, hypothesis: Hypothesis) {
 fn settle(model: &Hybrid, language: &Language, hypothesis: &mut Hypothesis) {
     if std::mem::take(&mut hypothesis.pending) {
         if let Some(last) = hypothesis.tokens.last() {
-            model.advance(Rc::make_mut(&mut hypothesis.state), last.id, language);
+            model.advance(Arc::make_mut(&mut hypothesis.state), last.id, language);
         }
+    }
+}
+
+/// Brings every hypothesis up to date, then scores its next piece and duration on one frame.
+fn score(model: &Hybrid, language: &Language, frame: &[f32], current: &mut [Hypothesis]) -> Vec<(Vec<f32>, Vec<f32>)> {
+    let one = |hypothesis: &mut Hypothesis| {
+        settle(model, language, hypothesis);
+        let (mut pieces, mut durations) = model.join(frame, &hypothesis.state, language);
+        log_softmax(&mut pieces);
+        log_softmax(&mut durations);
+        (pieces, durations)
+    };
+    match current {
+        [only] => vec![one(only)],
+        _ => current.par_iter_mut().map(one).collect(),
     }
 }
 
@@ -160,7 +177,7 @@ fn extend(from: &Hypothesis, score: f32, id: u32, frame: usize) -> Hypothesis {
 
 fn first(model: &Hybrid, language: &Language) -> Vec<Hypothesis> {
     vec![Hypothesis {
-        state: Rc::new(model.start(language)),
+        state: Arc::new(model.start(language)),
         score: 0.0,
         tokens: Vec::new(),
         pending: false,
@@ -184,11 +201,8 @@ fn beam_tdt(model: &Hybrid, language: &Language, frames: &[Vec<f32>], beam: usiz
             current.sort_by(|a, b| b.score.total_cmp(&a.score));
             current.truncate(beam);
             let mut still = Vec::new();
-            for hypothesis in &mut current {
-                settle(model, language, hypothesis);
-                let (mut pieces, mut durations) = model.join(&frames[frame], &hypothesis.state, language);
-                log_softmax(&mut pieces);
-                log_softmax(&mut durations);
+            let scores = score(model, language, &frames[frame], &mut current);
+            for (hypothesis, (pieces, durations)) in current.iter().zip(scores) {
                 let pairs = top(pieces.iter().copied().zip(0..), beam)
                     .into_iter()
                     .flat_map(|(score, piece): (f32, usize)| {
@@ -221,9 +235,8 @@ fn beam_rnnt(model: &Hybrid, language: &Language, frames: &[Vec<f32>], beam: usi
     let mut current = first(model, language);
     for (frame, encoded) in frames.iter().enumerate() {
         let mut scored = Vec::new();
-        for (index, hypothesis) in current.iter().enumerate() {
-            let mut pieces = model.join(encoded, &hypothesis.state, language).0;
-            log_softmax(&mut pieces);
+        let scores = score(model, language, encoded, &mut current);
+        for (index, (hypothesis, (pieces, _))) in current.iter().zip(scores).enumerate() {
             let extended = pieces
                 .iter()
                 .enumerate()
@@ -233,9 +246,6 @@ fn beam_rnnt(model: &Hybrid, language: &Language, frames: &[Vec<f32>], beam: usi
         let mut next = Vec::new();
         for (score, (index, piece)) in top(scored.into_iter(), beam) {
             merge(&mut next, extend(&current[index], score, language.pieces[piece], frame));
-        }
-        for hypothesis in &mut next {
-            settle(model, language, hypothesis);
         }
         current = next;
     }
