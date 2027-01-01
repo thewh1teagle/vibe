@@ -4,6 +4,7 @@ import { useSession } from '../session'
 import { useTranscriptViewOptions, type TranscriptTab } from '../hooks/use-transcript-view'
 import BatchBanner from './batch-banner'
 import FileQueue from './file-queue'
+import { UnsavedBanner } from './job-notices'
 import QueuePausedBanner from './queue-paused-banner'
 import TranscriptToolbar from './transcript-toolbar'
 import TranscriptView from './transcript-view'
@@ -43,6 +44,7 @@ export default function SessionView() {
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 				<BatchBanner />
 				<QueuePausedBanner />
+				<UnsavedBanner job={selected} />
 				<TranscriptToolbar job={selected} query={query} setQuery={setQuery} options={options} tab={tab} setTab={setTab} />
 				<div className="min-h-0 flex-1">{selected && <TranscriptView job={selected} query={query} options={options} tab={tab} />}</div>
 			</div>

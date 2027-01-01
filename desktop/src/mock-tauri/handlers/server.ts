@@ -188,6 +188,14 @@ function runTranscribe(
 		let index = 0
 		let settled = false
 
+		function finish(written: Segment[]) {
+			resolve({
+				processing_time: { secs: Math.max(1, Math.round((Date.now() - startedAt) / 1000)), nanos: 0 },
+				segments: written,
+				word_segments: undefined,
+			})
+		}
+
 		function cleanup() {
 			if (timer !== null) {
 				clearInterval(timer)
@@ -199,12 +207,12 @@ function runTranscribe(
 			}
 		}
 
-		// Like the backend: only an abort naming this transcription stops it.
+		// Like the backend: only an abort naming this transcription stops it, and it resolves with the lines so far.
 		function onAbort(payload?: unknown) {
 			if (settled || typeof transcriptionId !== 'string' || payload !== transcriptionId) return
 			settled = true
 			cleanup()
-			reject(serverError('aborted', 'transcription aborted'))
+			finish(segments.slice(0, index))
 		}
 
 		function tick() {
@@ -218,11 +226,7 @@ function runTranscribe(
 			if (index >= segments.length) {
 				settled = true
 				cleanup()
-				resolve({
-					processing_time: { secs: Math.max(1, Math.round((Date.now() - startedAt) / 1000)), nanos: 0 },
-					segments,
-					word_segments: undefined,
-				})
+				finish(segments)
 			}
 		}
 

@@ -1,9 +1,10 @@
 import { invoke } from '@tauri-apps/api/core'
 import { m } from '~/paraglide/messages.js'
 import * as config from '~/lib/config'
-import { fatalRunError, isUserError, serverErrorCodes } from '~/lib/server-errors'
+import { fatalRunError, isGpuOutOfMemory, isUserError, serverErrorCodes } from '~/lib/server-errors'
+import type { Segment } from '~/lib/transcript'
 import type { Preference } from '~/providers/preference'
-import type { QueuePause } from './queue-types'
+import type { Job, QueuePause } from './queue-types'
 
 /** What a queue run asks of the engine, and how it reads the engine's failures. */
 
@@ -49,6 +50,21 @@ export async function reloadOnCpu(preference: Preference): Promise<boolean> {
 export function errorParts(error: unknown) {
 	const object = typeof error === 'object' && error !== null ? (error as { code?: string; message?: string }) : null
 	return { code: object?.code, message: object?.message || String(error) }
+}
+
+/** The model did not fit, on either device: picking a smaller one is the way on. */
+export function ranOutOfMemory(code: string | undefined, message: string) {
+	return code === serverErrorCodes.OUT_OF_MEMORY || isGpuOutOfMemory(code, message)
+}
+
+/** A run that stopped early replaces the text only when it wrote more: the old one may hold edits. */
+export function longerText(written: Segment[], before: Segment[]) {
+	return before.length >= written.length ? before : written
+}
+
+/** Closing now would lose this job's text: saving is off, or it failed. */
+export function hasUnsavedText(job: Job) {
+	return Boolean(job.saveFailed) || (!job.hydrated && !job.savedPath && (job.status === 'done' || job.segments.length > 0))
 }
 
 /** What the queue does about a failed transcription or model load. */
