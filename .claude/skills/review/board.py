@@ -7,7 +7,9 @@
 
   board.py serve [--port 4480]      run the board (background)
   board.py put FILE|-               add or update cards (JSON object or list); see SKILL.md
-  board.py say TEXT [OPTION…]      a question or a note that pops up on the page, whatever is open there
+  board.py ask TEXT A B [--why T]   a question that stays in view until answered; the first answer is the advised one
+  board.py answered PART [ANSWER]   close the open question containing PART, settled elsewhere
+  board.py say TEXT                 a note in the talk
   board.py set ID STATUS [--say T] [--options A B]  idea | working | ready | fixing | merged | closed, with a short reply
   board.py wait                     block until the maintainer clicks; prints one JSON line per click
   board.py show                     one line per card, with scene problems
@@ -28,7 +30,7 @@ STATUSES = ("idea", "working", "ready", "fixing", "approved", "later", "merged",
 UNDO_SECONDS = 4
 # Limits are the point of the board: a card is looked at, not read.
 LIMITS = {"why": 40, "title": 60, "impact": 90, "note": 90, "q": 70, "a": 180, "reply": 400, "say": 40, "chip": 34, "changed": 90,
-          "verdict": 90, "what": 60, "instead": 60, "cost": 80, "replies": 44}
+          "verdict": 90, "question": 90, "because": 200, "what": 60, "instead": 60, "cost": 80, "replies": 44}
 NOTE_KINDS = ("library", "data", "deploy", "risk")
 LEVELS = ("ok", "look", "stop")
 
@@ -446,9 +448,18 @@ class Handler(BaseHTTPRequestHandler):
                 event = {"do": kind, "text": text, "at": now, **sent}
                 if kind == "reply":
                     line = talk[act["line"]] if isinstance(act.get("line"), int) and 0 <= act["line"] < len(talk) else {}
-                    if text not in line.get("options", []) or line.get("choice"):
+                    # The place in the talk moves when another question is answered, so the words must fit too.
+                    if not is_open(line) or act.get("question") != line["text"] or (text not in line["options"] and not act.get("typed")):
                         return 409
-                    line["choice"], event["question"] = text, line["text"]
+                    event["question"] = line["text"]
+                    if text in line["options"]:
+                        line["choice"] = text
+                    else:
+                        line["closed"] = True
+                    talk.remove(line)
+                    talk.append(line)  # the talk reads in the order things were said
+                    if line.get("closed"):
+                        talk.append({"who": "you", "text": text, **shown})
                 else:
                     talk.append({"who": "you", "text": text, **shown})
                 state["events"].append(event)
@@ -567,6 +578,32 @@ def say(text, options):
     update(change)
 
 
+def ask(question, options, why):
+    """A question stays in view until it is answered, so it is short, and the advice is its first answer."""
+    if len(question) > LIMITS["question"] or len(why) > LIMITS["because"] or not 2 <= len(options) <= 4 or len(set(options)) < len(options):
+        sys.exit(f"a question of at most {LIMITS['question']} characters, --why of at most {LIMITS['because']}, and 2 to 4 different answers")
+
+    def change(state):
+        if any(is_open(line) and line["text"] == question for line in state.get("talk", [])):
+            sys.exit("this question is already open")
+        state.setdefault("talk", []).append({"who": "agent", "text": question, "options": options, "pick": options[0], **({"why": why} if why else {})})
+    update(change)
+
+
+def is_open(line):
+    return bool(line.get("options")) and not line.get("choice") and not line.get("closed")
+
+
+def answered(part, answer):
+    """It was settled somewhere else, or no longer matters."""
+    def change(state):
+        found = [line for line in state.get("talk", []) if is_open(line) and part in line["text"]]
+        if len(found) != 1:
+            sys.exit(f"{len(found)} open questions contain that")
+        found[0].update({"choice": answer} if answer in found[0]["options"] else {"closed": True, "gone": True})
+    update(change)
+
+
 def wait():
     """Undelivered clicks are kept in the file, so nothing is lost while nobody waits."""
     me = f"{os.getpid()} {time.time()}"
@@ -599,6 +636,8 @@ def show():
     for card in read()["cards"]:
         problems = "  !! " + "; ".join(card["problems"]) if card.get("problems") else ""
         print(f"{card['status']:9} #{card.get('pr') or '-':<5} ci:{card.get('ci', '-'):5}{' CONFLICT' if card.get('conflict') else ''} {card['id']}  {card.get('title', '')}{problems}")
+    for line in filter(is_open, read().get("talk", [])):
+        print(f"question  {line['text']}  {line['options']}")
 
 
 def new(lang, title):
@@ -623,6 +662,8 @@ def main():
     commands.add_parser("put").add_argument("file")
     setter = commands.add_parser("set")
     sayer = commands.add_parser("say"); sayer.add_argument("text"); sayer.add_argument("options", nargs="*")
+    asker = commands.add_parser("ask"); asker.add_argument("text"); asker.add_argument("options", nargs="+"); asker.add_argument("--why", default="")
+    closer = commands.add_parser("answered"); closer.add_argument("part"); closer.add_argument("answer", nargs="?", default="")
     setter.add_argument("id"); setter.add_argument("status", choices=STATUSES); setter.add_argument("--say", default="")
     setter.add_argument("--options", nargs="+", default=[], help="answers the maintainer can click")
     setter.add_argument("--minutes", type=float, help="an agent starts on it now and needs about this long")
@@ -640,6 +681,8 @@ def main():
         server.serve_forever()
     elif args.command == "put": put(args.file)
     elif args.command == "say": say(args.text, args.options)
+    elif args.command == "ask": ask(args.text, args.options, args.why)
+    elif args.command == "answered": answered(args.part, args.answer)
     elif args.command == "set": set_status(args.id, args.status, args.say, args.options, args.minutes)
     elif args.command == "wait": wait()
     elif args.command == "show": show()

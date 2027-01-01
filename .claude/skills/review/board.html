@@ -99,7 +99,14 @@ footer button { height: 44px; padding: 0 18px; border-radius: 12px; color: var(-
 #talk { position: fixed; bottom: 24px; inset-inline-end: 24px; z-index: 20; display: flex; flex-direction: column; width: min(300px, calc(100vw - 32px)); max-height: min(340px, calc(100vh - 48px)); font-size: 13.5px; border-radius: 16px; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 30px 80px -16px #000c;  } #talk[hidden] { display: none; }
 #talk h3 { display: flex; align-items: center; margin: 0; padding: 9px 14px; font-size: 13.5px; font-weight: 600; border-bottom: 1px solid var(--line); } #talk h3 button { margin-inline-start: auto; width: 30px; height: 30px; margin-block: -5px; border-radius: 9px; text-align: center; color: var(--dim); } #talk h3 button:hover { background: var(--hover); }
 #talk .chat { flex: 1; max-height: none; border: 0; padding: 12px 14px; } #talk .chat p { padding: 7px 12px; border-radius: 13px; } #talk .chat p { max-width: 90%; } .chat .options, #chat .options { align-self: flex-end; display: flex; flex-wrap: wrap; gap: 6px; max-width: 90%; } .chat .options button, #chat .options button { padding: 6px 11px; border-radius: 11px; box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; } .chat .options button:hover, #chat .options button:hover { background: var(--hover); } .chat .options button.on { background: var(--ink); color: var(--paper); } .chat .options button:disabled:not(.on) { opacity: .4; }
-#talk textarea { height: 38px; padding: 8px 12px; margin: 2px 12px 12px; }
+#talk textarea { height: 38px; padding: 8px 12px; margin: 2px 12px 12px; } #talk.asks { width: min(360px, calc(100vw - 32px)); max-height: min(520px, calc(100vh - 48px)); }
+/* What waits for an answer stays above the talk, however long the talk gets. */
+#talk.asks .chat { flex: 1 1 90px; min-height: 90px; } #asks { flex: 0 0 auto; max-height: min(330px, calc(100vh - 240px)); overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-bottom: 1px solid var(--line); }
+#asks section { flex: none; display: flex; flex-direction: column; gap: 7px; padding: 11px 12px; border-radius: 13px; background: var(--soft); box-shadow: inset 0 0 0 1px var(--line); } #asks section.on { box-shadow: inset 0 0 0 2px var(--dim); }
+#asks b { font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; } #asks small { color: var(--dim); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; } #asks .clip { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; cursor: pointer; }
+#asks .from { align-self: flex-start; color: var(--dim); font-size: 12px; } #asks .from:hover { color: var(--text); } #asks div { display: flex; flex-wrap: wrap; gap: 6px; } #asks div button { padding: 6px 11px; border-radius: 11px; box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; text-align: start; } #asks div button:hover { background: var(--hover); } #asks div .pick { background: var(--ink); color: var(--paper); } #asks div .pick:hover { background: var(--ink); opacity: .88; }
+.count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--mark); color: #fff; font-size: 12px; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; } #talk h3 .count { margin-inline-start: 8px; }
+#talk .to { display: flex; align-items: center; gap: 8px; margin: 6px 12px 4px; color: var(--dim); font-size: 12.5px; } #talk .to span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bulk { display: flex; gap: 8px; max-width: 1240px; margin: 0 auto 18px; } .bulk button { height: 40px; padding: 0 18px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; } .bulk button:hover { background: var(--hover); } .bulk .yes, .bulk .yes:hover { background: var(--ink); color: var(--paper); font-weight: 600; } .grid .marked { box-shadow: 0 0 0 2px var(--good); }
 .chat img, #chat img { display: block; max-width: 220px; max-height: 140px; border-radius: 8px; margin-bottom: 4px; } .thumb { position: relative; flex: none; align-self: flex-start; display: flex; align-items: center; gap: 8px; color: var(--dim); } .thumb img { height: 44px; max-width: 90px; object-fit: cover; border-radius: 8px; } #talk .thumb { margin: 4px 12px 6px; }
 footer .check { color: var(--text); box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap; }
@@ -118,11 +125,11 @@ footer .merge { background: var(--ink); color: var(--paper); font-weight: 600; p
 <aside id="talk" hidden></aside><button id="bubble"></button>
 <script>
 const WORDS = {
-	en: { agents: (n) => n === 1 ? '1 agent' : `${n} agents`, left: (n) => `~${n} min`, soon: 'almost there', round: 'Merged this round, agents at work, and when the last one should finish', drop: 'Remove the image', other: '✏️ Other…', bulk: (n) => `Approve the ${n} simple ones`, sure: (n) => `Approve these ${n}?`, cancel: 'Cancel', before: 'Before', after: 'After', ready: 'To review', busy: 'In progress', merged: 'Merged', done: 'Done', approve: 'Approve', approveHint: 'The agent merges it as soon as it can: after the PR below it, a conflict or a fix', queuedUp: 'Approved, merged when it is its turn', write: 'Write to the agent', check: 'Check & merge', checkHint: 'Another agent reviews it, fixes what it finds, and then it is merged', close: 'Close', next: 'Next', prev: 'Previous', empty: 'Nothing here',  answered: 'Answered', handling: 'The agent is on it', queued: 'The agent will see this when it is back', first: 'After', kinds: { all: 'All', feat: 'Features', fix: 'Fixes' }, later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to the agent',
+	en: { agents: (n) => n === 1 ? '1 agent' : `${n} agents`, left: (n) => `~${n} min`, soon: 'almost there', round: 'Merged this round, agents at work, and when the last one should finish', drop: 'Remove the image', asks: 'Open questions', pick: 'Advised', own: 'Your answer…', other: '✏️ Other…', bulk: (n) => `Approve the ${n} simple ones`, sure: (n) => `Approve these ${n}?`, cancel: 'Cancel', before: 'Before', after: 'After', ready: 'To review', busy: 'In progress', merged: 'Merged', done: 'Done', approve: 'Approve', approveHint: 'The agent merges it as soon as it can: after the PR below it, a conflict or a fix', queuedUp: 'Approved, merged when it is its turn', write: 'Write to the agent', check: 'Check & merge', checkHint: 'Another agent reviews it, fixes what it finds, and then it is merged', close: 'Close', next: 'Next', prev: 'Previous', empty: 'Nothing here',  answered: 'Answered', handling: 'The agent is on it', queued: 'The agent will see this when it is back', first: 'After', kinds: { all: 'All', feat: 'Features', fix: 'Fixes' }, later: 'Later', idea: 'Ideas', start: 'Start', plan: 'Plan', minutes: 'min', now: 'Today', then: 'With this', merge: 'Merge', approved: 'Merging…', undo: 'Undo', send: 'Send', comment: 'Comment or question to the agent',
 		listening: 'The agent gets your clicks', away: 'The agent is busy, clicks are kept', loading: 'Starting the app…', full: 'Whole window', zoom: 'Zoom in', clear: 'Nothing is waiting for you', preparing: 'The agent is still working on this one',
 		library: 'New dependency', decision: 'Decision', data: 'User data', deploy: 'Goes live on merge', risk: 'Risk', conflict: 'Conflict', instead: 'Instead of', decisions: 'Decisions', questions: 'Questions', checked: 'Tested', of: '/', nocode: 'These lines did not change', old: 'The code changed since it was judged', levels: { ok: 'Nothing surprising', look: 'Worth a look', stop: 'Do not merge' },
 		areas: { ui: 'UI', rust: 'Rust', engine: 'Engine', website: 'Website', ci: 'CI', tests: 'Tests', other: 'Other' }, alarms: { library: 'New library', permission: 'Permission', unsafe: 'unsafe', setting: 'New setting', network: 'Address' }, ci: { ok: 'CI passed', fail: 'CI failed', wait: 'CI running', none: '' }, you: 'You', agent: 'Agent', talk: 'Chat', stale: 'This card changed. Look again.', failed: 'The board did not answer, so this was not sent.' },
-	he: { agents: (n) => n === 1 ? 'סוכן אחד' : `${n} סוכנים`, left: (n) => `~${n} דק׳`, soon: 'עוד רגע', round: 'כמה כבר מוזג, כמה סוכנים עובדים, ומתי האחרון צפוי לסיים', drop: 'להסיר את התמונה', other: '✏️ אחר…', bulk: (n) => `לאשר את ${n} הפשוטים`, sure: (n) => `לאשר את ${n} המסומנים?`, cancel: 'ביטול', before: 'לפני', after: 'אחרי', ready: 'לביקורת', busy: 'בעבודה', merged: 'מוזג', done: 'הסתיים', approve: 'לאשר', approveHint: 'הסוכן ימזג לבד ברגע שאפשר: אחרי ה-PR שלפניו, התנגשות או תיקון', queuedUp: 'אושר. ימוזג לבד בתורו', write: 'לכתוב לסוכן', check: 'בדוק ומזג', checkHint: 'סוכן נוסף עובר, מתקן אם צריך, ואז זה ממוזג', close: 'סגירה', next: 'הבא', prev: 'הקודם', empty: 'אין כאן כלום',  answered: 'התקבלה תשובה', handling: 'הסוכן מטפל בזה', queued: 'הסוכן יראה את זה כשיחזור', first: 'אחרי', kinds: { all: 'הכול', feat: 'פיצ׳רים', fix: 'תיקונים' }, later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה לסוכן',
+	he: { agents: (n) => n === 1 ? 'סוכן אחד' : `${n} סוכנים`, left: (n) => `~${n} דק׳`, soon: 'עוד רגע', round: 'כמה כבר מוזג, כמה סוכנים עובדים, ומתי האחרון צפוי לסיים', drop: 'להסיר את התמונה', asks: 'שאלות פתוחות', pick: 'מומלץ', own: 'התשובה שלך…', other: '✏️ אחר…', bulk: (n) => `לאשר את ${n} הפשוטים`, sure: (n) => `לאשר את ${n} המסומנים?`, cancel: 'ביטול', before: 'לפני', after: 'אחרי', ready: 'לביקורת', busy: 'בעבודה', merged: 'מוזג', done: 'הסתיים', approve: 'לאשר', approveHint: 'הסוכן ימזג לבד ברגע שאפשר: אחרי ה-PR שלפניו, התנגשות או תיקון', queuedUp: 'אושר. ימוזג לבד בתורו', write: 'לכתוב לסוכן', check: 'בדוק ומזג', checkHint: 'סוכן נוסף עובר, מתקן אם צריך, ואז זה ממוזג', close: 'סגירה', next: 'הבא', prev: 'הקודם', empty: 'אין כאן כלום',  answered: 'התקבלה תשובה', handling: 'הסוכן מטפל בזה', queued: 'הסוכן יראה את זה כשיחזור', first: 'אחרי', kinds: { all: 'הכול', feat: 'פיצ׳רים', fix: 'תיקונים' }, later: 'אחר כך', idea: 'הצעות', start: 'להתחיל', plan: 'תוכנית', minutes: 'דק׳', now: 'היום', then: 'איך זה יהיה', merge: 'למזג', approved: 'ממזג…', undo: 'ביטול', send: 'שליחה', comment: 'הערה או שאלה לסוכן',
 		listening: 'הסוכן מקבל את הלחיצות', away: 'הסוכן עסוק, הלחיצות נשמרות', loading: 'מפעיל את האפליקציה…', full: 'כל החלון', zoom: 'התקרבות', clear: 'שום דבר לא מחכה לך', preparing: 'הסוכן עדיין עובד על זה',
 		library: 'ספרייה חדשה', decision: 'החלטה', data: 'נתוני משתמשים', deploy: 'עולה לאוויר במיזוג', risk: 'סיכון', conflict: 'קונפליקט', instead: 'במקום', decisions: 'החלטות', questions: 'שאלות', checked: 'נבדק', of: '/', nocode: 'השורות האלה לא השתנו', old: 'הקוד השתנה מאז הביקורת', levels: { ok: 'אין הפתעות', look: 'שווה מבט', stop: 'לא למזג' },
 		areas: { ui: 'UI', rust: 'Rust', engine: 'מנוע', website: 'אתר', ci: 'CI', tests: 'בדיקות', other: 'אחר' }, alarms: { library: 'ספרייה חדשה', permission: 'הרשאה', unsafe: 'unsafe', setting: 'הגדרה חדשה', network: 'כתובת' }, ci: { ok: 'CI עבר', fail: 'CI נכשל', wait: 'CI רץ', none: '' }, you: 'אתה', agent: 'סוכן', talk: 'צ׳אט', stale: 'הכרטיס השתנה. כדאי להסתכל שוב.', failed: 'הלוח לא ענה, אז זה לא נשלח.' },
@@ -488,13 +495,34 @@ function chat(item) {
 	box.replaceChildren(...lines.map((line) => bubble(line)), ...(waiting ? [el('p', { className: 'agent busy' }, el('i'), !listening && state.unsent.includes(item.id) ? T.queued : T.handling)] : []), ...(talks(item) ? [chips(item, lines, waiting)] : []))
 	box.scrollTop = box.scrollHeight
 }
+/** Everything that waits for an answer, from the talk and from the cards, oldest first. */
+function asks() {
+	const list = (state.talk ?? []).flatMap((line, index) => line.options && !line.choice && !line.closed
+		? [{ key: `talk|${line.text}`, text: line.text, why: line.why, pick: line.pick, options: line.options, body: (text, typed) => ({ do: 'reply', line: index, question: line.text, text, typed }) }] : [])
+	for (const item of state.cards) {
+		const last = item.thread?.at(-1), from = { id: item.id, from: item.title ?? item.id }
+		if (['idea', 'ready'].includes(item.status) && item.ask && !item.ask.choice) list.push({ ...from, key: `ask|${item.id}|${item.ask.q}`, text: item.ask.q, options: item.ask.options, body: (text, typed) => typed ? { do: 'comment', id: item.id, text } : { do: 'answer', id: item.id, choice: text } })
+		else if (['idea', 'ready', 'working'].includes(item.status) && last?.options) list.push({ ...from, key: `card|${item.id}|${last.text}`, text: last.text, options: last.options, body: (text) => ({ do: 'comment', id: item.id, text }) })
+	}
+	return list
+}
+function question(one, input) {
+	const long = one.text.length > 110
+	return el('section', { className: answering === one.key ? 'on' : '', dir: way(one.text) },
+		one.from && el('button', { className: 'from', textContent: `${one.from} ↗`, onclick: () => { talking = false; go(one.id) } }),
+		el(long ? 'small' : 'b', { className: long ? 'clip' : '', textContent: ltr(one.text), onclick: (event) => event.target.classList.remove('clip') }),
+		one.why && el('small', { textContent: ltr(one.why) }),
+		el('div', {}, ...one.options.map((text) => el('button', { className: text === one.pick ? 'pick' : '', title: text === one.pick ? T.pick : '', textContent: text, onclick: once(async () => { if (await act(one.body(text, false)) && !asks().length) { talking = false; talk() } }) })),
+			el('button', { textContent: T.other, onclick: () => { answering = one.key; talk(); input.focus() } })))
+}
 /** The talk about the whole round. A question opens it over whatever is on screen; a note only marks the button. */
-let talking = false, unread = false, heard = null
+let talking = false, unread = false, heard = null, answering = null
 function talk() {
-	const box = $('talk'), lines = state.talk ?? [], open = lines.some((line) => line.options && !line.choice)
+	const box = $('talk'), lines = state.talk ?? [], open = asks(), to = open.find((one) => one.key === answering)
+	if (!to) answering = null
 	if (heard !== null && lines.length < heard) heard = 0
 	if (heard === null) heard = lines.length
-	const fresh = lines.slice(heard).filter((line) => line.who === 'agent')
+	const fresh = lines.slice(heard).filter((line) => line.who === 'agent' && !line.choice && !line.closed)
 	if (fresh.some((line) => line.options)) talking = true
 	unread = !talking && (unread || fresh.length > 0)
 	heard = lines.length
@@ -505,23 +533,28 @@ function talk() {
 		node.style.transformOrigin = document.dir === 'rtl' ? 'bottom left' : 'bottom right'
 		if (!calm.matches) node.animate([{ opacity: 0, transform: talking ? 'translateY(12px) scale(.85)' : 'scale(.7)' }, {}], { duration: talking ? 300 : 200, easing: SPRING })
 	}
-	$('bubble').replaceChildren(...(open || unread ? [el('i')] : []), T.talk)
-	const waiting = lines.at(-1)?.who === 'you', key = JSON.stringify([lines, waiting, listening, state.unsent.includes(null), state.lang])
+	const count = () => el('span', { className: 'count', textContent: open.length, title: T.asks })
+	$('bubble').replaceChildren(...(open.length ? [count()] : unread ? [el('i')] : []), open.length ? T.asks : T.talk)
+	const last = lines.at(-1), waiting = last?.who === 'you' || Boolean(last?.choice), key = JSON.stringify([lines, open, answering, waiting, listening, state.unsent.includes(null), state.lang])
 	if (box.dataset.key === key) { if (opened) end(); return }
 	box.dataset.key = key
-	const typed = box.querySelector('textarea'), had = document.activeElement === typed
+	const typed = box.querySelector('textarea'), had = document.activeElement === typed, at = $('asks')?.scrollTop ?? 0
 	const input = typed ?? el('textarea')
 	if (!typed) takesImages(input)
-	input.placeholder = input.ariaLabel = T.write
+	input.placeholder = input.ariaLabel = to ? T.own : T.write
 	input.onkeydown = async (event) => {
+		if (event.key === 'Escape' && answering) { event.preventDefault(); answering = null; return talk() }
 		if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
 		event.preventDefault()
-		await input.send({ do: 'chat' })
+		await input.send(to ? to.body(input.value, true) : { do: 'chat' })
 	}
-	const list = el('div', { className: 'chat' }, ...lines.flatMap((line, index) => [bubble(line),
-		...(line.options ? [el('div', { className: 'options' }, ...line.options.map((option) => el('button', { className: line.choice === option ? 'on' : '', disabled: Boolean(line.choice), textContent: option, onclick: once(() => { talking = false; void act({ do: 'reply', line: index, text: option }) }) })), !line.choice && el('button', { textContent: T.other, onclick: () => input.focus() }))] : [])]),
+	const list = el('div', { className: 'chat' }, ...lines.filter((line) => !line.gone && (!line.options || line.choice || line.closed)).flatMap((line) => [bubble(line), ...(line.choice ? [bubble({ who: 'you', text: line.choice })] : [])]),
 		...(waiting ? [el('p', { className: 'agent busy' }, el('i'), !listening && state.unsent.includes(null) ? T.queued : T.handling)] : []))
-	box.replaceChildren(el('h3', {}, T.talk, el('button', { textContent: '✕', title: T.close, onclick: () => { talking = false; talk() } })), list, input.thumb ?? '', input)
+	box.classList.toggle('asks', open.length > 0)
+	box.replaceChildren(el('h3', {}, open.length ? T.asks : T.talk, open.length > 0 && count(), el('button', { textContent: '✕', title: T.close, onclick: () => { talking = false; talk() } })),
+		open.length ? el('div', { id: 'asks' }, ...open.map((one) => question(one, input))) : '', list,
+		to ? el('div', { className: 'to' }, el('button', { textContent: '✕', title: T.cancel, onclick: () => { answering = null; talk(); input.focus() } }), el('span', { textContent: `↩ ${to.text}`, dir: way(to.text) })) : '', input.thumb ?? '', input)
+	if ($('asks')) $('asks').scrollTop = at
 	end()
 	if (had) input.focus()
 }
