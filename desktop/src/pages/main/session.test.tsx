@@ -52,6 +52,7 @@ vi.mock('~/pages/home/hooks/use-audio-download', () => ({ useAudioDownload: () =
 vi.mock('~/pages/home/hooks/use-recording', () => ({ useRecording: () => ({}) }))
 vi.mock('./hooks/queue-engine', () => ({ hasUnsavedText: () => false }))
 vi.mock('./hooks/use-drop-target', () => ({ useDropTarget: () => false }))
+vi.mock('./hooks/use-faster-model', () => ({ useFasterModel: () => null }))
 vi.mock('./hooks/use-summaries', () => ({ useSummaries: () => ({}) }))
 vi.mock('./hooks/use-transcribe-queue', () => ({ useTranscribeQueue: () => ({ jobs: [], running: false, enqueue: fake.enqueue }) }))
 
