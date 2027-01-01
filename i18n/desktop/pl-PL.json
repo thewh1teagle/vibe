@@ -631,6 +631,8 @@
 	"batchFinishedHeadline": "Partia ukończona · {total} plików w {minutes} min",
 	"batchFinishedFiles": "przepisano plików: {count}",
 	"batchFinishedExported": "wyeksportowano transkrypcji: {count}",
+	"fileMissing": "Nie znaleziono pliku. Został przeniesiony lub usunięty albo jego dysk nie jest podłączony.",
+	"filesMissingSkipped": "Pominięte pliki, których nie znaleziono: {count}",
 	"batchShowDetails": "Pokaż szczegóły",
 	"batchHideDetails": "Ukryj szczegóły",
 	"openFolder": "Otwórz folder",

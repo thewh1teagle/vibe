@@ -631,6 +631,8 @@
 	"batchFinishedHeadline": "Lot terminé · {total} fichiers en {minutes} min",
 	"batchFinishedFiles": "{count} fichiers transcrits",
 	"batchFinishedExported": "{count} transcriptions exportées",
+	"fileMissing": "Fichier introuvable. Il a été déplacé ou supprimé, ou son disque n'est pas connecté.",
+	"filesMissingSkipped": "Fichiers ignorés car introuvables : {count}",
 	"batchShowDetails": "Afficher les détails",
 	"batchHideDetails": "Masquer les détails",
 	"openFolder": "Ouvrir le dossier",

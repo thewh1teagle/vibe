@@ -631,6 +631,8 @@
 	"batchFinishedHeadline": "일괄 처리 완료 · {minutes}분에 {total}개 파일",
 	"batchFinishedFiles": "{count}개 파일 받아쓰기 완료",
 	"batchFinishedExported": "{count}개 받아쓰기 내보냄",
+	"fileMissing": "파일을 찾을 수 없습니다. 이동되었거나 삭제되었거나 드라이브가 연결되어 있지 않습니다.",
+	"filesMissingSkipped": "찾을 수 없어 건너뛴 파일: {count}",
 	"batchShowDetails": "세부 정보 표시",
 	"batchHideDetails": "세부 정보 숨기기",
 	"openFolder": "폴더 열기",

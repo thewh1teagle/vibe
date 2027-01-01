@@ -631,6 +631,8 @@
 	"batchFinishedHeadline": "Batch finished · {total} files in {minutes} min",
 	"batchFinishedFiles": "{count} files transcribed",
 	"batchFinishedExported": "{count} transcripts exported",
+	"fileMissing": "File not found. It was moved or deleted, or its drive is not connected.",
+	"filesMissingSkipped": "Skipped files that were not found: {count}",
 	"batchShowDetails": "Show details",
 	"batchHideDetails": "Hide details",
 	"openFolder": "Open folder",

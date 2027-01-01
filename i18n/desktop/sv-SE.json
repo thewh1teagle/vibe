@@ -631,6 +631,8 @@
 	"batchFinishedHeadline": "Batchen är klar · {total} filer på {minutes} min",
 	"batchFinishedFiles": "{count} filer transkriberade",
 	"batchFinishedExported": "{count} transkriptioner exporterade",
+	"fileMissing": "Filen hittades inte. Den har flyttats eller tagits bort, eller så är enheten inte ansluten.",
+	"filesMissingSkipped": "Överhoppade filer som inte hittades: {count}",
 	"batchShowDetails": "Visa detaljer",
 	"batchHideDetails": "Dölj detaljer",
 	"openFolder": "Öppna mappen",

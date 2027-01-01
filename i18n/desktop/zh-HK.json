@@ -631,6 +631,8 @@
 	"batchFinishedHeadline": "批次已完成 · {total} 個檔案，耗時 {minutes} 分鐘",
 	"batchFinishedFiles": "已轉錄 {count} 個檔案",
 	"batchFinishedExported": "已匯出 {count} 份轉錄文字",
+	"fileMissing": "找不到檔案。檔案已被移動或刪除，或其所在磁碟機未連接。",
+	"filesMissingSkipped": "已略過找不到的檔案：{count}",
 	"batchShowDetails": "顯示詳情",
 	"batchHideDetails": "隱藏詳情",
 	"openFolder": "開啟資料夾",

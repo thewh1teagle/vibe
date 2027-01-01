@@ -631,6 +631,8 @@
 	"batchFinishedHeadline": "बैच पूरा हुआ · {total} फ़ाइलें, {minutes} मिनट में",
 	"batchFinishedFiles": "{count} फ़ाइलें ट्रांसक्राइब हुईं",
 	"batchFinishedExported": "{count} प्रतिलेख निर्यात हुए",
+	"fileMissing": "फ़ाइल नहीं मिली। इसे हटा दिया गया है, कहीं और ले जाया गया है, या इसकी ड्राइव कनेक्ट नहीं है।",
+	"filesMissingSkipped": "नहीं मिलने के कारण छोड़ी गई फ़ाइलें: {count}",
 	"batchShowDetails": "विवरण दिखाएँ",
 	"batchHideDetails": "विवरण छिपाएँ",
 	"openFolder": "फ़ोल्डर खोलें",
