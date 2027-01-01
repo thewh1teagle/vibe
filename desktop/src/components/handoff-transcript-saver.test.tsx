@@ -76,6 +76,29 @@ describe('a phone transcription and auto-export (#1814)', () => {
 		expect(text).toContain('hello')
 	})
 
+	it.each([false, true])('keeps two recordings with the same name apart (replace: %s)', async (replace) => {
+		state.preference.autoExport.replace = replace
+		const phone = { ...done, name: 'Phone recording' }
+		await receive({ ...phone, savedPath: '/tmp/phone-2026-01-31-10-20-30.m4a' })
+		act(() =>
+			state.deliver?.({
+				payload: {
+					...phone,
+					savedPath: 'C:\\Temp\\phone-2026-01-31-11-00-00.m4a',
+					segments: [{ start: 0, stop: 100, text: 'second' }],
+				},
+			}),
+		)
+		await waitFor(() => expect(state.written.size).toBe(2))
+		const files = [...state.written]
+		expect(files.map(([path]) => path)).toEqual([
+			'/out/Record-Phone recording 2026-01-31-10-20-30.srt',
+			'/out/Record-Phone recording 2026-01-31-11-00-00.srt',
+		])
+		expect(files[0][1]).toContain('hello')
+		expect(files[1][1]).toContain('second')
+	})
+
 	it('goes next to the audio in its project, not to where the phone upload was staged', async () => {
 		state.preference.autoExport.destination = 'beside'
 		await receive()

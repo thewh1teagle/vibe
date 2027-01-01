@@ -45,6 +45,16 @@ function usableSegments(payload: HandoffActivity): Segment[] {
 	return Array.isArray(payload.segments) ? payload.segments.filter(isSegment) : []
 }
 
+/**
+ * Every phone recording arrives with the same name, so in a shared folder the second one would be
+ * skipped or replace the first. The staged file name (`phone-2026-01-31-10-20-30`) tells them apart.
+ */
+function exportName(name: string, sourcePath: string): string {
+	const file = sourcePath.split(/[\\/]/).pop() ?? ''
+	const stamp = file.replace(/\.[^.]+$/, '').replace(/^phone-/, '')
+	return stamp ? `${name} ${stamp}` : name
+}
+
 export default function HandoffTranscriptSaver() {
 	const preference = usePreferenceProvider()
 	// The listener is registered once; reading the preference through a ref keeps it current.
@@ -81,7 +91,10 @@ export default function HandoffTranscriptSaver() {
 					!projectMedia && current.autoExport.destination === 'beside'
 						? { ...current, autoExport: { ...current.autoExport, destination: 'projects' as const } }
 						: current
-				const result = await autoExportTranscript({ name, path: projectMedia ?? sourcePath, segments }, settings)
+				const result = await autoExportTranscript(
+					{ name: exportName(name, sourcePath), path: projectMedia ?? sourcePath, segments },
+					settings,
+				)
 				// No queue row shows this one's outcome, so a failure has to speak for itself.
 				if (result?.status === 'failed') {
 					toast.error(m.autoExportRowFailed({ detail: result.detail ?? '' }), { description: name, position: 'bottom-right' })
