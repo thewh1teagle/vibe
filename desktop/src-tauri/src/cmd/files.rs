@@ -44,8 +44,9 @@ fn has_matching_extension(path: &Path, patterns: &[String]) -> bool {
         .any(|pattern| pattern.trim_start_matches('.').eq_ignore_ascii_case(extension))
 }
 
-/// The given paths that are certainly gone. A file that is there but cannot be reached (no
-/// permission, an unplugged network drive) is not one of them: it fails later with its own error.
+/// The given paths where nothing is found: moved, deleted, or on a drive that is not connected (the
+/// system answers the same for all three). A file Vibe may not read is not one of them: it fails
+/// later with its own error.
 #[tauri::command]
 pub async fn missing_files(paths: Vec<String>) -> Vec<String> {
     paths.into_iter().filter(|path| is_missing(Path::new(path))).collect()

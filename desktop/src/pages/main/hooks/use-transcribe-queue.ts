@@ -256,9 +256,11 @@ export function useTranscribeQueue(): TranscribeQueue {
 		startKeepAwake(KEEP_AWAKE.queue)
 		let completedAny = false
 		let missingCount = 0
-		/** Skip the files that were moved or deleted: one message with the count, not a failure each. */
-		const skipMissing = async (queued: Job[]) => {
-			const gone = new Set(await missingFiles(queued.map((job) => job.path)))
+		/** Skip the files that are not found: one message with the count, not a failure each. */
+		const skipMissing = async (ids: string[]) => {
+			// Renaming a project moves its media: let one in progress finish, then read the new path.
+			await Promise.allSettled(ids.map((id) => projectOperationsRef.current.get(id)))
+			const gone = new Set(await missingFiles(jobsRef.current.filter((job) => ids.includes(job.id)).map((job) => job.path)))
 			const isGone = (job: Job) => job.status === 'queued' && gone.has(job.path)
 			const count = jobsRef.current.filter(isGone).length
 			if (count === 0) return
@@ -266,7 +268,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 			commit(jobsRef.current.map((job) => (isGone(job) ? { ...job, status: 'error', error: m.fileMissing() } : job)))
 			toast.error(m.filesMissingSkipped({ count: String(missingCount) }), { id: 'files-missing', position: 'bottom-center' })
 		}
-		await skipMissing(jobsRef.current.filter((job) => job.status === 'queued'))
+		await skipMissing(jobsRef.current.filter((job) => job.status === 'queued').map((job) => job.id))
 		const runStartedAt = Date.now()
 		const runTotal = jobsRef.current.filter((job) => job.status === 'queued').length
 		const runIds = new Set(jobsRef.current.filter((job) => job.status === 'queued').map((job) => job.id))
@@ -332,11 +334,12 @@ export function useTranscribeQueue(): TranscribeQueue {
 			}
 
 			while (!abortAllRef.current) {
-				const next = jobsRef.current.find((job) => job.status === 'queued')
-				if (!next) break
+				const waiting = jobsRef.current.find((job) => job.status === 'queued')
+				if (!waiting) break
 				// Again at its turn: a long queue leaves time for a file to go.
-				await skipMissing([next])
-				if (jobsRef.current.find((job) => job.id === next.id)?.status !== 'queued') continue
+				await skipMissing([waiting.id])
+				const next = jobsRef.current.find((job) => job.id === waiting.id && job.status === 'queued')
+				if (!next) continue
 
 				activeIdRef.current = next.id
 				setActiveId(next.id)

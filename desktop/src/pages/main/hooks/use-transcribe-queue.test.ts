@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { trackTranscribeFailed } from '~/lib/analytics'
 import { reportEngineMissing } from '~/lib/engine'
 import { ErrorModalContext } from '~/providers/error-modal'
+import { renameTranscript, type TranscriptEntry } from '~/lib/transcripts-store'
 import { reconcileProjectName, useTranscribeQueue } from './use-transcribe-queue'
 
 const tauri = vi.hoisted(() => ({
@@ -55,6 +56,10 @@ vi.mock('~/lib/analytics', () => ({
 	trackTranscribeFailed: vi.fn(),
 	trackTranscribeStarted: vi.fn(),
 	trackTranscribeSucceeded: vi.fn(),
+}))
+vi.mock('~/lib/transcripts-store', async (original) => ({
+	...(await original<typeof import('~/lib/transcripts-store')>()),
+	renameTranscript: vi.fn(async () => null),
 }))
 vi.mock('~/lib/keep-awake', () => ({ KEEP_AWAKE: { queue: 'queue' }, startKeepAwake: vi.fn(), stopKeepAwake: vi.fn() }))
 vi.mock('~/lib/notify', () => ({ notify: vi.fn() }))
@@ -327,10 +332,10 @@ describe('files that are gone', () => {
 		const result = await start(['/media/a.wav', '/media/c.wav'])
 		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(1))
 		expect(result.current.jobs.map((job) => job.status)).toEqual(['error', 'running', 'error', 'queued'])
-		expect(result.current.jobs[0].error).toBe('This file was moved or deleted')
+		expect(result.current.jobs[0].error).toBe('File not found. It was moved or deleted, or its drive is not connected.')
 		expect(result.current.batch?.total).toBe(2)
 		expect(toast.error).toHaveBeenCalledTimes(1)
-		expect(toast.error).toHaveBeenLastCalledWith('Skipped files that were moved or deleted: 2', expect.anything())
+		expect(toast.error).toHaveBeenLastCalledWith('Skipped files that were not found: 2', expect.anything())
 
 		// One more goes while the queue works: the same message counts it.
 		tauri.missing = ['/media/d.wav']
@@ -338,7 +343,7 @@ describe('files that are gone', () => {
 		await waitFor(() => expect(result.current.running).toBe(false))
 		expect(result.current.jobs.map((job) => job.status)).toEqual(['error', 'done', 'error', 'error'])
 		expect(paths()).toEqual(['/media/b.wav'])
-		expect(toast.error).toHaveBeenLastCalledWith('Skipped files that were moved or deleted: 3', expect.objectContaining({ id: 'files-missing' }))
+		expect(toast.error).toHaveBeenLastCalledWith('Skipped files that were not found: 3', expect.objectContaining({ id: 'files-missing' }))
 		expect(trackTranscribeFailed).not.toHaveBeenCalled()
 	})
 
@@ -348,6 +353,32 @@ describe('files that are gone', () => {
 		expect(result.current.jobs.every((job) => job.status === 'error')).toBe(true)
 		expect(tauri.loadModelCalls).toBe(0)
 		expect(toast.error).toHaveBeenCalledTimes(1)
+		tauri.missing = []
+	})
+
+	it('follows a queued recording whose project is being renamed when its turn comes', async () => {
+		const result = await start([])
+		await waitFor(() => expect(tauri.transcribeCalls).toHaveLength(1))
+		const old = '/projects/Record-a'
+		const record = { version: 1, name: 'Record-a', sourcePath: `${old}/audio.wav`, createdAt: '', segments: [] }
+		let id: string | null = null
+		act(() => {
+			id = result.current.hydrate(record, `${old}/transcript.vibe.json`, `${old}/audio.wav`, 'record')
+		})
+		act(() => result.current.transcribeJob(id as unknown as string))
+
+		let finishRename = (_entry: TranscriptEntry) => {}
+		vi.mocked(renameTranscript).mockReturnValueOnce(new Promise((resolve) => (finishRename = resolve)))
+		let renamed: Promise<boolean> | undefined
+		act(() => void (renamed = result.current.renameJob(id as unknown as string, 'Standup')))
+		// The folder has moved, the job does not know yet, and its turn comes.
+		tauri.missing = [`${old}/audio.wav`, ...files.slice(1).map((file) => file.path)]
+		await act(async () => tauri.finishTranscribe?.({ segments: [segment('a')] }))
+		await act(async () => {
+			finishRename({ path: '/projects/Standup/transcript.vibe.json', mediaPath: '/projects/Standup/audio.wav', name: 'Standup', createdAt: new Date(0) })
+			await renamed
+		})
+		await waitFor(() => expect(paths()).toEqual(['/media/a.wav', '/projects/Standup/audio.wav']))
 		tauri.missing = []
 	})
 })

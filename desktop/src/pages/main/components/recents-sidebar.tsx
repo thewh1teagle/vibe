@@ -219,7 +219,9 @@ function RecentRow({
 		const next = draftName.trim()
 		setRenaming(false)
 		if (!next || next === entry.name) return
-		if (await renameTranscript(entry.path, next)) onRenamed()
+		// A project that is open or queued is renamed through its job, which then follows the moved files.
+		const job = queue.jobs.find((candidate) => candidate.savedPath === entry.path)
+		if (job ? await queue.renameJob(job.id, next) : await renameTranscript(entry.path, next)) onRenamed()
 	}
 
 	if (renaming) {
@@ -384,7 +386,7 @@ function RecentsList({
 export default function RecentsSidebar() {
 	const { queue, startNew, preference } = useSession()
 	const { updateApp, availableUpdate, state: updateState } = useContext(UpdaterContext)
-	const downloadingUpdate = updateState.phase === 'downloading' 
+	const downloadingUpdate = updateState.phase === 'downloading'
 	const { width, dragging, handleProps } = useResizableWidth()
 	const [entries, setEntries] = useState<TranscriptEntry[]>([])
 	const [query, setQuery] = useState('')
