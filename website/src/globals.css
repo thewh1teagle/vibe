@@ -186,7 +186,7 @@
 @media (prefers-reduced-motion: no-preference) {
 	@supports (animation-timeline: scroll()) {
 		.transcript-sheet {
-			--lean: 34deg;
+			--lean: 13deg;
 			transform-origin: 50% 0;
 			will-change: transform;
 			animation: rise linear both;
@@ -196,7 +196,7 @@
 
 		@media (max-width: 40rem) {
 			.transcript-sheet {
-				--lean: 21deg;
+				--lean: 8deg;
 			}
 		}
 	}
@@ -204,10 +204,10 @@
 
 @keyframes rise {
 	from {
-		transform: perspective(1100px) rotateX(var(--lean)) scale(0.95);
+		transform: perspective(1600px) rotateX(var(--lean)) scale(0.98);
 	}
 	to {
-		transform: perspective(1100px) rotateX(0deg) scale(1);
+		transform: perspective(1600px) rotateX(0deg) scale(1);
 	}
 }
 
