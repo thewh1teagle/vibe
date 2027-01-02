@@ -49,7 +49,7 @@ PRIVATE = re.compile(r"\d[\d\-\s]{7,}\d|@\w+\.|https?://")
 
 
 def merge(items: list[dict]) -> int:
-    """Add messages the site does not have yet at the end. The order and the featured ones stay as chosen by hand."""
+    """Add messages the site does not have yet at the end. The order stays as chosen by hand."""
     data = json.loads(OUTPUT.read_text(encoding="utf-8"))
     known = {(message["name"], message["text"]) for message in data["messages"]}
     added = 0

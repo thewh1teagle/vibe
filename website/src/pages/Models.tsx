@@ -19,31 +19,11 @@ import {
 	needsNewerApp,
 	type Model,
 } from '~/lib/models'
+import { languageOptions } from '~/lib/languages'
 import { m } from '~/paraglide/messages.js'
 import { getLocale, getTextDirection, type Locale } from '~/paraglide/runtime.js'
 
 const latestVersion = latestRelease.version.replace(/^v/, '')
-
-function nameOf(names: Intl.DisplayNames, code: string) {
-	try {
-		return names.of(code) ?? code
-	} catch {
-		return code
-	}
-}
-
-/** Each language in the site's language, findable by its English name and by its own. */
-function languageOptions(locale: string): LanguageOption[] {
-	const localized = new Intl.DisplayNames([locale], { type: 'language' })
-	const english = new Intl.DisplayNames(['en'], { type: 'language' })
-	return catalogLanguages
-		.map((code) => ({
-			code,
-			label: nameOf(localized, code),
-			keywords: [nameOf(english, code), nameOf(new Intl.DisplayNames([code], { type: 'language' }), code)],
-		}))
-		.sort((a, b) => a.label.localeCompare(b.label, locale))
-}
 
 function LanguagePicker({ value, onSelect, locale }: { value: string; onSelect: (code: string) => void; locale: string }) {
 	const [query, setQuery] = useState('')
@@ -51,7 +31,7 @@ function LanguagePicker({ value, onSelect, locale }: { value: string; onSelect: 
 		() => ({ code: ANY_LANGUAGE, label: m.modelsAnyLanguage(), keywords: ['any', 'all', 'multilingual'], globe: true, emphasis: true }),
 		[locale],
 	)
-	const options = useMemo(() => languageOptions(locale), [locale])
+	const options = useMemo(() => languageOptions(catalogLanguages, locale), [locale])
 	const needle = query.trim().toLowerCase()
 	// Browsing: the likely choices first (any language, then the language the site is read in),
 	// then the rest by name. Typing: one flat list of matches.

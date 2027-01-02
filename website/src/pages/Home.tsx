@@ -1,27 +1,20 @@
 import { useEffect } from 'react'
 import { useLocation, useOutletContext } from 'react-router-dom'
-import { DictationPiece, RecorderPiece, TranscriptPiece } from '~/components/AppPieces'
-import AppWindow from '~/components/AppWindow'
 import Cta from '~/components/Cta'
 import LanguageFinder from '~/components/LanguageFinder'
+import Spoken from '~/components/Spoken'
 import Supporters from '~/components/Supporters'
 import latestRelease from '~/lib/latest_release.json'
 import { m } from '~/paraglide/messages.js'
 import { getLocale } from '~/paraglide/runtime.js'
 
 const features = [
-	{ title: m.recordTitle, text: m.recordText, piece: <RecorderPiece /> },
-	{ title: m.editTitle, text: m.editText, piece: <TranscriptPiece /> },
-	{ title: m.dictateTitle, text: m.dictateText, piece: <DictationPiece /> },
-]
-
-const more = [
+	{ title: m.recordTitle, text: m.recordText },
+	{ title: m.editTitle, text: m.editText },
+	{ title: m.dictateTitle, text: m.dictateText },
 	{ title: m.moreQueueTitle, text: m.moreQueueText },
-	{ title: m.moreLinksTitle, text: m.moreLinksText },
 	{ title: m.moreSummaryTitle, text: m.moreSummaryText },
-	{ title: m.moreDictionaryTitle, text: m.moreDictionaryText },
 	{ title: m.morePhoneTitle, text: m.morePhoneText },
-	{ title: m.moreApiTitle, text: m.moreApiText },
 ]
 
 export default function Home() {
@@ -49,7 +42,7 @@ export default function Home() {
 					<Cta onOpenKofi={onOpenKofi} />
 				</div>
 				<div className="site-container mt-12 lg:mt-16">
-					<AppWindow />
+					<Spoken />
 				</div>
 				<ul className="site-container mt-10 flex flex-wrap justify-center gap-x-8 gap-y-2 text-muted-foreground">
 					{proof.map((item) => (
@@ -65,20 +58,11 @@ export default function Home() {
 					<h2 className="section-title">{m.privateTitle()}</h2>
 					<p className="mx-auto mt-4 max-w-[56ch] text-lg text-muted-foreground">{m.privateText()}</p>
 				</div>
-				<div className="mt-10 grid grid-cols-1 gap-4 lg:grid-cols-3">
-					{features.map((feature, index) => (
-						<article key={index} className="flex min-w-0 flex-col rounded-[2rem] bg-muted p-6">
-							<div className="flex items-center lg:h-[17.5rem]">{feature.piece}</div>
-							<h3 className="mt-7 text-xl font-semibold tracking-[-0.02em]">{feature.title()}</h3>
-							<p className="mt-1.5 text-muted-foreground">{feature.text()}</p>
-						</article>
-					))}
-				</div>
-				<dl className="mt-8 grid grid-cols-2 gap-x-6 gap-y-5 px-2 sm:gap-x-10 lg:grid-cols-3">
-					{more.map((item) => (
-						<div key={item.title()}>
-							<dt className="font-medium">{item.title()}</dt>
-							<dd className="text-[15px] leading-6 text-muted-foreground">{item.text()}</dd>
+				<dl className="mx-auto mt-14 grid max-w-[980px] gap-x-14 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
+					{features.map((feature) => (
+						<div key={feature.title()}>
+							<dt className="text-lg font-semibold tracking-[-0.01em]">{feature.title()}</dt>
+							<dd className="mt-1.5 text-muted-foreground">{feature.text()}</dd>
 						</div>
 					))}
 				</dl>
