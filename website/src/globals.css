@@ -112,6 +112,10 @@
 		unicode-bidi: isolate;
 	}
 
+	:is(button, [role='button'], [role='option'], select, summary):not(:disabled) {
+		cursor: pointer;
+	}
+
 	:focus-visible {
 		outline: 2px solid var(--brand-text);
 		outline-offset: 3px;
