@@ -103,5 +103,8 @@
 	"sampleLine2": "좋은 아침이에요! 네, 잘 들려요.",
 	"sampleLine3": "좋아요, 그럼 시작할까요?",
 	"sampleLine4": "네, 잠깐만요. 커피만 가져올게요.",
-	"footerDiscord": "Discord"
+	"footerDiscord": "Discord",
+	"privacyUpdated": "최종 업데이트: {date}",
+	"print": "인쇄",
+	"downloadPdf": "PDF 다운로드"
 }

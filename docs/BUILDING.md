@@ -105,11 +105,12 @@ see [UPDATER.md](UPDATER.md).
 pnpx tinypng-go static/*.png
 ```
 
-## Convert markdown to PDF
+## Privacy policy PDF
+
+Edit `website/public/privacy_policy.md`, which the website shows, then make the PDF people download from it (needs Chrome and `pnpm install` in `website/`):
 
 ```console
-go install github.com/mandolyte/mdtopdf/cmd/md2pdf@latest
-md2pdf -i website/public/privacy_policy.md -o website/public/privacy_policy.pdf
+uv run scripts/privacy_pdf.py
 ```
 
 ## Normalize wav file for tests

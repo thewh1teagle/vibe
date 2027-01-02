@@ -103,5 +103,8 @@
 	"sampleLine2": "Dobré ráno! Ano, výborně.",
 	"sampleLine3": "Super, začneme?",
 	"sampleLine4": "Jo, vteřinku, jen si vezmu kafe.",
-	"footerDiscord": "Discord"
+	"footerDiscord": "Discord",
+	"privacyUpdated": "Poslední aktualizace: {date}",
+	"print": "Vytisknout",
+	"downloadPdf": "Stáhnout PDF"
 }

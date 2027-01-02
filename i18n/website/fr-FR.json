@@ -103,5 +103,8 @@
 	"sampleLine2": "Bonjour ! Oui, très bien.",
 	"sampleLine3": "Parfait, on commence ?",
 	"sampleLine4": "Oui, une seconde, je prends juste un café.",
-	"footerDiscord": "Discord"
+	"footerDiscord": "Discord",
+	"privacyUpdated": "Dernière mise à jour : {date}",
+	"print": "Imprimer",
+	"downloadPdf": "Télécharger le PDF"
 }

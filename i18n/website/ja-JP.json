@@ -103,5 +103,8 @@
 	"sampleLine2": "おはようございます！よく聞こえます。",
 	"sampleLine3": "よかった。じゃあ、始めましょうか。",
 	"sampleLine4": "はい。あ、コーヒーだけ取ってきますね。",
-	"footerDiscord": "Discord"
+	"footerDiscord": "Discord",
+	"privacyUpdated": "最終更新日：{date}",
+	"print": "印刷",
+	"downloadPdf": "PDFをダウンロード"
 }

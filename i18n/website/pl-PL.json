@@ -103,5 +103,8 @@
 	"sampleLine2": "Dzień dobry! Tak, bardzo dobrze.",
 	"sampleLine3": "Super, zaczynamy?",
 	"sampleLine4": "Tak, sekundkę, wezmę tylko kawę.",
-	"footerDiscord": "Discord"
+	"footerDiscord": "Discord",
+	"privacyUpdated": "Ostatnia aktualizacja: {date}",
+	"print": "Drukuj",
+	"downloadPdf": "Pobierz PDF"
 }

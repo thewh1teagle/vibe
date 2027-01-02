@@ -103,5 +103,8 @@
 	"sampleLine2": "早！听得很清楚。",
 	"sampleLine3": "太好了，那我们开始吧？",
 	"sampleLine4": "好，稍等一下，我去拿杯咖啡。",
-	"footerDiscord": "Discord"
+	"footerDiscord": "Discord",
+	"privacyUpdated": "最后更新：{date}",
+	"print": "打印",
+	"downloadPdf": "下载 PDF"
 }

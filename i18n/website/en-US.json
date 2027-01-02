@@ -78,5 +78,8 @@
 	"sampleLine2": "Morning! Loud and clear.",
 	"sampleLine3": "Great, shall we start?",
 	"sampleLine4": "Yes, one second, just grabbing a coffee.",
-	"footerDiscord": "Discord"
+	"footerDiscord": "Discord",
+	"privacyUpdated": "Last updated {date}",
+	"print": "Print",
+	"downloadPdf": "Download PDF"
 }

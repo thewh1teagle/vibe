@@ -103,5 +103,8 @@
 	"sampleLine2": "Доброе! Да, отлично слышно.",
 	"sampleLine3": "Супер, начинаем?",
 	"sampleLine4": "Да, секунду, только кофе возьму.",
-	"footerDiscord": "Discord"
+	"footerDiscord": "Discord",
+	"privacyUpdated": "Последнее обновление: {date}",
+	"print": "Печать",
+	"downloadPdf": "Скачать PDF"
 }

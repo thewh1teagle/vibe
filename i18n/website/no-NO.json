@@ -103,5 +103,8 @@
 	"sampleLine2": "God morgen! Ja, høyt og tydelig.",
 	"sampleLine3": "Flott, skal vi begynne?",
 	"sampleLine4": "Ja, et øyeblikk, jeg skal bare hente kaffe.",
-	"footerDiscord": "Discord"
+	"footerDiscord": "Discord",
+	"privacyUpdated": "Sist oppdatert: {date}",
+	"print": "Skriv ut",
+	"downloadPdf": "Last ned PDF"
 }

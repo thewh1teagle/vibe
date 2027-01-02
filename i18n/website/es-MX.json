@@ -103,5 +103,8 @@
 	"sampleLine2": "¡Buenos días! Sí, perfecto.",
 	"sampleLine3": "Muy bien, ¿empezamos?",
 	"sampleLine4": "Sí, un segundo, nada más voy por un café.",
-	"footerDiscord": "Discord"
+	"footerDiscord": "Discord",
+	"privacyUpdated": "Última actualización: {date}",
+	"print": "Imprimir",
+	"downloadPdf": "Descargar PDF"
 }

@@ -78,5 +78,8 @@
 	"sampleLine2": "בוקר אור! שומעים מצוין.",
 	"sampleLine3": "יופי, אז נתחיל?",
 	"sampleLine4": "כן, רק שנייה, אני מביא קפה.",
-	"footerDiscord": "דיסקורד"
+	"footerDiscord": "דיסקורד",
+	"privacyUpdated": "עודכן לאחרונה ב-{date}",
+	"print": "הדפסה",
+	"downloadPdf": "הורדת PDF"
 }

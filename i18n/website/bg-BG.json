@@ -103,5 +103,8 @@
 	"sampleLine2": "Добро утро! Да, чудесно.",
 	"sampleLine3": "Супер, започваме ли?",
 	"sampleLine4": "Да, секунда само, да си взема кафе.",
-	"footerDiscord": "Discord"
+	"footerDiscord": "Discord",
+	"privacyUpdated": "Последна актуализация: {date}",
+	"print": "Печат",
+	"downloadPdf": "Изтегляне на PDF"
 }
