@@ -32,7 +32,7 @@ export default function LanguageFinder() {
 	const correct = (value: number) => new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 }).format(Math.min(99, 100 - value) / 100)
 
 	return (
-		<section className="site-container mt-24 lg:mt-28">
+		<section className="site-container py-24 lg:py-32">
 			<h2 className="section-title text-center">{m.languageTitle()}</h2>
 			<p className="mx-auto mt-4 max-w-[46ch] text-center text-lg text-muted-foreground">{m.languageText()}</p>
 

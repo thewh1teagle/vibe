@@ -5,10 +5,7 @@ import Cta from '~/components/Cta'
 import { ExportPicture, LinksPicture, RecordPicture } from '~/components/FeatureIcons'
 import LanguageFinder from '~/components/LanguageFinder'
 import Supporters from '~/components/Supporters'
-import { useHero } from '~/lib/dev-hero'
-import latestRelease from '~/lib/latest_release.json'
 import { m } from '~/paraglide/messages.js'
-import { getLocale } from '~/paraglide/runtime.js'
 
 // Only what most people come for; the docs have the rest.
 const features = [
@@ -20,39 +17,25 @@ const features = [
 export default function Home() {
 	const { onOpenKofi } = useOutletContext<{ onOpenKofi: () => void }>()
 	const { hash } = useLocation()
-	const hero = useHero()
-	const compact = new Intl.NumberFormat(getLocale(), { notation: 'compact', maximumFractionDigits: 1 })
 
 	// The old /features page lives here now, and its links arrive as /#features.
 	useEffect(() => {
 		if (hash === '#features') document.getElementById('features')?.scrollIntoView()
 	}, [hash])
 
-	const proof = [
-		{ value: compact.format(latestRelease.stats.downloads), label: m.proofDownloads() },
-		{ value: compact.format(latestRelease.stats.stars), label: m.proofStars() },
-		{ value: '100', label: m.proofLanguages() },
-	]
-
 	return (
 		<>
-			<section className="pt-12 text-center sm:pt-16">
+			<section className="pt-9 text-center sm:pt-10">
 				<div className="site-container flex flex-col items-center">
-					<h1 className="text-[clamp(2.5rem,6.2vw,4.75rem)] font-semibold leading-[1.04] tracking-[-0.045em]">{m.homeTitle()}</h1>
-					<p className="mb-9 mt-6 max-w-[46ch] text-lg leading-relaxed text-muted-foreground sm:text-xl sm:leading-relaxed">{m.homeLead()}</p>
+					<h1 className="text-[clamp(2.5rem,5.4vw,4.25rem)] font-semibold leading-[1.04] tracking-[-0.045em]">{m.homeTitle()}</h1>
+					<p className="mb-7 mt-4 max-w-[50ch] text-lg leading-normal text-muted-foreground">{m.homeLead()}</p>
 					<Cta onOpenKofi={onOpenKofi} />
 				</div>
-				<ul className="site-container mt-6 flex flex-wrap justify-center gap-x-8 gap-y-2 text-muted-foreground">
-					{proof.map((item) => (
-						<li key={item.label}>
-							<bdi className="font-semibold text-foreground">{item.value}</bdi> {item.label}
-						</li>
-					))}
-				</ul>
-				{hero === 'app' && <AppShot />}
+				<AppShot />
 			</section>
 
-			<section id="features" className="site-container mt-16 lg:mt-20">
+			<section id="features" className="band">
+				<div className="site-container">
 				<div className="text-center">
 					<h2 className="section-title">{m.privateTitle()}</h2>
 					<p className="mx-auto mt-4 max-w-[56ch] text-lg text-muted-foreground">{m.privateText()}</p>
@@ -65,6 +48,7 @@ export default function Home() {
 						</li>
 					))}
 				</ul>
+				</div>
 			</section>
 
 			<LanguageFinder />

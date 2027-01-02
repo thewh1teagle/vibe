@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { GripVertical, Monitor, Moon, Sun } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { heroes, setHero, useHero, type Hero } from '~/lib/dev-hero'
 import { locales, type Locale } from '~/paraglide/runtime.js'
 
 const THEME = 'dev-theme'
@@ -23,7 +22,6 @@ export default function DevTools({ locale, onLocaleChange }: { locale: Locale; o
 	const grip = useRef<{ x: number; y: number } | null>(null)
 	const { pathname } = useLocation()
 	const navigate = useNavigate()
-	const hero = useHero()
 	const [theme, setTheme] = useState(() => localStorage.getItem(THEME) ?? 'system')
 	// Distance from the bottom right corner, so it stays in reach when the window changes size.
 	const [place, setPlace] = useState<{ right: number; bottom: number }>(() => JSON.parse(localStorage.getItem(PLACE) ?? '{"right":16,"bottom":16}'))
@@ -90,13 +88,6 @@ export default function DevTools({ locale, onLocaleChange }: { locale: Locale; o
 				{pages.map((page) => (
 					<option key={page} value={page} className="text-black">
 						{page}
-					</option>
-				))}
-			</select>
-			<select aria-label="Hero" title="Hero" value={hero} onChange={(event) => setHero(event.target.value as Hero)} className="h-7 cursor-pointer rounded-md bg-white/10 px-1.5">
-				{heroes.map((id, index) => (
-					<option key={id} value={id} className="text-black">
-						Hero {index + 1}
 					</option>
 				))}
 			</select>

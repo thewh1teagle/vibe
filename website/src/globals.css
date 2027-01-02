@@ -115,6 +115,11 @@
 		@apply mx-auto w-full max-w-[1200px] px-5 md:px-10;
 	}
 
+	/* A section on its own ground, edge to edge. */
+	.band {
+		@apply border-t border-border bg-muted py-24 lg:py-32;
+	}
+
 	.page-title {
 		@apply text-[clamp(2.25rem,5vw,3.5rem)] font-semibold leading-[1.05] tracking-[-0.035em];
 	}
@@ -143,11 +148,6 @@
 	32% {
 		transform: scale(1.1);
 	}
-}
-
-.app-shot {
-	margin-top: 3rem;
-	mask-image: linear-gradient(#000 70%, transparent);
 }
 
 /* A supporter's note. Gveret Levin is a Hebrew hand; scripts without one here use the reader's own font. */
