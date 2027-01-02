@@ -143,11 +143,12 @@ function Card({ model, top, locale }: { model: Model; top: boolean; locale: stri
 		<li
 			aria-labelledby={titleId}
 			className={cn(
-				'relative flex flex-col rounded-3xl p-6', top ? 'bg-muted ring-2 ring-brand' : 'bg-muted',
+				'relative flex flex-col rounded-3xl p-6',
+				top ? 'bg-card shadow-sm ring-1 ring-foreground/20' : 'bg-muted',
 			)}>
 			{/* Sits on the card's edge, so the titles of a row stay on one line with or without it. */}
 			{top && (
-				<span className="absolute start-6 top-0 -translate-y-1/2 rounded-full bg-brand px-3 py-1 text-xs font-medium leading-4 text-white">
+				<span className="absolute start-6 top-0 -translate-y-1/2 rounded-full border border-foreground/20 bg-background px-3 py-1 text-xs font-medium leading-4 text-foreground">
 					{m.modelsTagRecommended()}
 				</span>
 			)}
@@ -183,7 +184,7 @@ function Card({ model, top, locale }: { model: Model; top: boolean; locale: stri
 					<a
 						href={deepLink(model.url)}
 						aria-label={`${m.modelsOpenInVibe()}: ${model.name}`}
-						className={buttonVariants({ size: 'sm', variant: top ? 'brand' : 'outline' })}>
+						className={buttonVariants({ size: 'sm', variant: top ? 'default' : 'outline' })}>
 						{m.modelsOpenInVibe()}
 					</a>
 					<CopyButton text={model.url} label={m.modelsCopyLink()} copiedLabel={m.modelsCopied()} ariaLabel={`${m.modelsCopyLink()}: ${model.name}`} />
