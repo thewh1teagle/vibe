@@ -12,6 +12,8 @@ import type { Plugin } from 'vite'
 const SITE = 'https://thewh1teagle.github.io/vibe/'
 const text = JSON.parse(readFileSync(path.resolve(__dirname, '../i18n/website/en-US.json'), 'utf8')) as Record<string, string>
 
+const CHANGELOG = 'What is new in Vibe, release by release.'
+
 interface Page {
 	/** Relative to the site, '' for home. */
 	path: string
@@ -42,7 +44,7 @@ function releases(): Page[] {
 			return {
 				path: `changelog/${version}`,
 				title: `Vibe ${version}: ${title}`,
-				description: names.length ? `${names.slice(0, 6).join(', ')}.` : text.ogChangelog,
+				description: names.length ? `${names.slice(0, 6).join(', ')}.` : CHANGELOG,
 				image: 'changelog.png',
 				imageAlt: "What's new in Vibe",
 			}
@@ -51,9 +53,9 @@ function releases(): Page[] {
 
 const pages = (): Page[] => [
 	home,
-	{ path: 'models', title: 'Speech models for every language | Vibe', description: text.ogModels, image: 'models.png', imageAlt: text.modelsTitle },
-	{ path: 'docs', title: 'Install and use Vibe', description: text.ogDocs, image: 'home.png', imageAlt: home.imageAlt },
-	{ path: 'changelog', title: "What's new in Vibe", description: text.ogChangelog, image: 'changelog.png', imageAlt: "What's new in Vibe" },
+	{ path: 'models', title: 'Speech models for every language | Vibe', description: 'Find the speech model that fits your language. Every one runs on your own computer.', image: 'models.png', imageAlt: text.modelsTitle },
+	{ path: 'docs', title: 'Install and use Vibe', description: 'How to install Vibe and choose a model.', image: home.image, imageAlt: home.imageAlt },
+	{ path: 'changelog', title: "What's new in Vibe", description: CHANGELOG, image: 'changelog.png', imageAlt: "What's new in Vibe" },
 	...releases(),
 ]
 

@@ -79,32 +79,13 @@ def fetch_latest_release() -> dict:
         ) from exc
 
 
-def fetch_stats() -> dict[str, int]:
-    """Stars, and how often an installer was downloaded, for the numbers on the home page."""
-    token = os.getenv("GH_TOKEN")
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
-    api = f"https://api.github.com/repos/{OWNER}/{REPO}"
-    with httpx.Client(headers=headers, timeout=60) as client:
-        repo = client.get(api).raise_for_status().json()
-        downloads, page = 0, 1
-        while releases := client.get(f"{api}/releases", params={"per_page": 100, "page": page}).raise_for_status().json():
-            downloads += sum(
-                asset["download_count"]
-                for release in releases
-                for asset in release["assets"]
-                if asset["name"].endswith((".dmg", ".exe", ".deb", ".rpm"))
-            )
-            page += 1
-    return {"stars": repo["stargazers_count"], "downloads": downloads}
-
-
 def main() -> int:
     try:
         latest_release = fetch_latest_release()
         tag_name = latest_release["tag_name"]
         valid_assets = filter_valid_assets(latest_release.get("assets", []))
         mapped_assets = map_assets(valid_assets)
-        releases_data = {"assets": mapped_assets, "version": tag_name, "stats": fetch_stats()}
+        releases_data = {"assets": mapped_assets, "version": tag_name}
         RELEASES_PATH.write_text(json.dumps(releases_data, indent=4), encoding="utf-8")
         print(f"Updated releases at {RELEASES_PATH} with \n{json.dumps(releases_data, indent=4)}")
         return 0

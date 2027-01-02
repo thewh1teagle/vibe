@@ -31,9 +31,5 @@
             "arch": "darwin-x86_64"
         }
     ],
-    "version": "v3.5.0",
-    "stats": {
-        "stars": 8587,
-        "downloads": 795599
-    }
+    "version": "v3.5.0"
 }
