@@ -25,8 +25,6 @@
 	--color-input: var(--border);
 	--color-ring: color-mix(in srgb, var(--brand) 45%, transparent);
 	--color-love: var(--love);
-	--color-speaker-one: var(--speaker-one);
-	--color-speaker-two: var(--speaker-two);
 	--color-brand: var(--brand);
 	--color-brand-text: var(--brand-text);
 	--font-sans: 'Onest Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -45,8 +43,6 @@
 	--brand: #4f5de0;
 	--brand-text: #4451cf;
 	--love: #e5344f;
-	--speaker-one: #4f5de0;
-	--speaker-two: #ef8354;
 }
 
 .dark {
@@ -59,8 +55,6 @@
 	--border: #262932;
 	--brand-text: #9aa5ff;
 	--love: #ff5f78;
-	--speaker-one: #7c89ff;
-	--speaker-two: #f59a70;
 }
 
 @layer base {
@@ -151,100 +145,17 @@
 	}
 }
 
-/* One piece of the hero's picture: a bar of sound that becomes a word. */
-.sound-bar {
-	position: absolute;
-	border-radius: 999px;
-	translate: 0 -50%;
-	transition-property: inset-inline-start, top, width, height, opacity, background-color;
-	transition-duration: 0.7s;
-	transition-timing-function: cubic-bezier(0.3, 0.9, 0.3, 1);
+.app-shot {
+	margin-top: 3rem;
+	mask-image: linear-gradient(#000 70%, transparent);
 }
 
-.sound-bar-word {
-	background-color: color-mix(in oklab, var(--foreground) 78%, transparent);
-}
-
-/*
- * Letters from supporters. Paper stays paper in the dark theme, only dimmer, so the ink is always dark.
- * Every line sits on the ruling: text, signature and padding are whole multiples of --line.
- */
-.letter {
-	--line: 1.5rem;
-	--rule: rgb(40 60 110 / 0.13);
-	padding: calc(var(--line) / 2) 1.125rem;
-	border-radius: 3px;
-	background-color: var(--paper);
-	color: #23283a;
-	line-height: var(--line);
-	box-shadow:
-		0 1px 2px rgb(20 24 40 / 0.14),
-		0 14px 24px -14px rgb(20 24 40 / 0.3);
-	transition: rotate 0.3s ease-out;
-}
-
-.letter:hover {
-	rotate: 0deg !important;
-}
-
-.letter figcaption {
-	color: #3b4f9e;
-}
-
-/* The row runs edge to edge, and its first letter lines up with the page. */
-.letters {
-	padding-inline: max(1.25rem, calc((100vw - 1200px) / 2 + 2.5rem));
-	scrollbar-width: none;
-}
-
-.letters::-webkit-scrollbar {
-	display: none;
-}
-
-.letter-butter {
-	--paper: #fff3c4;
-}
-.letter-sky {
-	--paper: #dcebff;
-}
-.letter-rose {
-	--paper: #ffe1e1;
-}
-.letter-mint {
-	--paper: #dcf3e3;
-}
-.letter-white {
-	--paper: #fdfdfb;
-}
-
-.letter-lined {
-	background-image: linear-gradient(transparent calc(var(--line) - 1px), var(--rule) 0);
-	background-size: 100% var(--line);
-	background-position-y: 0.45rem;
-}
-
-.letter-grid {
-	background-image: linear-gradient(var(--rule) 1px, transparent 0), linear-gradient(90deg, var(--rule) 1px, transparent 0);
-	background-size: 1rem 1rem;
-}
-
-.dark .letter {
-	filter: brightness(0.9);
-}
-
-/* Gveret Levin is a Hebrew hand, and Caveat has Cyrillic. Other scripts use the reader's own font. */
-.hand-caveat {
+/* A supporter's note. Gveret Levin is a Hebrew hand; scripts without one here use the reader's own font. */
+.handwritten {
 	font-family: 'Caveat Variable', 'Gveret Levin', cursive;
-	font-size: 1.3125rem;
+	font-size: 1.75rem;
 	font-weight: 500;
-}
-.hand-kalam {
-	font-family: 'Kalam', 'Gveret Levin', 'Caveat Variable', cursive;
-	font-size: 0.9375rem;
-}
-.hand-patrick {
-	font-family: 'Patrick Hand', 'Gveret Levin', 'Caveat Variable', cursive;
-	font-size: 1.0625rem;
+	line-height: 1.2;
 }
 
 /* The language picker's list: a thin, quiet bar in place of the page's wide one. */
@@ -283,4 +194,14 @@
 		animation: beat 2.4s ease-in-out infinite;
 	}
 
+	.message-in {
+		animation: message-in 0.5s ease-out;
+	}
+}
+
+@keyframes message-in {
+	from {
+		opacity: 0;
+		translate: 0 0.5rem;
+	}
 }

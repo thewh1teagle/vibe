@@ -17,12 +17,6 @@ importers:
       '@fontsource/gveret-levin':
         specifier: ^6.0.0
         version: 6.0.0
-      '@fontsource/kalam':
-        specifier: ^6.0.0
-        version: 6.0.0
-      '@fontsource/patrick-hand':
-        specifier: ^6.0.2
-        version: 6.0.2
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -426,12 +420,6 @@ packages:
 
   '@fontsource/gveret-levin@6.0.0':
     resolution: {integrity: sha512-IhkaxvGDlZ2Qgs6GwTc6W4KXQwcEDO84An9a8oUaTgx3lli//zQXcNYIc1WsBlc2Wt4N4cgWysZJJo+hrHRrYw==}
-
-  '@fontsource/kalam@6.0.0':
-    resolution: {integrity: sha512-qV6+Zc2RP8VnBJzlouNwpksFGiatWH66DVt7Vi0jdHjKPt+xi0UfgBGI02e6TkQ9CeWJ/UIrTkQxpbOzc8TI/Q==}
-
-  '@fontsource/patrick-hand@6.0.2':
-    resolution: {integrity: sha512-Y39Bg23B20jDyt+h2Qj8NR8qqi67UtrdqMLLxrAbQdDiiVZQpR9MSwS3JUh/VENWacrN/3yHrhQaHF4ZWbqS3A==}
 
   '@inlang/paraglide-js@2.21.0':
     resolution: {integrity: sha512-t+OOui1i5p73zQ2Dk28yFzu6rZhh7hsDOCHjkXDmSwFFsUsS5HyUD4CvPJ+wf02qgmlCMu2z1qffJ5aWwgx1CA==}
@@ -2642,10 +2630,6 @@ snapshots:
   '@fontsource-variable/onest@6.0.2': {}
 
   '@fontsource/gveret-levin@6.0.0': {}
-
-  '@fontsource/kalam@6.0.0': {}
-
-  '@fontsource/patrick-hand@6.0.2': {}
 
   '@inlang/paraglide-js@2.21.0(typescript@5.9.3)':
     dependencies:

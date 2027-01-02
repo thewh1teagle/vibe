@@ -21,7 +21,6 @@
 	"intel": "Intel Chip",
 	"privacy-policy": "Privacy Policy",
 	"support-vibe": "Support Vibe",
-	"support-while-you-wait": "Vibe is free for everyone. If it saves you time, you can help keep it that way.",
 	"your-download-is-starting": "Your download is starting...",
 	"post-download-step-open-installer": "Open the installer from your Downloads folder.",
 	"post-download-step-follow-prompts": "Follow the installer prompts.",
@@ -65,13 +64,8 @@
 	"privateTitle": "Your recordings stay on your computer.",
 	"privateText": "Nobody else hears them. Once a model is downloaded, Vibe works even with the internet off.",
 	"featureRecord": "Record your meetings",
-	"featureSpeakers": "See who said what",
 	"featureExport": "Word, PDF and subtitles",
-	"featureDictate": "Type with your voice",
-	"featureFiles": "Hundreds of files at once",
-	"featureLinks": "Links from YouTube",
-	"featureSummary": "Summaries with Ollama or Claude",
-	"featurePhone": "Record on your phone",
+	"featureLinks": "YouTube, TikTok and more",
 	"languageTitle": "How well does it understand you?",
 	"languageText": "Choose your language to see how accurate the suggested model was in public tests.",
 	"languageMore": "And about 80 more",
@@ -91,6 +85,6 @@
 	"star-on-github": "Star on GitHub",
 	"languageRightWords": "of the words were right",
 	"languageRightCharacters": "of the characters were right",
-	"lettersBack": "Previous letters",
-	"lettersNext": "More letters"
+	"messagesBack": "Previous message",
+	"messagesNext": "Next message"
 }

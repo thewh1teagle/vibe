@@ -63,7 +63,8 @@ export default function Cta({ onOpenKofi }: { onOpenKofi: () => void }) {
 
 	return (
 		<div id="download" className="flex shrink-0 scroll-mt-24 flex-col items-center">
-			<div className="flex flex-wrap items-center justify-center gap-3">
+			{/* Both as wide as the longer one, and wide enough that switching system does not move them. */}
+			<div className="grid gap-3 sm:auto-cols-[minmax(16.75rem,1fr)] sm:grid-flow-col">
 				<Button size="xl" onClick={() => download(own)}>
 					{!phone && <Icon className="size-5" />}
 					{phone ? m.download() : `${m['download-for']()}${platforms[own].name}`}
@@ -124,7 +125,7 @@ export default function Cta({ onOpenKofi }: { onOpenKofi: () => void }) {
 								key={build.label}
 								href={build.asset?.url}
 								onClick={() => setDialog('started')}
-								className="flex flex-col gap-1.5 rounded-2xl bg-muted p-5 transition-colors hover:bg-border">
+								className="flex flex-col gap-1.5 rounded-2xl border border-border bg-muted p-5 transition-colors hover:bg-border dark:bg-background dark:hover:bg-border">
 								<span className="flex items-center gap-2 font-semibold">
 									{build.icon}
 									{build.label}
@@ -145,7 +146,7 @@ export default function Cta({ onOpenKofi }: { onOpenKofi: () => void }) {
 							return (
 								<div key={option.title} className="min-w-0">
 									<p className="mb-2 text-sm font-medium">{option.title}</p>
-									<div className="flex min-w-0 items-center rounded-xl bg-muted">
+									<div className="flex min-w-0 items-center rounded-xl border border-border bg-muted dark:bg-background">
 										<code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-3.5 ps-4 font-mono text-[13px]">{command}</code>
 										<CopyButton text={command} className="mx-2 size-9" />
 									</div>

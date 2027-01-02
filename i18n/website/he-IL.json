@@ -21,7 +21,6 @@
 	"intel": "מעבד אינטל",
 	"privacy-policy": "מדיניות פרטיות",
 	"support-vibe": "תמיכה ב-Vibe",
-	"support-while-you-wait": "Vibe חינמית לכולם. אם היא חוסכת לכם זמן, אפשר לעזור לה להישאר כזאת.",
 	"your-download-is-starting": "ההורדה שלך מתחילה...",
 	"post-download-step-open-installer": "פתחו את קובץ ההתקנה מתיקיית ההורדות.",
 	"post-download-step-follow-prompts": "עקבו אחרי ההוראות של תוכנית ההתקנה.",
@@ -65,13 +64,8 @@
 	"privateTitle": "ההקלטות נשארות על המחשב שלכם.",
 	"privateText": "אף אחד אחר לא שומע אותן. אחרי שמודל ירד, Vibe עובדת גם בלי אינטרנט.",
 	"featureRecord": "הקלטת פגישות",
-	"featureSpeakers": "מי אמר מה",
 	"featureExport": "Word, PDF וכתוביות",
-	"featureDictate": "הקלדה בקול",
-	"featureFiles": "מאות קבצים בבת אחת",
-	"featureLinks": "קישורים מ-YouTube",
-	"featureSummary": "סיכומים עם Ollama או Claude",
-	"featurePhone": "הקלטה מהטלפון",
+	"featureLinks": "YouTube, TikTok ועוד",
 	"languageTitle": "כמה טוב היא מבינה אתכם?",
 	"languageText": "בחרו שפה כדי לראות כמה המודל המוצע דייק במבחנים פומביים.",
 	"languageMore": "ועוד כ-80 שפות",
@@ -91,6 +85,6 @@
 	"star-on-github": "כוכב ב-GitHub",
 	"languageRightWords": "מהמילים היו נכונות",
 	"languageRightCharacters": "מהתווים היו נכונים",
-	"lettersBack": "המכתבים הקודמים",
-	"lettersNext": "עוד מכתבים"
+	"messagesBack": "ההודעה הקודמת",
+	"messagesNext": "ההודעה הבאה"
 }

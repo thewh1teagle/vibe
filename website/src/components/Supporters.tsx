@@ -1,68 +1,103 @@
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Heart } from 'lucide-react'
 import '@fontsource-variable/caveat'
 import '@fontsource/gveret-levin'
-import '@fontsource/kalam/400.css'
-import '@fontsource/patrick-hand'
 import { Button } from '~/components/ui/button'
 import supporters from '~/data/supporters.json'
 import { m } from '~/paraglide/messages.js'
 import { getLocale } from '~/paraglide/runtime.js'
 
-// Different lengths on purpose, so the same paper, hand and angle rarely meet twice.
-const papers = ['letter-butter letter-lined', 'letter-sky', 'letter-rose', 'letter-white letter-grid', 'letter-mint letter-lined']
-const hands = ['hand-caveat', 'hand-kalam', 'hand-patrick']
-const angles = ['-1.6deg', '1.2deg', '-0.5deg', '2deg', '-2.1deg', '0.7deg', '1.5deg']
+// The few very long ones would set the card's height for all the others.
+const messages = supporters.messages.filter((message) => message.text.length <= 170)
 
-/** The notes people left with their support, as letters in one row: the page stays the same height however many there are. */
+const SWIPE = 40
+/** Time to read a message before the next one. */
+const readingTime = (text: string) => 4000 + text.length * 45
+
+/** What people wrote with their support, one note at a time, in handwriting and signed. */
 export default function Supporters({ onOpenKofi }: { onOpenKofi: () => void }) {
-	const strip = useRef<HTMLDivElement>(null)
+	const root = useRef<HTMLDivElement>(null)
+	const pressed = useRef<number | null>(null)
+	const [index, setIndex] = useState(0)
+	const [visible, setVisible] = useState(false)
+	const [held, setHeld] = useState(false)
+	// Once someone turns the messages by hand, they stop turning by themselves.
+	const [taken, setTaken] = useState(false)
+	const message = messages[index]
 
-	function turn(direction: 1 | -1) {
-		const element = strip.current
-		if (!element) return
-		const forward = getComputedStyle(element).direction === 'rtl' ? -1 : 1
-		const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
-		element.scrollBy({ left: direction * forward * element.clientWidth * 0.7, behavior: calm ? 'auto' : 'smooth' })
+	useEffect(() => {
+		if (!root.current) return
+		const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting))
+		observer.observe(root.current)
+		return () => observer.disconnect()
+	}, [])
+
+	useEffect(() => {
+		if (!visible || held || taken || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+		const timer = setTimeout(() => setIndex((index + 1) % messages.length), readingTime(message.text))
+		return () => clearTimeout(timer)
+	}, [index, message.text, visible, held, taken])
+
+	function turn(step: 1 | -1) {
+		setTaken(true)
+		setIndex((index + step + messages.length) % messages.length)
+	}
+
+	function release(x: number) {
+		if (pressed.current === null) return
+		const moved = x - pressed.current
+		pressed.current = null
+		if (getSelection()?.toString()) return
+		if (Math.abs(moved) < SWIPE) return turn(1)
+		const forward = document.documentElement.dir === 'rtl' ? moved > 0 : moved < 0
+		turn(forward ? 1 : -1)
 	}
 
 	return (
-		<section className="mt-24 text-center lg:mt-28">
-			<div className="site-container">
-				<Heart className="heart-beat mx-auto size-10 text-love" fill="currentColor" strokeWidth={0} aria-hidden />
-				<h2 className="section-title mt-4">{m.supportersTitle()}</h2>
-				<p className="mx-auto mt-3 max-w-[48ch] text-lg text-muted-foreground">
-					{m.supportersText({ count: new Intl.NumberFormat(getLocale()).format(supporters.count) })}
-				</p>
-			</div>
+		<section className="site-container mt-24 text-center lg:mt-28">
+			<Heart className="heart-beat mx-auto size-10 text-love" fill="currentColor" strokeWidth={0} aria-hidden />
+			<h2 className="section-title mt-4">{m.supportersTitle()}</h2>
+			<p className="mx-auto mt-3 max-w-[48ch] text-lg text-muted-foreground">
+				{m.supportersText({ count: new Intl.NumberFormat(getLocale()).format(supporters.count) })}
+			</p>
+
 			<div
-				ref={strip}
-				tabIndex={0}
-				role="region"
+				ref={root}
+				role="group"
 				aria-label={m.supportersTitle()}
-				className="letters mt-3 flex snap-x items-center gap-4 overflow-x-auto overscroll-x-contain py-5 text-start">
-				{supporters.messages.map((message, index) => (
-					<figure
-						key={index}
-						dir="auto"
-						className={`letter max-w-[82vw] shrink-0 snap-center ${message.text.length > 110 ? 'w-[21rem]' : 'w-[14.5rem]'} ${papers[index % papers.length]} ${hands[index % hands.length]}`}
-						style={{ rotate: angles[index % angles.length] }}>
-						<blockquote className="break-words">{message.text}</blockquote>
-						<figcaption className="text-end">{message.name}</figcaption>
-					</figure>
-				))}
+				className="mx-auto mt-8 max-w-2xl rounded-[2rem] bg-muted px-3 pb-3 pt-6 sm:px-5 sm:pb-4"
+				onPointerEnter={(event) => event.pointerType === 'mouse' && setHeld(true)}
+				onPointerLeave={() => setHeld(false)}
+				onFocus={() => setHeld(true)}
+				onBlur={() => setHeld(false)}>
+				{/* The height and the lettering never change, so the arrows stay under the pointer from note to note. */}
+				<figure aria-live={taken ? 'polite' : 'off'}>
+					<div
+						className="flex h-52 cursor-pointer touch-pan-y items-center justify-center px-3 sm:h-36 sm:px-10"
+						onPointerDown={(event) => (pressed.current = event.button === 0 ? event.clientX : null)}
+						onPointerUp={(event) => release(event.clientX)}
+						onPointerCancel={() => (pressed.current = null)}>
+						<blockquote key={index} dir="auto" className="handwritten message-in text-balance break-words">
+							{message.text}
+						</blockquote>
+					</div>
+					<figcaption className="flex items-center justify-between gap-3">
+						<Button variant="ghost" size="icon" className="size-11 shrink-0" aria-label={m.messagesBack()} onClick={() => turn(-1)}>
+							<ArrowLeft className="size-5 rtl:rotate-180" />
+						</Button>
+						<span key={index} dir="auto" className="handwritten message-in text-brand-text min-w-0 truncate px-2">
+							{message.name}
+						</span>
+						<Button variant="ghost" size="icon" className="size-11 shrink-0" aria-label={m.messagesNext()} onClick={() => turn(1)}>
+							<ArrowRight className="size-5 rtl:rotate-180" />
+						</Button>
+					</figcaption>
+				</figure>
 			</div>
-			<div className="mt-2 flex items-center justify-center gap-3">
-				<Button variant="ghost" size="icon" aria-label={m.lettersBack()} onClick={() => turn(-1)}>
-					<ArrowLeft className="rtl:rotate-180" />
-				</Button>
-				<Button variant="outline" size="lg" onClick={onOpenKofi}>
-					{m['support-vibe']()}
-				</Button>
-				<Button variant="ghost" size="icon" aria-label={m.lettersNext()} onClick={() => turn(1)}>
-					<ArrowRight className="rtl:rotate-180" />
-				</Button>
-			</div>
+
+			<Button variant="outline" size="lg" className="mt-6" onClick={onOpenKofi}>
+				{m['support-vibe']()}
+			</Button>
 		</section>
 	)
 }
