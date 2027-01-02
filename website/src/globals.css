@@ -115,9 +115,9 @@
 		@apply mx-auto w-full max-w-[1200px] px-5 md:px-10;
 	}
 
-	/* A section on its own ground, edge to edge. */
-	.band {
-		@apply border-t border-border bg-muted py-24 lg:py-32;
+	/* Enough air that each section is a moment of its own. */
+	.section {
+		@apply pt-32 lg:pt-44;
 	}
 
 	.page-title {
@@ -148,6 +148,17 @@
 	32% {
 		transform: scale(1.1);
 	}
+}
+
+/* The whole first screen, running up behind the navigation. */
+.hero {
+	min-height: max(34rem, 100svh);
+	margin-top: -4rem;
+	padding-block: 5.5rem 3rem;
+}
+
+.hero-background {
+	mask-image: linear-gradient(#000 72%, transparent);
 }
 
 /* A supporter's note. Gveret Levin is a Hebrew hand; scripts without one here use the reader's own font. */

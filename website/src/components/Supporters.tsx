@@ -54,11 +54,11 @@ export default function Supporters({ onOpenKofi }: { onOpenKofi: () => void }) {
 	}
 
 	return (
-		<section className="band band-last text-center">
+		<section className="section text-center">
 			<div className="site-container">
 			<Heart className="heart-beat mx-auto size-10 text-love" fill="currentColor" strokeWidth={0} aria-hidden />
 			<h2 className="section-title mt-4">{m.supportersTitle()}</h2>
-			<p className="mx-auto mt-3 max-w-[48ch] text-lg text-muted-foreground">
+			<p className="mx-auto mt-3 max-w-[48ch] text-balance text-lg text-muted-foreground">
 				{m.supportersText({ count: new Intl.NumberFormat(getLocale()).format(supporters.count) })}
 			</p>
 
@@ -66,7 +66,7 @@ export default function Supporters({ onOpenKofi }: { onOpenKofi: () => void }) {
 				ref={root}
 				role="group"
 				aria-label={m.supportersTitle()}
-				className="mx-auto mt-8 max-w-2xl rounded-[2rem] bg-background px-3 pb-3 pt-6 sm:px-5 sm:pb-4"
+				className="mx-auto mt-8 max-w-2xl rounded-[2rem] bg-muted px-3 pb-3 pt-6 sm:px-5 sm:pb-4"
 				onPointerEnter={(event) => event.pointerType === 'mouse' && setHeld(true)}
 				onPointerLeave={() => setHeld(false)}
 				onFocus={() => setHeld(true)}

@@ -21,9 +21,9 @@ function ownName(locale: string) {
 
 export default function Footer({ locale, locales, onLocaleChange, onOpenKofi, onOpenPrivacyPolicy }: FooterProps) {
 	return (
-		<footer className="mt-16 lg:mt-20 [main:has(.band-last)+&]:mt-0">
+		<footer className="mt-16 lg:mt-20">
 			<div className="site-container">
-				<div className="flex flex-col gap-8 border-t border-border py-10 [main:has(.band-last)+footer_&]:border-t-0 text-sm md:flex-row md:items-center md:justify-between">
+				<div className="flex flex-col gap-8 border-t border-border py-10 text-sm md:flex-row md:items-center md:justify-between">
 					<nav className="flex flex-wrap gap-x-6 gap-y-3">
 						<Link className={link} to="/models">
 							{m.models()}

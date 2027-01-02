@@ -32,11 +32,11 @@ export default function LanguageFinder() {
 	const correct = (value: number) => new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 }).format(Math.min(99, 100 - value) / 100)
 
 	return (
-		<section className="site-container py-24 lg:py-32">
+		<section className="site-container section">
 			<h2 className="section-title text-center">{m.languageTitle()}</h2>
-			<p className="mx-auto mt-4 max-w-[46ch] text-center text-lg text-muted-foreground">{m.languageText()}</p>
+			<p className="mx-auto mt-4 max-w-[46ch] text-balance text-center text-lg text-muted-foreground">{m.languageText()}</p>
 
-			<div className="mt-10 grid items-center gap-12 lg:grid-cols-[1.25fr_1fr] lg:gap-20">
+			<div className="mt-14 grid items-center lg:items-start gap-12 lg:grid-cols-[1.25fr_1fr] lg:gap-20">
 				<div>
 					<div role="group" aria-label={m.modelsLanguageLabel()} className="flex flex-wrap content-start gap-x-5 gap-y-1.5 sm:gap-x-7 sm:gap-y-2">
 						{choices.map((code) => (
@@ -48,7 +48,7 @@ export default function LanguageFinder() {
 								title={name(code, locale)}
 								onClick={() => setLanguage(code)}
 								className={`cursor-pointer text-[1.5rem] font-medium leading-snug tracking-[-0.02em] transition-colors sm:text-[1.75rem] ${
-									code === language ? 'text-brand-text' : 'text-foreground/35 hover:text-foreground'
+									code === language ? 'text-brand-text' : 'text-foreground/55 hover:text-foreground'
 								}`}>
 								{name(code, code)}
 							</button>
@@ -77,8 +77,8 @@ export default function LanguageFinder() {
 								</p>
 								<p className="mt-4 text-lg font-medium">{result.unit === 'words' ? m.languageRightWords() : m.languageRightCharacters()}</p>
 								<p className="mt-1 text-sm text-muted-foreground">
-									{speech[result.speech]()} ·{' '}
-									<a href={result.source.url} target="_blank" rel="noreferrer" className="text-link">
+									{speech[result.speech]()}
+									<a href={result.source.url} target="_blank" rel="noreferrer" className="text-link mt-1 block w-fit">
 										<bdi>{result.source.name}</bdi>
 									</a>
 								</p>
