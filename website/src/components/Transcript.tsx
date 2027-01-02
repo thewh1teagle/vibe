@@ -23,7 +23,8 @@ function useCleanFirstScreen() {
 
 	useLayoutEffect(() => {
 		const root = document.documentElement
-		let slack = 0
+		// Kept from before when this runs again further down the page, where it cannot be measured.
+		let slack = parseFloat(root.style.getPropertyValue('--hero-slack')) || 0
 
 		function fit() {
 			if (!sheet.current || scrollY > 0) return
@@ -43,7 +44,6 @@ function useCleanFirstScreen() {
 		return () => {
 			document.fonts.removeEventListener('loadingdone', fit)
 			removeEventListener('resize', fit)
-			root.style.removeProperty('--hero-slack')
 		}
 	})
 

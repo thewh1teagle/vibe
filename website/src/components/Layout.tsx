@@ -43,7 +43,8 @@ export default function Layout() {
 			<Nav />
 			<main className="flex-1 overflow-x-clip">
 				<Suspense fallback={<div className="min-h-screen" />}>
-					<Outlet context={{ onOpenKofi }} />
+					{/* A new page for a new language: the texts are read while drawing, and React would keep the old ones. */}
+					<Outlet key={locale} context={{ onOpenKofi }} />
 				</Suspense>
 			</main>
 			<Footer
