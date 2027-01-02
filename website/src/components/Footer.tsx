@@ -1,4 +1,3 @@
-import { Heart } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { Locale } from '../paraglide/runtime.js'
 import { m } from '../paraglide/messages.js'
@@ -41,8 +40,7 @@ export default function Footer({ locale, locales, onLocaleChange, onOpenKofi, on
 						<a className={link} href="https://discord.gg/EcxWSstQN8">
 							Discord
 						</a>
-						<button type="button" className={`${link} flex items-center gap-1.5`} onClick={onOpenKofi}>
-							<Heart className="size-3.5 text-love" fill="currentColor" strokeWidth={0} aria-hidden />
+						<button type="button" className={link} onClick={onOpenKofi}>
 							{m['support-vibe']()}
 						</button>
 						<button type="button" className={link} onClick={onOpenPrivacyPolicy}>

@@ -100,5 +100,6 @@
 	"footerLanguage": "Language of the site",
 	"ogModels": "Find the speech model that fits your language. Every one runs on your own computer.",
 	"ogChangelog": "What is new in Vibe, release by release.",
-	"ogDocs": "How to install Vibe and choose a model."
+	"ogDocs": "How to install Vibe and choose a model.",
+	"star-on-github": "Star on GitHub"
 }

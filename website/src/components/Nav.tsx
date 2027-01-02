@@ -1,4 +1,3 @@
-import SupportButton from '~/components/SupportButton'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '~/components/ui/button'
 import Logo from '~/icons/Logo'
@@ -11,7 +10,7 @@ const links = [
 	{ to: '/changelog', label: m.changelog },
 ]
 
-export default function Nav({ onOpenKofi }: { onOpenKofi: () => void }) {
+export default function Nav() {
 	const navigate = useNavigate()
 	const location = useLocation()
 
@@ -39,14 +38,9 @@ export default function Nav({ onOpenKofi }: { onOpenKofi: () => void }) {
 						</NavLink>
 					))}
 				</nav>
-				<div className="ms-auto flex items-center gap-2">
-					<div className="max-md:hidden">
-						<SupportButton small onClick={onOpenKofi} />
-					</div>
-					<Button size="sm" onClick={download}>
-						{m.download()}
-					</Button>
-				</div>
+				<Button size="sm" variant="outline" className="ms-auto" onClick={download}>
+					{m.download()}
+				</Button>
 			</div>
 		</header>
 	)

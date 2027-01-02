@@ -25,7 +25,6 @@
 	--color-input: var(--border);
 	--color-ring: color-mix(in srgb, var(--brand) 45%, transparent);
 	--color-love: var(--love);
-	--color-love-soft: var(--love-soft);
 	--color-brand: var(--brand);
 	--color-brand-text: var(--brand-text);
 	--font-sans: 'Onest Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -44,8 +43,6 @@
 	--brand: #4f5de0;
 	--brand-text: #4451cf;
 	--love: #e5344f;
-	--love-ink: #b81f3a;
-	--love-soft: #fdf2f4;
 }
 
 .dark {
@@ -58,8 +55,6 @@
 	--border: #262932;
 	--brand-text: #9aa5ff;
 	--love: #ff5f78;
-	--love-ink: #ff9aab;
-	--love-soft: #1d1418;
 }
 
 @layer base {
@@ -133,20 +128,6 @@
 	}
 }
 
-/* Support: always the same red heart. */
-.love {
-	background: color-mix(in srgb, var(--love) 11%, transparent);
-	color: var(--love-ink);
-}
-
-.love:hover {
-	background: color-mix(in srgb, var(--love) 18%, transparent);
-}
-
-.heart {
-	color: var(--love);
-}
-
 @keyframes beat {
 	0%,
 	40%,
@@ -161,57 +142,6 @@
 	}
 	32% {
 		transform: scale(1.1);
-	}
-}
-
-/* The silent recording under the headline: bars give way to the words. See Voices.tsx. */
-.voices {
-	mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
-}
-
-.voice-bar {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	transition:
-		transform 0.45s cubic-bezier(0.3, 0, 0.1, 1),
-		opacity 0.45s;
-}
-
-.voice-level {
-	display: block;
-	width: 4px;
-	border-radius: 99px;
-}
-
-.voices[data-written='true'] .voice-bar {
-	transform: scaleY(0.03);
-	opacity: 0;
-}
-
-/* On a wide screen the sound goes on at both sides of the sentence. */
-@media (min-width: 64rem) {
-	.voices[data-written='true'] .voice-edge {
-		transform: scaleY(0.55);
-		opacity: 0.4;
-	}
-}
-
-.voice-word {
-	opacity: 0;
-	transition: opacity 0.35s;
-}
-
-.voices[data-written='true'] .voice-word {
-	opacity: 1;
-}
-
-@keyframes voice {
-	from {
-		transform: scaleY(0.45);
-	}
-	to {
-		transform: scaleY(1);
 	}
 }
 
@@ -265,20 +195,8 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-	.voice-level {
-		animation: voice 1.2s ease-in-out infinite alternate;
-	}
-
-	.voices[data-resting='true'] .voice-level {
-		animation-play-state: paused;
-	}
-
 	.heart-beat {
 		animation: beat 2.4s ease-in-out infinite;
-	}
-
-	.love:hover .heart {
-		animation: beat 1s ease-in-out infinite;
 	}
 
 	.level {

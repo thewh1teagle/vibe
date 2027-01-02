@@ -3,6 +3,7 @@ import { m } from '../paraglide/messages.js'
 import { Button } from '~/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '~/components/ui/dialog'
 import Chip from '~/icons/Chip'
+import Github from '~/icons/Github'
 import Linux from '~/icons/Linux'
 import Mac from '~/icons/Mac'
 import Windows from '~/icons/Windows'
@@ -11,6 +12,7 @@ import linuxInstallOptions from '~/lib/linux_install_options.json'
 import { isVersionOverride, release } from '~/lib/release'
 import CopyButton from './CopyButton'
 import PostDownload from './PostDownload'
+import SupportNote from './SupportNote'
 
 type Platform = 'macos' | 'windows' | 'linux'
 
@@ -41,7 +43,7 @@ function ownPlatform(): Platform {
 
 /** The main download button. Every other Download button on the site hands its click to this one. */
 export default function Cta({ onOpenKofi }: { onOpenKofi: () => void }) {
-	const [own] = useState(ownPlatform)
+	const [own, setOwn] = useState(ownPlatform)
 	const [phone] = useState(onPhone)
 	const [dialog, setDialog] = useState<Platform | 'phone' | 'started' | null>(null)
 	const open = (name: typeof dialog) => ({ open: dialog === name, onOpenChange: (next: boolean) => !next && setDialog(null) })
@@ -58,25 +60,46 @@ export default function Cta({ onOpenKofi }: { onOpenKofi: () => void }) {
 	useEffect(() => onDownloadRequest(() => latest.current(own)), [own])
 
 	const Icon = platforms[own].icon
-	const others = (Object.keys(platforms) as Platform[]).filter((platform) => platform !== own)
 
 	return (
 		<div id="download" className="flex shrink-0 scroll-mt-24 flex-col items-center">
-			<Button size="xl" variant="brand" onClick={() => download(own)}>
-				{!phone && <Icon className="size-5" />}
-				{phone ? m.download() : `${m['download-for']()}${platforms[own].name}`}
-			</Button>
-			<p className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-				{others.map((platform) => (
-					<button key={platform} type="button" onClick={() => download(platform)} className="text-link cursor-pointer hover:text-foreground">
-						{platforms[platform].name}
-					</button>
-				))}
-				<span dir="ltr" className="tabular-nums">
+			<div className="flex flex-wrap items-center justify-center gap-3">
+				<Button size="xl" onClick={() => download(own)}>
+					{!phone && <Icon className="size-5" />}
+					{phone ? m.download() : `${m['download-for']()}${platforms[own].name}`}
+				</Button>
+				<Button size="xl" variant="outline" asChild>
+					<a href="https://github.com/thewh1teagle/vibe" target="_blank" rel="noreferrer">
+						<Github width="20" height="20" />
+						{m['star-on-github']()}
+					</a>
+				</Button>
+			</div>
+			<div className="mt-6 flex items-center gap-3">
+				<div className="flex gap-1 rounded-full border border-border p-1">
+					{(Object.keys(platforms) as Platform[]).map((platform) => {
+						const { name, icon: PlatformIcon } = platforms[platform]
+						return (
+							<button
+								key={platform}
+								type="button"
+								aria-label={name}
+								title={name}
+								aria-pressed={platform === own}
+								onClick={() => setOwn(platform)}
+								className={`flex size-9 cursor-pointer items-center justify-center rounded-full transition-colors ${
+									platform === own ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
+								}`}>
+								<PlatformIcon className="size-[18px]" />
+							</button>
+						)
+					})}
+				</div>
+				<span dir="ltr" className="text-sm tabular-nums text-muted-foreground">
 					{release.version}
 					{isVersionOverride && ' beta'}
 				</span>
-			</p>
+			</div>
 
 			<Dialog {...open('phone')}>
 				<DialogContent className="w-[92vw] max-w-md p-7">
@@ -114,20 +137,23 @@ export default function Cta({ onOpenKofi }: { onOpenKofi: () => void }) {
 			</Dialog>
 
 			<Dialog {...open('linux')}>
-				<DialogContent className="w-[92vw] max-w-2xl p-7 sm:max-w-2xl md:p-9">
+				<DialogContent className="w-[92vw] max-w-3xl p-7 sm:max-w-3xl md:p-9">
 					<DialogTitle className="pe-8 text-2xl font-semibold tracking-[-0.03em]">{m['install-on-linux']()}</DialogTitle>
-					{linuxInstallOptions.map((option) => {
-						const command = option.command.replace('{tag}', release.version)
-						return (
-							<div key={option.title} className="mt-6" dir="ltr">
-								<p className="mb-2 text-sm text-muted-foreground">{option.title}</p>
-								<div className="flex items-center gap-1 rounded-xl bg-muted pe-1">
-									<code className="block min-w-0 flex-1 overflow-x-auto whitespace-nowrap p-3.5 font-mono text-[13px]">{command}</code>
-									<CopyButton text={command} />
+					<div className="min-w-0 space-y-5" dir="ltr">
+						{linuxInstallOptions.map((option) => {
+							const command = option.command.replace('{tag}', release.version)
+							return (
+								<div key={option.title} className="min-w-0">
+									<p className="mb-2 text-sm font-medium">{option.title}</p>
+									<div className="flex min-w-0 items-center rounded-xl bg-muted">
+										<code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-3.5 ps-4 font-mono text-[13px]">{command}</code>
+										<CopyButton text={command} className="mx-2 size-9" />
+									</div>
 								</div>
-							</div>
-						)
-					})}
+							)
+						})}
+					</div>
+					<SupportNote onOpenKofi={onOpenKofi} />
 				</DialogContent>
 			</Dialog>
 

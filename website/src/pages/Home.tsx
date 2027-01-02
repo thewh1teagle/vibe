@@ -1,10 +1,10 @@
 import { useEffect } from 'react'
 import { useLocation, useOutletContext } from 'react-router-dom'
 import { DictationPiece, RecorderPiece, TranscriptPiece } from '~/components/AppPieces'
+import AppWindow from '~/components/AppWindow'
 import Cta from '~/components/Cta'
 import LanguageFinder from '~/components/LanguageFinder'
 import Supporters from '~/components/Supporters'
-import Voices from '~/components/Voices'
 import latestRelease from '~/lib/latest_release.json'
 import { m } from '~/paraglide/messages.js'
 import { getLocale } from '~/paraglide/runtime.js'
@@ -42,16 +42,16 @@ export default function Home() {
 
 	return (
 		<>
-			<section className="pt-16 text-center sm:pt-20 lg:pt-24">
+			<section className="pt-14 text-center sm:pt-20">
 				<div className="site-container flex flex-col items-center">
-					<h1 className="max-w-[13ch] text-[clamp(2.75rem,8vw,6rem)] font-semibold leading-none tracking-[-0.05em]">{m.homeTitle()}</h1>
-					<p className="mb-9 mt-7 max-w-[46ch] text-lg leading-relaxed text-muted-foreground sm:text-xl sm:leading-relaxed">{m.homeLead()}</p>
+					<h1 className="text-[clamp(2.5rem,6.2vw,4.75rem)] font-semibold leading-[1.04] tracking-[-0.045em]">{m.homeTitle()}</h1>
+					<p className="mb-9 mt-6 max-w-[46ch] text-lg leading-relaxed text-muted-foreground sm:text-xl sm:leading-relaxed">{m.homeLead()}</p>
 					<Cta onOpenKofi={onOpenKofi} />
 				</div>
-				<div className="mt-10 lg:mt-12">
-					<Voices />
+				<div className="site-container mt-12 lg:mt-16">
+					<AppWindow />
 				</div>
-				<ul className="site-container mt-8 flex flex-wrap justify-center gap-x-8 gap-y-2 text-muted-foreground">
+				<ul className="site-container mt-10 flex flex-wrap justify-center gap-x-8 gap-y-2 text-muted-foreground">
 					{proof.map((item) => (
 						<li key={item.label}>
 							<bdi className="font-semibold text-foreground">{item.value}</bdi> {item.label}
