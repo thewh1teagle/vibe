@@ -67,7 +67,7 @@ export default function Supporters({ onOpenKofi }: { onOpenKofi: () => void }) {
 				ref={root}
 				role="group"
 				aria-label={m.supportersTitle()}
-				className="mx-auto mt-8 max-w-2xl rounded-[2rem] bg-muted px-3 pb-3 pt-6 sm:px-5 sm:pb-4"
+				className="mx-auto mt-[34px] max-w-2xl rounded-[2rem] bg-muted px-3 pb-3 pt-6 sm:px-5 sm:pb-4"
 				onPointerEnter={(event) => event.pointerType === 'mouse' && setHovered(true)}
 				onPointerLeave={() => setHovered(false)}
 				onFocus={() => setFocused(true)}
@@ -97,7 +97,7 @@ export default function Supporters({ onOpenKofi }: { onOpenKofi: () => void }) {
 				</figure>
 			</div>
 
-			<Button variant="outline" size="lg" className="mt-6" onClick={onOpenKofi}>
+			<Button variant="outline" size="lg" className="mt-[21px]" onClick={onOpenKofi}>
 				{m['support-vibe']()}
 			</Button>
 			</div>

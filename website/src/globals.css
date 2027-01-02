@@ -217,15 +217,15 @@
 	z-index: -1;
 	inset: -89px calc(50% - 50vw);
 	background:
-		radial-gradient(28% 38% at 29% 42%, color-mix(in srgb, var(--aurora-1) 52%, transparent), transparent),
-		radial-gradient(28% 38% at 71% 40%, color-mix(in srgb, var(--aurora-2) 50%, transparent), transparent),
-		radial-gradient(27% 34% at 72% 64%, color-mix(in srgb, var(--aurora-3) 46%, transparent), transparent),
-		radial-gradient(27% 34% at 28% 65%, color-mix(in srgb, var(--aurora-4) 44%, transparent), transparent);
+		radial-gradient(460px 42% at calc(50% - 300px) 42%, color-mix(in srgb, var(--aurora-1) 52%, transparent), color-mix(in srgb, var(--aurora-1) 27%, transparent) 40%, color-mix(in srgb, var(--aurora-1) 8%, transparent) 70%, transparent),
+		radial-gradient(460px 42% at calc(50% + 300px) 42%, color-mix(in srgb, var(--aurora-2) 52%, transparent), color-mix(in srgb, var(--aurora-2) 27%, transparent) 40%, color-mix(in srgb, var(--aurora-2) 8%, transparent) 70%, transparent),
+		radial-gradient(440px 38% at calc(50% + 290px) 62%, color-mix(in srgb, var(--aurora-3) 52%, transparent), color-mix(in srgb, var(--aurora-3) 27%, transparent) 40%, color-mix(in srgb, var(--aurora-3) 8%, transparent) 70%, transparent),
+		radial-gradient(440px 38% at calc(50% - 290px) 62%, color-mix(in srgb, var(--aurora-4) 52%, transparent), color-mix(in srgb, var(--aurora-4) 27%, transparent) 40%, color-mix(in srgb, var(--aurora-4) 8%, transparent) 70%, transparent);
 }
 
 /* Light carries further on a dark page. */
 .dark .transcript::before {
-	opacity: 0.68;
+	opacity: 0.8;
 }
 
 /* In the dark the sheet is a pane of glass lit from behind, with a bright upper edge. */
