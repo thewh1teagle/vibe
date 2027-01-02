@@ -1,20 +1,32 @@
 import { useEffect } from 'react'
 import { useLocation, useOutletContext } from 'react-router-dom'
 import Cta from '~/components/Cta'
+import {
+	DictatePicture,
+	ExportPicture,
+	FilesPicture,
+	PhonePicture,
+	RecordPicture,
+	SpeakersPicture,
+	SummaryPicture,
+	YouTubePicture,
+} from '~/components/FeatureIcons'
 import LanguageFinder from '~/components/LanguageFinder'
-import Spoken from '~/components/Spoken'
+import SoundToText from '~/components/SoundToText'
 import Supporters from '~/components/Supporters'
 import latestRelease from '~/lib/latest_release.json'
 import { m } from '~/paraglide/messages.js'
 import { getLocale } from '~/paraglide/runtime.js'
 
 const features = [
-	{ title: m.recordTitle, text: m.recordText },
-	{ title: m.editTitle, text: m.editText },
-	{ title: m.dictateTitle, text: m.dictateText },
-	{ title: m.moreQueueTitle, text: m.moreQueueText },
-	{ title: m.moreSummaryTitle, text: m.moreSummaryText },
-	{ title: m.morePhoneTitle, text: m.morePhoneText },
+	{ picture: RecordPicture, title: m.featureRecord },
+	{ picture: SpeakersPicture, title: m.featureSpeakers },
+	{ picture: ExportPicture, title: m.featureExport },
+	{ picture: DictatePicture, title: m.featureDictate },
+	{ picture: FilesPicture, title: m.featureFiles },
+	{ picture: YouTubePicture, title: m.featureLinks },
+	{ picture: SummaryPicture, title: m.featureSummary },
+	{ picture: PhonePicture, title: m.featurePhone },
 ]
 
 export default function Home() {
@@ -42,7 +54,7 @@ export default function Home() {
 					<Cta onOpenKofi={onOpenKofi} />
 				</div>
 				<div className="site-container mt-12 lg:mt-16">
-					<Spoken />
+					<SoundToText />
 				</div>
 				<ul className="site-container mt-10 flex flex-wrap justify-center gap-x-8 gap-y-2 text-muted-foreground">
 					{proof.map((item) => (
@@ -58,14 +70,14 @@ export default function Home() {
 					<h2 className="section-title">{m.privateTitle()}</h2>
 					<p className="mx-auto mt-4 max-w-[56ch] text-lg text-muted-foreground">{m.privateText()}</p>
 				</div>
-				<dl className="mx-auto mt-14 grid max-w-[980px] gap-x-14 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
-					{features.map((feature) => (
-						<div key={feature.title()}>
-							<dt className="text-lg font-semibold tracking-[-0.01em]">{feature.title()}</dt>
-							<dd className="mt-1.5 text-muted-foreground">{feature.text()}</dd>
-						</div>
+				<ul className="mx-auto mt-12 grid max-w-[1040px] grid-cols-2 gap-x-6 gap-y-10 text-center lg:grid-cols-4">
+					{features.map(({ picture: Picture, title }) => (
+						<li key={title()}>
+							<Picture />
+							<p className="mx-auto mt-4 max-w-[20ch] text-balance font-medium leading-snug">{title()}</p>
+						</li>
 					))}
-				</dl>
+				</ul>
 			</section>
 
 			<LanguageFinder />

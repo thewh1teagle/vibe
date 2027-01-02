@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { getLocale, getTextDirection, setLocale, type Locale } from '../paraglide/runtime.js'
 import { supportedWebsiteLocales } from '~/lib/i18n'
 import { Outlet } from 'react-router-dom'
@@ -8,6 +8,9 @@ import Footer from './Footer'
 import KofiDialog from './KofiDialog'
 import Nav from './Nav'
 import PrivacyPolicy from './PrivacyPolicy'
+
+// Left out of the real site: the build drops the import along with the branch.
+const DevTools = import.meta.env.DEV ? lazy(() => import('./DevTools')) : null
 
 export default function Layout() {
 	const [kofiOpen, setKofiOpen] = useState(false)
@@ -51,6 +54,11 @@ export default function Layout() {
 				onOpenPrivacyPolicy={onOpenPrivacyPolicy}
 			/>
 			<KofiDialog open={kofiOpen} onOpenChange={setKofiOpen} />
+			{DevTools && (
+				<Suspense>
+					<DevTools locale={locale} onLocaleChange={onLocaleChange} />
+				</Suspense>
+			)}
 			<PrivacyPolicy open={privacyOpen} onOpenChange={setPrivacyOpen} />
 		</div>
 	)
