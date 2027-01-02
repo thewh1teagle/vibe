@@ -96,5 +96,11 @@
 	"modelsTagRecommended": "Doporučeno",
 	"modelsDetails": "Podrobnosti o modelu",
 	"modelsLicense": "Licence",
-	"modelsSize": "Velikost"
+	"modelsSize": "Velikost",
+	"sampleHost": "Tereza",
+	"sampleGuest": "Ondřej",
+	"sampleLine1": "Které české slovo zná celý svět?",
+	"sampleLine2": "Robot. Poprvé se objevilo v Čapkově hře R.U.R.",
+	"sampleLine3": "Takže ho vymyslel Karel Čapek?",
+	"sampleLine4": "Kdepak, poradil mu ho bratr Josef."
 }

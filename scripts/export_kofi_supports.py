@@ -59,7 +59,6 @@ def merge(items: list[dict]) -> int:
             continue
         data["messages"].append({"name": name, "text": text})
         added += 1
-    data["count"] = len(items)
     OUTPUT.write_text(json.dumps(data, ensure_ascii=False, indent="\t") + "\n", encoding="utf-8")
     return added
 

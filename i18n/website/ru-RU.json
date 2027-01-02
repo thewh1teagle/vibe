@@ -96,5 +96,11 @@
 	"modelsTagRecommended": "Рекомендуется",
 	"modelsDetails": "Сведения о модели",
 	"modelsLicense": "Лицензия",
-	"modelsSize": "Размер"
+	"modelsSize": "Размер",
+	"sampleHost": "Аня",
+	"sampleGuest": "Миша",
+	"sampleLine1": "Что труднее всего объяснить иностранцу?",
+	"sampleLine2": "«Да нет, наверное». Три слова, и все спорят друг с другом.",
+	"sampleLine3": "И что это значит?",
+	"sampleLine4": "Скорее всего, нет. Но это не точно."
 }

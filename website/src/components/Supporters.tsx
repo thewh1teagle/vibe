@@ -5,7 +5,6 @@ import '@fontsource/gveret-levin'
 import { Button } from '~/components/ui/button'
 import supporters from '~/data/supporters.json'
 import { m } from '~/paraglide/messages.js'
-import { getLocale } from '~/paraglide/runtime.js'
 
 // The few very long ones would set the card's height for all the others.
 const messages = supporters.messages.filter((message) => message.text.length <= 170)
@@ -60,7 +59,7 @@ export default function Supporters({ onOpenKofi }: { onOpenKofi: () => void }) {
 			<Heart className="heart-beat mx-auto size-8 text-love" fill="currentColor" strokeWidth={0} aria-hidden />
 			<h2 className="section-title mt-4">{m.supportersTitle()}</h2>
 			<p className="mx-auto mt-3 max-w-[48ch] text-balance text-lg text-muted-foreground">
-				{m.supportersText({ count: new Intl.NumberFormat(getLocale()).format(supporters.count) })}
+				{m.supportersText()}
 			</p>
 
 			<div

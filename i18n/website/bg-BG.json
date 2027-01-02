@@ -96,5 +96,11 @@
 	"modelsTagRecommended": "Препоръчан",
 	"modelsDetails": "Подробности за модела",
 	"modelsLicense": "Лиценз",
-	"modelsSize": "Размер"
+	"modelsSize": "Размер",
+	"sampleHost": "Мария",
+	"sampleGuest": "Иван",
+	"sampleLine1": "Кое в българския изненадва чужденците?",
+	"sampleLine2": "Че азбуката ни си има празник, и то неработен ден.",
+	"sampleLine3": "Празник на буквите?",
+	"sampleLine4": "Да, всеки 24 май, с цветя и песни."
 }

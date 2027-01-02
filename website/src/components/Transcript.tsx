@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { Pause } from 'lucide-react'
 import { m } from '~/paraglide/messages.js'
 
+// Each language talks about something surprising in itself, so these are written, not translated.
 const lines = [
 	{ time: '0:00', name: m.sampleHost, text: m.sampleLine1, color: 'var(--aurora-1)' },
 	{ time: '0:04', name: m.sampleGuest, text: m.sampleLine2, color: 'var(--aurora-3)', playing: true },
@@ -74,7 +75,7 @@ export default function Transcript() {
 								<span className="font-medium">{name()}</span>
 								<span className="tabular-nums text-muted-foreground">{time}</span>
 							</p>
-							<p className="mt-1 text-lg leading-snug tracking-[-0.01em] sm:text-xl sm:leading-snug">{text()}</p>
+							<p className="mt-1 hyphens-auto break-words text-lg leading-snug tracking-[-0.01em] sm:text-xl sm:leading-snug">{text()}</p>
 						</div>
 					))}
 				</div>

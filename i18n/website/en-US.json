@@ -63,7 +63,7 @@
 	"modelsLicense": "Licence",
 	"modelsSize": "Size",
 	"supportersTitle": "Made with love, kept free by yours",
-	"supportersText": "Vibe is free for everyone. {count} contributions so far keep it that way, and some came with a note.",
+	"supportersText": "Vibe is free for everyone. People who chip in keep it that way, and some of them leave a note.",
 	"navSource": "Source code",
 	"footerLanguage": "Language of the site",
 	"ogModels": "Find the speech model that fits your language. Every one runs on your own computer.",
@@ -74,8 +74,8 @@
 	"messagesNext": "Next message",
 	"sampleHost": "Maya",
 	"sampleGuest": "Daniel",
-	"sampleLine1": "Thanks for coming. How did it all start?",
-	"sampleLine2": "Honestly? With one old microphone and a lot of free evenings.",
-	"sampleLine3": "And when did you know it was working?",
-	"sampleLine4": "When a stranger wrote to say thank you."
+	"sampleLine1": "How did Shakespeare spell his own name?",
+	"sampleLine2": "Not the way we do. Six signatures survive, and none says “Shakespeare”.",
+	"sampleLine3": "Not even one?",
+	"sampleLine4": "Not one. He didn’t stick to a single spelling himself."
 }

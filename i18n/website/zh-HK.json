@@ -96,5 +96,11 @@
 	"modelsTagRecommended": "推薦",
 	"modelsDetails": "模型詳情",
 	"modelsLicense": "授權",
-	"modelsSize": "大小"
+	"modelsSize": "大小",
+	"sampleHost": "詠詩",
+	"sampleGuest": "家明",
+	"sampleLine1": "廣東話難在哪裏？",
+	"sampleLine2": "聲調。講錯一個，意思就完全不同。",
+	"sampleLine3": "例如呢？",
+	"sampleLine4": "「買」和「賣」，差的就只是聲調。"
 }

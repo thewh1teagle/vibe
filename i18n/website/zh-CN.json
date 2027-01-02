@@ -96,5 +96,11 @@
 	"modelsTagRecommended": "推荐",
 	"modelsDetails": "模型详情",
 	"modelsLicense": "许可证",
-	"modelsSize": "大小"
+	"modelsSize": "大小",
+	"sampleHost": "晓雯",
+	"sampleGuest": "子轩",
+	"sampleLine1": "有没有光靠听，听不懂的文章？",
+	"sampleLine2": "有，《施氏食狮史》，从头到尾只有一个音：shi。",
+	"sampleLine3": "那讲的是什么？",
+	"sampleLine4": "一位姓施的诗人，特别爱吃狮子。"
 }

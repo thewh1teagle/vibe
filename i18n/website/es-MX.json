@@ -96,5 +96,11 @@
 	"modelsTagRecommended": "Recomendado",
 	"modelsDetails": "Detalles del modelo",
 	"modelsLicense": "Licencia",
-	"modelsSize": "Tamaño"
+	"modelsSize": "Tamaño",
+	"sampleHost": "Sofía",
+	"sampleGuest": "Diego",
+	"sampleLine1": "¿Qué palabra mexicana conoce todo el mundo?",
+	"sampleLine2": "Chocolate. Y también tomate, aguacate y chile.",
+	"sampleLine3": "¿Todas vienen del náhuatl?",
+	"sampleLine4": "Todas. Medio planeta lo habla un poquito sin saberlo."
 }

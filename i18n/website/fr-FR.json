@@ -96,5 +96,11 @@
 	"modelsTagRecommended": "Recommandé",
 	"modelsDetails": "Détails du modèle",
 	"modelsLicense": "Licence",
-	"modelsSize": "Taille"
+	"modelsSize": "Taille",
+	"sampleHost": "Camille",
+	"sampleGuest": "Hugo",
+	"sampleLine1": "Pourquoi dit-on quatre-vingts ?",
+	"sampleLine2": "Parce qu’autrefois, on comptait aussi par vingt.",
+	"sampleLine3": "Il en reste d’autres traces ?",
+	"sampleLine4": "Oui, à Paris : l’hôpital des Quinze-Vingts, fondé pour 300 aveugles."
 }

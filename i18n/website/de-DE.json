@@ -96,5 +96,11 @@
 	"modelsTagRecommended": "Empfohlen",
 	"modelsDetails": "Modelldetails",
 	"modelsLicense": "Lizenz",
-	"modelsSize": "Größe"
+	"modelsSize": "Größe",
+	"sampleHost": "Lena",
+	"sampleGuest": "Jonas",
+	"sampleLine1": "Was ist das längste Wort, das du kennst?",
+	"sampleLine2": "Rindfleischetikettierungsüberwachungsaufgabenübertragungsgesetz.",
+	"sampleLine3": "Das gab es wirklich?",
+	"sampleLine4": "Ja, bis 2013. Ein echtes Gesetz, 63 Buchstaben."
 }

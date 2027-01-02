@@ -96,5 +96,11 @@
 	"modelsTagRecommended": "권장",
 	"modelsDetails": "모델 상세 정보",
 	"modelsLicense": "라이선스",
-	"modelsSize": "크기"
+	"modelsSize": "크기",
+	"sampleHost": "지은",
+	"sampleGuest": "민수",
+	"sampleLine1": "한글은 뭐가 그렇게 특별해요?",
+	"sampleLine2": "누가, 언제, 왜 만들었는지 다 알려진 글자거든요.",
+	"sampleLine3": "왜 만들었는데요?",
+	"sampleLine4": "누구나 쉽게 읽고 쓰라고요. 책에 그렇게 적혀 있어요."
 }

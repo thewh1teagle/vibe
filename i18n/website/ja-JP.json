@@ -96,5 +96,11 @@
 	"modelsTagRecommended": "おすすめ",
 	"modelsDetails": "モデルの詳細",
 	"modelsLicense": "ライセンス",
-	"modelsSize": "サイズ"
+	"modelsSize": "サイズ",
+	"sampleHost": "美咲",
+	"sampleGuest": "健太",
+	"sampleLine1": "日本語の面白いところは？",
+	"sampleLine2": "「生」という漢字ひとつに、読み方がいくつもあるんです。",
+	"sampleLine3": "たとえば？",
+	"sampleLine4": "生きる、生まれる、生ビール。全部ちがう読み方です。"
 }

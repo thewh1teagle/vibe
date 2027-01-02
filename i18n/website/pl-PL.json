@@ -96,5 +96,11 @@
 	"modelsTagRecommended": "Zalecany",
 	"modelsDetails": "Szczegóły modelu",
 	"modelsLicense": "Licencja",
-	"modelsSize": "Rozmiar"
+	"modelsSize": "Rozmiar",
+	"sampleHost": "Zosia",
+	"sampleGuest": "Kuba",
+	"sampleLine1": "Co jest najtrudniejsze w polskim?",
+	"sampleLine2": "Liczba dwa. Ma kilkanaście form.",
+	"sampleLine3": "Kilkanaście? Na przykład?",
+	"sampleLine4": "Dwa koty, dwie kawy, dwaj bracia, dwoje dzieci."
 }
