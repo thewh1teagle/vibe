@@ -3,8 +3,9 @@
 @import 'tw-animate-css';
 
 @custom-variant dark (&:is(.dark *));
-/* A laptop's window: the hero draws in a little, so two lines of the conversation fit under it. */
-@custom-variant short (@media (max-height: 48.75rem));
+/* In a laptop's window the hero draws in, so that two lines of the conversation fit under it. */
+@custom-variant short (@media (max-height: 47rem));
+@custom-variant shorter (@media (max-height: 44.5rem));
 
 @theme inline {
 	--color-background: var(--background);
@@ -178,7 +179,13 @@
 	}
 }
 
-@media (max-height: 48.75rem) {
+@media (max-height: 47rem) {
+	.hero {
+		padding-top: calc(34px + var(--hero-slack, 0px) * 0.382);
+	}
+}
+
+@media (max-height: 44.5rem) {
 	.hero {
 		padding-top: calc(21px + var(--hero-slack, 0px) * 0.382);
 	}

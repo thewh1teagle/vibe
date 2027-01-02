@@ -9,9 +9,13 @@ const lines = [
 	{ time: '0:15', name: m.sampleGuest, text: m.sampleLine4, color: 'var(--aurora-3)' },
 ]
 
+/** More empty space than this in the hero would look like a gap. */
+const MOST_SLACK = 160
+
 /**
- * Gives the hero the little extra space that makes the first screen end between two lines of the
- * conversation, never through one, whatever the screen's height and the language.
+ * Gives the hero the little extra space that makes the first screen end right after the second line of
+ * the conversation, whatever the screen's height and the language. Where that cannot be, on a very tall
+ * or a very small screen, it ends after another line, and never through one.
  */
 function useCleanFirstScreen() {
 	const sheet = useRef<HTMLDivElement>(null)
@@ -23,11 +27,11 @@ function useCleanFirstScreen() {
 		function fit() {
 			if (!sheet.current || scrollY > 0) return
 			const room = root.clientHeight + slack
+			const parts = [...sheet.current.querySelectorAll('[data-line]')]
 			// A highlighted line starts right where the one before it ends; the others have air between them.
-			const ends = [...sheet.current.querySelectorAll('[data-line]')].map(
-				(line) => line.getBoundingClientRect().bottom + (line.nextElementSibling?.hasAttribute('data-playing') ? -3 : 8),
-			)
-			const end = ends.filter((bottom) => bottom <= room).at(-1)
+			const ends = parts.map((part) => part.getBoundingClientRect().bottom + (part.nextElementSibling?.hasAttribute('data-playing') ? -3 : 8))
+			const second = parts.findIndex((part) => part.hasAttribute('data-playing'))
+			const end = ends.slice(second).find((end) => end <= room && room - end <= MOST_SLACK) ?? ends.filter((end) => end <= room).at(-1)
 			slack = end && end !== ends.at(-1) ? room - end : 0
 			root.style.setProperty('--hero-slack', `${slack}px`)
 		}
@@ -51,7 +55,7 @@ export default function Transcript() {
 
 	return (
 		<div aria-hidden className="transcript site-container pointer-events-none relative isolate mt-[34px] short:mt-[21px] select-none">
-			<div ref={sheet} className="transcript-sheet mx-auto max-w-[780px] overflow-hidden rounded-[34px] p-[21px] pb-[55px] text-start sm:p-[34px] sm:pb-[55px] min-[52rem]:pb-0 sm:short:pt-[21px]">
+			<div ref={sheet} className="transcript-sheet mx-auto max-w-[780px] overflow-hidden rounded-[34px] p-[21px] pb-[55px] text-start sm:p-[34px] sm:pb-[55px] min-[52rem]:pb-0 sm:shorter:pt-[21px]">
 				<div dir="ltr" data-line className="flex items-center gap-4 text-sm tabular-nums text-muted-foreground">
 					<span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-foreground text-background">
 						<Pause className="size-4" fill="currentColor" strokeWidth={0} />
@@ -62,7 +66,7 @@ export default function Transcript() {
 					</span>
 					0:24
 				</div>
-				<div className="mt-[21px] short:mt-[13px]">
+				<div className="mt-[21px] shorter:mt-[13px]">
 					{lines.map(({ time, name, text, color, playing }) => (
 						<div key={time} data-line data-playing={playing} className={`-mx-[13px] rounded-[21px] px-[13px] py-[13px] ${playing ? 'transcript-playing' : ''}`}>
 							<p className="flex items-center gap-2 text-sm">
