@@ -1,18 +1,18 @@
 {
 	"count": 320,
-	"featured": 9,
+	"featured": 6,
 	"messages": [
 		{
 			"name": "Lauren MacC",
 			"text": "Amazing program! Saved my freaking life. Struggled so much with watching weekly lectures at uni, now I can skim lecture transcripts <3"
 		},
 		{
-			"name": "Hundreds of Sparrows",
-			"text": "Hey - downloaded Vibe to test using a recent one-hour-long video interview. It worked perfectly, and really quickly (216 seconds) thank you! Amazing piece of software."
-		},
-		{
 			"name": "David Berman",
 			"text": "Just what I needed to accurately transcribe audio/video from long Board meetings in my homeowners association. Thank you for this exceptional product."
+		},
+		{
+			"name": "Hundreds of Sparrows",
+			"text": "Hey - downloaded Vibe to test using a recent one-hour-long video interview. It worked perfectly, and really quickly (216 seconds) thank you! Amazing piece of software."
 		},
 		{
 			"name": "agreenbhm",
@@ -23,12 +23,12 @@
 			"text": "Great transcription tool. It saved me loads of time summarising an hour long meeting."
 		},
 		{
-			"name": "Matthew",
-			"text": "Thanks for this super little App! Use it almost daily."
-		},
-		{
 			"name": "Amy Soakes",
 			"text": "Thanks to the team for making great free open source software for the rest of us."
+		},
+		{
+			"name": "Matthew",
+			"text": "Thanks for this super little App! Use it almost daily."
 		},
 		{
 			"name": "buckownes",

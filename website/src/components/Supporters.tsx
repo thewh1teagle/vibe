@@ -1,41 +1,39 @@
 import { useState } from 'react'
+import { Heart } from 'lucide-react'
 import { Button } from '~/components/ui/button'
 import supporters from '~/data/supporters.json'
 import { m } from '~/paraglide/messages.js'
 import { getLocale } from '~/paraglide/runtime.js'
+import SupportButton from './SupportButton'
 
 export default function Supporters({ onOpenKofi }: { onOpenKofi: () => void }) {
 	const [all, setAll] = useState(false)
 	const shown = all ? supporters.messages : supporters.messages.slice(0, supporters.featured)
 
 	return (
-		<section className="site-container mt-32 lg:mt-48">
-			<div className="flex flex-col gap-8 sm:flex-row sm:items-end sm:justify-between">
-				<div>
-					<h2 className="section-title max-w-[17ch]">{m.supportersTitle()}</h2>
-					<p className="mt-5 text-lg text-muted-foreground">
-						{m.supportersText({ count: new Intl.NumberFormat(getLocale()).format(supporters.count) })}
-					</p>
-				</div>
-				<Button variant="outline" size="lg" onClick={onOpenKofi}>
-					{m['support-project']()}
-				</Button>
-			</div>
+		<section className="site-container mt-24 text-center lg:mt-28">
+			<Heart className="heart-beat mx-auto size-10 text-love" fill="currentColor" strokeWidth={0} aria-hidden />
+			<h2 className="section-title mt-5">{m.supportersTitle()}</h2>
+			<p className="mx-auto mb-7 mt-4 max-w-[48ch] text-lg text-muted-foreground">
+				{m.supportersText({ count: new Intl.NumberFormat(getLocale()).format(supporters.count) })}
+			</p>
+			<SupportButton onClick={onOpenKofi} />
 
-			<div className="mt-14 gap-x-12 sm:columns-2 lg:columns-3">
+			<div className="mt-10 gap-4 text-start sm:columns-2 lg:columns-3">
 				{shown.map((message, index) => (
-					<figure key={index} className="break-inside-avoid border-t border-border py-7">
-						<blockquote dir="auto" className="break-words text-[17px] leading-7">
+					<figure key={index} className={`mb-4 break-inside-avoid rounded-3xl bg-love-soft p-6 ${!all && index > 2 ? 'max-sm:hidden' : ''}`}>
+						<blockquote dir="auto" className="break-words leading-7">
 							{message.text}
 						</blockquote>
-						<figcaption dir="auto" className="mt-3 text-sm text-muted-foreground">
+						<figcaption dir="auto" className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
+							<Heart className="size-3.5 shrink-0 text-love" fill="currentColor" strokeWidth={0} aria-hidden />
 							{message.name}
 						</figcaption>
 					</figure>
 				))}
 			</div>
 			{!all && (
-				<Button variant="ghost" className="-ms-4 mt-4" onClick={() => setAll(true)}>
+				<Button variant="ghost" className="mt-2" onClick={() => setAll(true)}>
 					{m.supportersMore()}
 				</Button>
 			)}

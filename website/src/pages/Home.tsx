@@ -2,16 +2,14 @@ import { useEffect } from 'react'
 import { useLocation, useOutletContext } from 'react-router-dom'
 import { DictationPiece, RecorderPiece, TranscriptPiece } from '~/components/AppPieces'
 import Cta from '~/components/Cta'
-import Demo from '~/components/Demo'
 import LanguageFinder from '~/components/LanguageFinder'
 import Supporters from '~/components/Supporters'
-import { Button } from '~/components/ui/button'
-import { requestDownload } from '~/lib/download-intent'
+import Voices from '~/components/Voices'
 import latestRelease from '~/lib/latest_release.json'
 import { m } from '~/paraglide/messages.js'
 import { getLocale } from '~/paraglide/runtime.js'
 
-const chapters = [
+const features = [
 	{ title: m.recordTitle, text: m.recordText, piece: <RecorderPiece /> },
 	{ title: m.editTitle, text: m.editText, piece: <TranscriptPiece /> },
 	{ title: m.dictateTitle, text: m.dictateText, piece: <DictationPiece /> },
@@ -40,56 +38,47 @@ export default function Home() {
 		{ value: compact.format(latestRelease.stats.downloads), label: m.proofDownloads() },
 		{ value: compact.format(latestRelease.stats.stars), label: m.proofStars() },
 		{ value: '100', label: m.proofLanguages() },
-		{ value: '$0', label: m.proofPrice() },
 	]
 
 	return (
 		<>
-			<section className="site-container pt-16 sm:pt-24 lg:pt-28">
-				<h1 className="max-w-[12ch] text-[clamp(3rem,9vw,7.25rem)] font-semibold leading-[0.96] tracking-[-0.05em]">{m.homeTitle()}</h1>
-				<div className="mt-9 flex flex-col gap-9 lg:mt-12 lg:flex-row lg:items-end lg:justify-between">
-					<p className="max-w-[40ch] text-lg leading-relaxed text-muted-foreground sm:text-xl sm:leading-relaxed">{m.homeLead()}</p>
+			<section className="pt-16 text-center sm:pt-20 lg:pt-24">
+				<div className="site-container flex flex-col items-center">
+					<h1 className="max-w-[13ch] text-[clamp(2.75rem,8vw,6rem)] font-semibold leading-none tracking-[-0.05em]">{m.homeTitle()}</h1>
+					<p className="mb-9 mt-7 max-w-[46ch] text-lg leading-relaxed text-muted-foreground sm:text-xl sm:leading-relaxed">{m.homeLead()}</p>
 					<Cta onOpenKofi={onOpenKofi} />
 				</div>
-				<div className="mt-14 lg:mt-20">
-					<Demo />
+				<div className="mt-10 lg:mt-12">
+					<Voices />
 				</div>
-				<dl className="mt-12 grid grid-cols-2 gap-x-6 gap-y-9 lg:grid-cols-4">
+				<ul className="site-container mt-8 flex flex-wrap justify-center gap-x-8 gap-y-2 text-muted-foreground">
 					{proof.map((item) => (
-						<div key={item.label} className="flex flex-col-reverse justify-end">
-							<dt className="text-muted-foreground">{item.label}</dt>
-							<dd className="text-[2rem] font-semibold leading-tight tracking-[-0.03em] sm:text-[2.5rem]">
-								<bdi>{item.value}</bdi>
-							</dd>
-						</div>
+						<li key={item.label}>
+							<bdi className="font-semibold text-foreground">{item.value}</bdi> {item.label}
+						</li>
 					))}
-				</dl>
+				</ul>
 			</section>
 
-			<section className="site-container mt-32 lg:mt-48">
-				<h2 className="max-w-[16ch] text-[clamp(2.5rem,6.4vw,5rem)] font-semibold leading-none tracking-[-0.045em]">{m.privateTitle()}</h2>
-				<p className="mt-8 max-w-[54ch] text-lg leading-relaxed text-muted-foreground sm:text-xl sm:leading-relaxed">{m.privateText()}</p>
-			</section>
-
-			<section id="features" className="site-container mt-24 space-y-24 lg:mt-36 lg:space-y-36">
-				{chapters.map((chapter, index) => (
-					<div key={index} className="grid grid-cols-1 items-center gap-10 lg:grid-cols-[1fr_1.35fr] lg:gap-20">
-						<div className="min-w-0">
-							<h2 className="section-title">{chapter.title()}</h2>
-							<p className="mt-5 max-w-[38ch] text-lg leading-relaxed text-muted-foreground">{chapter.text()}</p>
-						</div>
-						<div className="min-w-0 rounded-[2rem] bg-muted px-4 py-10 sm:px-12 sm:py-16">{chapter.piece}</div>
-					</div>
-				))}
-			</section>
-
-			<section className="site-container mt-24 lg:mt-36">
-				<h2 className="text-2xl font-semibold tracking-[-0.02em]">{m.moreTitle()}</h2>
-				<dl className="mt-8 grid gap-x-12 sm:grid-cols-2 lg:grid-cols-3">
+			<section id="features" className="site-container mt-24 lg:mt-28">
+				<div className="text-center">
+					<h2 className="section-title">{m.privateTitle()}</h2>
+					<p className="mx-auto mt-4 max-w-[56ch] text-lg text-muted-foreground">{m.privateText()}</p>
+				</div>
+				<div className="mt-10 grid grid-cols-1 gap-4 lg:grid-cols-3">
+					{features.map((feature, index) => (
+						<article key={index} className="flex min-w-0 flex-col rounded-[2rem] bg-muted p-6">
+							<div className="flex items-center lg:h-[17.5rem]">{feature.piece}</div>
+							<h3 className="mt-7 text-xl font-semibold tracking-[-0.02em]">{feature.title()}</h3>
+							<p className="mt-1.5 text-muted-foreground">{feature.text()}</p>
+						</article>
+					))}
+				</div>
+				<dl className="mt-8 grid grid-cols-2 gap-x-6 gap-y-5 px-2 sm:gap-x-10 lg:grid-cols-3">
 					{more.map((item) => (
-						<div key={item.title()} className="border-t border-border py-6">
+						<div key={item.title()}>
 							<dt className="font-medium">{item.title()}</dt>
-							<dd className="mt-1 max-w-[36ch] text-muted-foreground">{item.text()}</dd>
+							<dd className="text-[15px] leading-6 text-muted-foreground">{item.text()}</dd>
 						</div>
 					))}
 				</dl>
@@ -97,13 +86,6 @@ export default function Home() {
 
 			<LanguageFinder />
 			<Supporters onOpenKofi={onOpenKofi} />
-
-			<section className="site-container mt-32 lg:mt-48">
-				<h2 className="max-w-[14ch] text-[clamp(2.5rem,6.4vw,5rem)] font-semibold leading-none tracking-[-0.045em]">{m.closingTitle()}</h2>
-				<Button size="lg" variant="brand" className="mt-10" onClick={requestDownload}>
-					{m.download()}
-				</Button>
-			</section>
 		</>
 	)
 }

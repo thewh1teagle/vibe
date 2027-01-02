@@ -26,11 +26,11 @@ export default function LanguageFinder() {
 	const whole = (value: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Math.max(1, value))
 
 	return (
-		<section className="site-container mt-32 lg:mt-48">
-			<h2 className="section-title max-w-[18ch]">{m.languageTitle()}</h2>
-			<p className="mt-5 max-w-[46ch] text-lg text-muted-foreground">{m.languageText()}</p>
+		<section className="site-container mt-24 lg:mt-28">
+			<h2 className="section-title text-center">{m.languageTitle()}</h2>
+			<p className="mx-auto mt-4 max-w-[46ch] text-center text-lg text-muted-foreground">{m.languageText()}</p>
 
-			<div className="mt-12 grid gap-12 lg:grid-cols-[1.25fr_1fr] lg:gap-20">
+			<div className="mt-10 grid items-center gap-12 lg:grid-cols-[1.25fr_1fr] lg:gap-20">
 				<div role="group" aria-label={m.modelsLanguageLabel()} className="flex flex-wrap content-start gap-x-5 gap-y-1.5 sm:gap-x-7 sm:gap-y-2">
 					{choices.map((code) => (
 						<button
@@ -40,7 +40,7 @@ export default function LanguageFinder() {
 							aria-pressed={code === language}
 							title={name(code, locale)}
 							onClick={() => setLanguage(code)}
-							className={`cursor-pointer text-[1.5rem] font-medium leading-snug tracking-[-0.02em] transition-colors sm:text-[2rem] ${
+							className={`cursor-pointer text-[1.5rem] font-medium leading-snug tracking-[-0.02em] transition-colors sm:text-[1.75rem] ${
 								code === language ? 'text-brand-text' : 'text-foreground/35 hover:text-foreground'
 							}`}>
 							{name(code, code)}
@@ -48,16 +48,16 @@ export default function LanguageFinder() {
 					))}
 					<Link
 						to="/models"
-						className="text-[1.5rem] font-medium leading-snug tracking-[-0.02em] underline decoration-foreground/25 decoration-1 underline-offset-8 transition-colors hover:decoration-foreground sm:text-[2rem]">
+						className="text-[1.5rem] font-medium leading-snug tracking-[-0.02em] underline decoration-foreground/25 decoration-1 underline-offset-8 transition-colors hover:decoration-foreground sm:text-[1.75rem]">
 						{m.languageMore()}
 					</Link>
 				</div>
 
 				{top && (
-					<div aria-live="polite" className="flex min-h-[20rem] flex-col rounded-[2rem] bg-muted p-7 sm:p-9">
+					<div aria-live="polite" className="flex flex-col rounded-[2rem] bg-muted p-7 sm:p-9">
 						{result ? (
 							<>
-								<p className="text-[clamp(4rem,9vw,6.5rem)] font-semibold leading-[0.9] tracking-[-0.05em]">
+								<p className="text-[clamp(4rem,8vw,5.5rem)] font-semibold leading-[0.9] tracking-[-0.05em]">
 									{whole(result.errors[language])}
 								</p>
 								<p className="mt-4 text-lg font-medium">{result.unit === 'words' ? m.languageErrorsWords() : m.languageErrorsCharacters()}</p>
@@ -76,7 +76,7 @@ export default function LanguageFinder() {
 						) : (
 							<p className="max-w-[22ch] text-xl font-medium leading-snug">{m.languageNoErrors()}</p>
 						)}
-						<div className="mt-auto pt-10">
+						<div className="pt-7">
 							<p className="font-medium">
 								<bdi>{top.name}</bdi>
 							</p>

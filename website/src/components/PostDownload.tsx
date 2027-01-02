@@ -1,6 +1,6 @@
 import { m } from '../paraglide/messages.js'
-import { Button } from '~/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '~/components/ui/dialog'
+import SupportButton from './SupportButton'
 
 interface PostDownloadProps {
 	open: boolean
@@ -21,9 +21,9 @@ export default function PostDownload({ open, onOpenChange, onOpenKofi }: PostDow
 					))}
 				</ol>
 				<p className="mt-7 border-t border-border pt-6 text-muted-foreground">{m['support-while-you-wait']()}</p>
-				<Button variant="outline" className="mt-4 w-full" onClick={onOpenKofi}>
-					{m['support-project']()}
-				</Button>
+				<div className="mt-4">
+					<SupportButton onClick={onOpenKofi} />
+				</div>
 			</DialogContent>
 		</Dialog>
 	)

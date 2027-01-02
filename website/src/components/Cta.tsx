@@ -61,12 +61,12 @@ export default function Cta({ onOpenKofi }: { onOpenKofi: () => void }) {
 	const others = (Object.keys(platforms) as Platform[]).filter((platform) => platform !== own)
 
 	return (
-		<div id="download" className="shrink-0 scroll-mt-24">
+		<div id="download" className="flex shrink-0 scroll-mt-24 flex-col items-center">
 			<Button size="xl" variant="brand" onClick={() => download(own)}>
 				{!phone && <Icon className="size-5" />}
 				{phone ? m.download() : `${m['download-for']()}${platforms[own].name}`}
 			</Button>
-			<p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+			<p className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
 				{others.map((platform) => (
 					<button key={platform} type="button" onClick={() => download(platform)} className="text-link cursor-pointer hover:text-foreground">
 						{platforms[platform].name}

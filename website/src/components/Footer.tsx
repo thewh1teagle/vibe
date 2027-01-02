@@ -1,3 +1,4 @@
+import { Heart } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { Locale } from '../paraglide/runtime.js'
 import { m } from '../paraglide/messages.js'
@@ -21,7 +22,7 @@ function ownName(locale: string) {
 
 export default function Footer({ locale, locales, onLocaleChange, onOpenKofi, onOpenPrivacyPolicy }: FooterProps) {
 	return (
-		<footer className="mt-32 lg:mt-48">
+		<footer className="mt-16 lg:mt-20">
 			<div className="site-container">
 				<div className="flex flex-col gap-8 border-t border-border py-10 text-sm md:flex-row md:items-center md:justify-between">
 					<nav className="flex flex-wrap gap-x-6 gap-y-3">
@@ -40,7 +41,8 @@ export default function Footer({ locale, locales, onLocaleChange, onOpenKofi, on
 						<a className={link} href="https://discord.gg/EcxWSstQN8">
 							Discord
 						</a>
-						<button type="button" className={link} onClick={onOpenKofi}>
+						<button type="button" className={`${link} flex items-center gap-1.5`} onClick={onOpenKofi}>
+							<Heart className="size-3.5 text-love" fill="currentColor" strokeWidth={0} aria-hidden />
 							{m['support-vibe']()}
 						</button>
 						<button type="button" className={link} onClick={onOpenPrivacyPolicy}>

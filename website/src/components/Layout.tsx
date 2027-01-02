@@ -37,7 +37,7 @@ export default function Layout() {
 
 	return (
 		<div dir={direction} className="flex min-h-dvh flex-col bg-background text-foreground">
-			<Nav />
+			<Nav onOpenKofi={onOpenKofi} />
 			<main className="flex-1">
 				<Suspense fallback={<div className="min-h-screen" />}>
 					<Outlet context={{ onOpenKofi }} />
