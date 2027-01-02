@@ -3,6 +3,8 @@
 @import 'tw-animate-css';
 
 @custom-variant dark (&:is(.dark *));
+/* A laptop's window: the hero draws in a little, so two lines of the conversation fit under it. */
+@custom-variant short (@media (max-height: 48.75rem));
 
 @theme inline {
 	--color-background: var(--background);
@@ -163,6 +165,24 @@
  * Sizes and distances on the home page follow the golden ratio: type grows 18, 29, 47, 76 and
  * space grows 21, 34, 55, 89, 144, each about 1.618 times the one before.
  */
+
+/* The slack is set by the transcript below, and shared out by the same ratio. */
+.hero {
+	padding-top: calc(34px + var(--hero-slack, 0px) * 0.382);
+	padding-bottom: calc(var(--hero-slack, 0px) * 0.618);
+}
+
+@media (min-width: 40rem) {
+	.hero {
+		padding-top: calc(55px + var(--hero-slack, 0px) * 0.382);
+	}
+}
+
+@media (max-height: 48.75rem) {
+	.hero {
+		padding-top: calc(21px + var(--hero-slack, 0px) * 0.382);
+	}
+}
 
 /* A written conversation in soft light. Its lower end dissolves, so the page simply goes on. */
 .transcript-sheet {

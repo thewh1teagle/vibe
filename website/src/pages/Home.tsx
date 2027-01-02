@@ -23,9 +23,9 @@ export default function Home() {
 
 	return (
 		<>
-			<section className="site-container relative z-10 flex flex-col items-center pt-[34px] text-center sm:pt-[55px]">
-				<h1 className="text-[clamp(2.9375rem,5.6vw,4.75rem)] font-semibold leading-[1.04] tracking-[-0.04em]">{m.title()}</h1>
-				<p className="mb-[34px] mt-[21px] max-w-[50ch] text-balance text-lg text-muted-foreground">{m.description()}</p>
+			<section className="hero site-container relative z-10 flex flex-col items-center text-center">
+				<h1 className="text-[clamp(2.9375rem,5.6vw,4.75rem)] font-semibold leading-[1.04] short:text-[clamp(2.75rem,5.6vw,4rem)] tracking-[-0.04em]">{m.title()}</h1>
+				<p className="mb-[34px] mt-[21px] max-w-[50ch] short:mb-[21px] short:mt-[13px] text-balance text-lg text-muted-foreground">{m.description()}</p>
 				<Cta onOpenKofi={onOpenKofi} />
 			</section>
 
