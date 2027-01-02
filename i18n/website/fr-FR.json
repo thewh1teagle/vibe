@@ -99,8 +99,8 @@
 	"modelsSize": "Taille",
 	"sampleHost": "Camille",
 	"sampleGuest": "Hugo",
-	"sampleLine1": "On peut commencer la réunion ?",
-	"sampleLine2": "Pas encore, il manque Paul et Julie.",
-	"sampleLine3": "Ils sont où ?",
-	"sampleLine4": "Partis chercher le café. Donc on attend."
+	"sampleLine1": "Bonjour, vous m’entendez ?",
+	"sampleLine2": "Bonjour ! Oui, très bien.",
+	"sampleLine3": "Parfait, on commence ?",
+	"sampleLine4": "Oui, une seconde, je prends juste un café."
 }
