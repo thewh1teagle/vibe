@@ -71,5 +71,11 @@
 	"ogDocs": "איך מתקינים את Vibe ובוחרים מודל.",
 	"star-on-github": "כוכב ב-GitHub",
 	"messagesBack": "ההודעה הקודמת",
-	"messagesNext": "ההודעה הבאה"
+	"messagesNext": "ההודעה הבאה",
+	"sampleHost": "מאיה",
+	"sampleGuest": "דניאל",
+	"sampleLine1": "תודה שבאת. איך הכול התחיל?",
+	"sampleLine2": "האמת? ממיקרופון ישן אחד והרבה ערבים פנויים.",
+	"sampleLine3": "ומתי הבנת שזה עובד?",
+	"sampleLine4": "כשאדם זר כתב לי תודה."
 }

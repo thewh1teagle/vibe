@@ -71,5 +71,11 @@
 	"ogDocs": "How to install Vibe and choose a model.",
 	"star-on-github": "Star on GitHub",
 	"messagesBack": "Previous message",
-	"messagesNext": "Next message"
+	"messagesNext": "Next message",
+	"sampleHost": "Maya",
+	"sampleGuest": "Daniel",
+	"sampleLine1": "Thanks for coming. How did it all start?",
+	"sampleLine2": "Honestly? With one old microphone and a lot of free evenings.",
+	"sampleLine3": "And when did you know it was working?",
+	"sampleLine4": "When a stranger wrote to say thank you."
 }
