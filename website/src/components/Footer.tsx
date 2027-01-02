@@ -39,7 +39,7 @@ export default function Footer({ locale, locales, onLocaleChange, onOpenKofi, on
 							{m.navSource()}
 						</a>
 						<a className={link} href="https://discord.gg/EcxWSstQN8">
-							Discord
+							{m.footerDiscord()}
 						</a>
 						<button type="button" className={link} onClick={onOpenKofi}>
 							{m['support-vibe']()}
