@@ -3,14 +3,13 @@
 # dependencies = [
 #     "bs4==0.0.2",
 #     "curl-cffi>=0.7",
-#     "pyperclip>=1.9",
 # ]
 # ///
 import json
-import subprocess
+import re
+from pathlib import Path
 from curl_cffi import requests
 from bs4 import BeautifulSoup
-import pyperclip
 
 URL = "https://ko-fi.com/Feed/LoadPageFeed"
 BUTTON_ID = "S6S2Z9ND2"
@@ -43,8 +42,25 @@ def parse(html: str):
     return out
 
 
-def copy_to_clipboard(text: str):
-    pyperclip.copy(text)
+OUTPUT = Path(__file__).resolve().parent.parent / "website/src/data/supporters.json"
+OWNER = "thewh1teagle"
+# A phone number, an address or a link does not belong on the site, even if it is on the public page.
+PRIVATE = re.compile(r"\d[\d\-\s]{7,}\d|@\w+\.|https?://")
+
+
+def merge(items: list[dict]) -> int:
+    """Add messages the site does not have yet at the end. The order stays as chosen by hand."""
+    data = json.loads(OUTPUT.read_text(encoding="utf-8"))
+    known = {(message["name"], message["text"]) for message in data["messages"]}
+    added = 0
+    for item in items:
+        name, text = item["name"] or "", re.sub(r"\s+", " ", item["message"] or "").strip()
+        if len(text) < 24 or name == OWNER or PRIVATE.search(text) or (name, text) in known:
+            continue
+        data["messages"].append({"name": name, "text": text})
+        added += 1
+    OUTPUT.write_text(json.dumps(data, ensure_ascii=False, indent="\t") + "\n", encoding="utf-8")
+    return added
 
 
 def main():
@@ -62,9 +78,7 @@ def main():
             all_items.extend(items)
             page += 1
 
-    output = json.dumps(all_items, ensure_ascii=False, indent=2)
-    copy_to_clipboard(output)
-    print(f"Copied {len(all_items)} items to clipboard!")
+    print(f"{len(all_items)} contributions, {merge(all_items)} new messages. Read them in {OUTPUT} before committing.")
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 import { readFileSync } from 'fs'
+import { pageHeads } from './pages'
 
 /**
  * `public/models.json` is served as-is for the desktop app, and the /models page is built from
@@ -33,10 +34,14 @@ function modelCatalog(): Plugin {
 export default defineConfig({
 	plugins: [
 		modelCatalog(),
+		pageHeads(),
 		paraglideVitePlugin({
 			project: './project.inlang',
 			outdir: './src/paraglide',
 			emitTsDeclarations: true,
+			// One file per language, the same for the dev server and the build, or each deletes the other's files.
+			// Not one per message: ad blockers stop `privacy_policy.js`, and the whole page goes blank.
+			outputStructure: 'locale-modules',
 			strategy: ['localStorage', 'preferredLanguage', 'baseLocale'],
 		}),
 		react(),

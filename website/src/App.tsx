@@ -1,10 +1,11 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import { lazy } from 'react'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import Layout from '~/components/Layout'
 import Home from '~/pages/Home'
-import Features from '~/pages/Features'
-import Docs from '~/pages/Docs'
-import Changelog from '~/pages/Changelog'
-import Models from '~/pages/Models'
+
+const Models = lazy(() => import('~/pages/Models'))
+const Changelog = lazy(() => import('~/pages/Changelog'))
+const Docs = lazy(() => import('~/pages/Docs'))
 
 export default function App() {
 	return (
@@ -12,11 +13,12 @@ export default function App() {
 			<Routes>
 				<Route element={<Layout />}>
 					<Route index element={<Home />} />
-					<Route path="features" element={<Features />} />
+					<Route path="features" element={<Navigate to="/#features" replace />} />
 					<Route path="models" element={<Models />} />
 					<Route path="docs" element={<Docs />} />
 					<Route path="changelog" element={<Changelog />} />
 					<Route path="changelog/:version" element={<Changelog />} />
+					<Route path="*" element={<Navigate to="/" replace />} />
 				</Route>
 			</Routes>
 		</BrowserRouter>

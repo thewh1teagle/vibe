@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { getLocale, getTextDirection, setLocale, type Locale } from '../paraglide/runtime.js'
 import { supportedWebsiteLocales } from '~/lib/i18n'
 import { Outlet } from 'react-router-dom'
@@ -8,6 +8,9 @@ import Footer from './Footer'
 import KofiDialog from './KofiDialog'
 import Nav from './Nav'
 import PrivacyPolicy from './PrivacyPolicy'
+
+// Left out of the real site: the build drops the import along with the branch.
+const DevTools = import.meta.env.DEV ? lazy(() => import('./DevTools')) : null
 
 export default function Layout() {
 	const [kofiOpen, setKofiOpen] = useState(false)
@@ -25,7 +28,8 @@ export default function Layout() {
 	useEffect(() => {
 		document.documentElement.setAttribute('dir', direction)
 		document.body.setAttribute('dir', direction)
-	}, [direction])
+		document.documentElement.lang = locale
+	}, [direction, locale])
 
 	useScrollToTop()
 
@@ -36,12 +40,26 @@ export default function Layout() {
 
 	return (
 		<div dir={direction} className="flex min-h-dvh flex-col bg-background text-foreground">
-			<Nav locale={locale} availableLocales={availableLocales} onLocaleChange={onLocaleChange} />
-			<main className="flex-1">
-				<Outlet context={{ onOpenKofi }} />
+			<Nav />
+			<main className="flex-1 overflow-x-clip">
+				<Suspense fallback={<div className="min-h-screen" />}>
+					{/* A new page for a new language: the texts are read while drawing, and React would keep the old ones. */}
+					<Outlet key={locale} context={{ onOpenKofi }} />
+				</Suspense>
 			</main>
-			<Footer onOpenKofi={onOpenKofi} onOpenPrivacyPolicy={onOpenPrivacyPolicy} />
+			<Footer
+				locale={locale}
+				locales={availableLocales}
+				onLocaleChange={onLocaleChange}
+				onOpenKofi={onOpenKofi}
+				onOpenPrivacyPolicy={onOpenPrivacyPolicy}
+			/>
 			<KofiDialog open={kofiOpen} onOpenChange={setKofiOpen} />
+			{DevTools && (
+				<Suspense>
+					<DevTools locale={locale} onLocaleChange={onLocaleChange} />
+				</Suspense>
+			)}
 			<PrivacyPolicy open={privacyOpen} onOpenChange={setPrivacyOpen} />
 		</div>
 	)

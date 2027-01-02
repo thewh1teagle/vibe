@@ -1,6 +1,6 @@
 import { m } from '../paraglide/messages.js'
-import { Dialog, DialogContent } from '~/components/ui/dialog'
-import SupportButton from './SupportButton'
+import { Dialog, DialogContent, DialogTitle } from '~/components/ui/dialog'
+import SupportNote from './SupportNote'
 
 interface PostDownloadProps {
 	open: boolean
@@ -14,27 +14,13 @@ export default function PostDownload({ open, onOpenChange, onOpenKofi }: PostDow
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="w-[92vw] max-w-md p-7">
-				<div className="flex flex-col gap-2">
-					<p className="eyebrow">{m.download()}</p>
-					<h3 className="text-xl font-semibold tracking-[-0.02em] text-foreground">{m['your-download-is-starting']()}</h3>
-					<p className="text-[13px] leading-6 text-muted-foreground">{m['download-starting-description']()}</p>
-				</div>
-
-				<ol className="mt-6 flex flex-col divide-y divide-border border-y border-border">
+				<DialogTitle className="pe-8 text-xl font-semibold tracking-[-0.02em]">{m['your-download-is-starting']()}</DialogTitle>
+				<ol className="mt-5 list-decimal space-y-2 ps-5 text-muted-foreground marker:text-foreground">
 					{steps.map((step, index) => (
-						<li key={index} className="flex items-center gap-3 py-3">
-							<span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-medium text-muted-foreground">
-								{index + 1}
-							</span>
-							<span className="text-[13px] leading-6 text-foreground">{step()}</span>
-						</li>
+						<li key={index}>{step()}</li>
 					))}
 				</ol>
-
-				<div className="mt-6 flex flex-col items-center gap-3">
-					<p className="text-[13px] text-muted-foreground">{m['support-while-you-wait']()}</p>
-					<SupportButton onOpenKofi={onOpenKofi} />
-				</div>
+				<SupportNote onOpenKofi={onOpenKofi} />
 			</DialogContent>
 		</Dialog>
 	)

@@ -43,10 +43,9 @@ export default function Docs() {
 	}, [])
 
 	return (
-		<main className="mx-auto w-full max-w-[1065px] px-5 pb-24 pt-14 lg:pt-20" dir={getTextDirection(locale)}>
+		<div className="site-container pt-14 sm:pt-20" dir={getTextDirection(locale)}>
 			<header>
-				<p className="eyebrow">Documentation</p>
-				<h1 className="mt-4 text-[2rem] font-semibold leading-[1.08] tracking-[-0.03em] text-foreground lg:text-[2.5rem]">{m.vibeDocumentation()}</h1>
+				<h1 className="page-title">{m.vibeDocumentation()}</h1>
 			</header>
 
 			<div className="mt-10 flex flex-col gap-10 lg:flex-row lg:gap-14">
@@ -69,10 +68,10 @@ export default function Docs() {
 				</nav>
 
 				{/* An untranslated page stays English, so the article follows its own direction. */}
-				<div className="min-w-0 flex-1" dir={getTextDirection(shown.locale as Locale)}>
+				<div className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]" dir={getTextDirection(shown.locale as Locale)}>
 					<DocViewer content={shown.markdown} />
 				</div>
 			</div>
-		</main>
+		</div>
 	)
 }

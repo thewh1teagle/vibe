@@ -19,31 +19,11 @@ import {
 	needsNewerApp,
 	type Model,
 } from '~/lib/models'
+import { languageOptions } from '~/lib/languages'
 import { m } from '~/paraglide/messages.js'
 import { getLocale, getTextDirection, type Locale } from '~/paraglide/runtime.js'
 
 const latestVersion = latestRelease.version.replace(/^v/, '')
-
-function nameOf(names: Intl.DisplayNames, code: string) {
-	try {
-		return names.of(code) ?? code
-	} catch {
-		return code
-	}
-}
-
-/** Each language in the site's language, findable by its English name and by its own. */
-function languageOptions(locale: string): LanguageOption[] {
-	const localized = new Intl.DisplayNames([locale], { type: 'language' })
-	const english = new Intl.DisplayNames(['en'], { type: 'language' })
-	return catalogLanguages
-		.map((code) => ({
-			code,
-			label: nameOf(localized, code),
-			keywords: [nameOf(english, code), nameOf(new Intl.DisplayNames([code], { type: 'language' }), code)],
-		}))
-		.sort((a, b) => a.label.localeCompare(b.label, locale))
-}
 
 function LanguagePicker({ value, onSelect, locale }: { value: string; onSelect: (code: string) => void; locale: string }) {
 	const [query, setQuery] = useState('')
@@ -51,7 +31,7 @@ function LanguagePicker({ value, onSelect, locale }: { value: string; onSelect: 
 		() => ({ code: ANY_LANGUAGE, label: m.modelsAnyLanguage(), keywords: ['any', 'all', 'multilingual'], globe: true, emphasis: true }),
 		[locale],
 	)
-	const options = useMemo(() => languageOptions(locale), [locale])
+	const options = useMemo(() => languageOptions(catalogLanguages, locale), [locale])
 	const needle = query.trim().toLowerCase()
 	// Browsing: the likely choices first (any language, then the language the site is read in),
 	// then the rest by name. Typing: one flat list of matches.
@@ -163,12 +143,12 @@ function Card({ model, top, locale }: { model: Model; top: boolean; locale: stri
 		<li
 			aria-labelledby={titleId}
 			className={cn(
-				'relative flex flex-col rounded-2xl border bg-card p-5 transition-[box-shadow,border-color] duration-150 hover:shadow-md',
-				top ? 'model-card-top border-foreground/20 shadow-sm' : 'border-border hover:border-foreground/15',
+				'relative flex flex-col rounded-3xl p-6',
+				top ? 'bg-card shadow-sm ring-1 ring-foreground/20' : 'bg-muted',
 			)}>
 			{/* Sits on the card's edge, so the titles of a row stay on one line with or without it. */}
 			{top && (
-				<span className="absolute start-5 top-0 -translate-y-1/2 rounded-full border border-foreground/20 bg-background px-2.5 py-0.5 text-[11px] font-medium leading-4 text-foreground">
+				<span className="absolute start-6 top-0 -translate-y-1/2 rounded-full border border-foreground/20 bg-background px-3 py-1 text-xs font-medium leading-4 text-foreground">
 					{m.modelsTagRecommended()}
 				</span>
 			)}
@@ -200,11 +180,11 @@ function Card({ model, top, locale }: { model: Model; top: boolean; locale: stri
 				</p>
 			)}
 			<div className="mt-auto pt-4">
-				<div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
+				<div className="flex flex-wrap items-center gap-2 pt-2">
 					<a
 						href={deepLink(model.url)}
 						aria-label={`${m.modelsOpenInVibe()}: ${model.name}`}
-						className={buttonVariants({ size: 'sm', variant: top ? 'default' : 'secondary' })}>
+						className={buttonVariants({ size: 'sm', variant: top ? 'default' : 'outline' })}>
 						{m.modelsOpenInVibe()}
 					</a>
 					<CopyButton text={model.url} label={m.modelsCopyLink()} copiedLabel={m.modelsCopied()} ariaLabel={`${m.modelsCopyLink()}: ${model.name}`} />
@@ -231,7 +211,7 @@ export default function Models() {
 	const { top, first, rest, divider } = useMemo(() => modelsFor(language), [language])
 
 	useEffect(() => {
-		document.title = `Vibe ${m.models()}`
+		document.title = `${m.modelsTitle()} | Vibe`
 		return () => {
 			document.title = 'Vibe'
 		}
@@ -244,12 +224,11 @@ export default function Models() {
 	}
 
 	return (
-		<main className="mx-auto w-full max-w-[1065px] px-5 pb-24 pt-14 lg:pt-20" dir={getTextDirection(locale)}>
+		<div className="site-container pt-14 sm:pt-20" dir={getTextDirection(locale)}>
 			<header className="flex flex-col gap-8 sm:flex-row sm:items-end sm:justify-between">
 				<div>
-					<p className="eyebrow">{m.models()}</p>
-					<h1 className="mt-4 text-[2rem] font-semibold leading-[1.08] tracking-[-0.03em] text-foreground lg:text-[2.5rem]">{m.modelsTitle()}</h1>
-					<p className="mt-4 max-w-[46ch] text-[15px] leading-7 text-muted-foreground">{m.modelsLead()}</p>
+					<h1 className="page-title">{m.modelsTitle()}</h1>
+					<p className="mt-5 max-w-[46ch] text-lg text-muted-foreground">{m.modelsLead()}</p>
 				</div>
 				<LanguagePicker value={language} onSelect={choose} locale={locale} />
 			</header>
@@ -258,7 +237,7 @@ export default function Models() {
 				<Group list={first} top={top} locale={locale} />
 				{rest.length > 0 && (
 					<>
-						<h2 className="eyebrow mb-5 mt-12 flex items-center gap-4 after:h-px after:flex-1 after:bg-border after:content-['']">
+						<h2 className="mb-6 mt-16 text-2xl font-semibold tracking-[-0.02em]">
 							{divider === 'every' ? m.modelsEveryLanguage() : m.modelsSpecificLanguages()}
 						</h2>
 						<Group list={rest} top={top} locale={locale} />
@@ -272,6 +251,6 @@ export default function Models() {
 					{m.download()}
 				</Link>
 			</p>
-		</main>
+		</div>
 	)
 }

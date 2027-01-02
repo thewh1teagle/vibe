@@ -130,17 +130,16 @@ export default function Changelog() {
 	}, [])
 
 	useEffect(() => {
-		document.title = one ? `Vibe v${one.version}: ${one.title}` : `Vibe ${m.changelog()}`
+		document.title = one ? `Vibe ${one.version}: ${one.title}` : `${m.changelog()} | Vibe`
 		return () => {
 			document.title = 'Vibe'
 		}
 	}, [one])
 
 	return (
-		<main className="mx-auto w-full max-w-[1065px] px-5 pb-24 pt-14 lg:pt-20">
+		<div className="site-container pt-14 sm:pt-20">
 			<header dir={getTextDirection(getLocale())}>
-				<p className="eyebrow">Vibe</p>
-				<h1 className="mt-4 text-[2rem] font-semibold leading-[1.08] tracking-[-0.03em] text-foreground lg:text-[2.5rem]">{m.changelog()}</h1>
+				<h1 className="page-title">{m.changelog()}</h1>
 				{version && list && !one && <p className="mt-4 text-muted-foreground">{m.changelogUnknownVersion({ version })}</p>}
 			</header>
 			{/* Holds the page's height while translations load, so the footer does not jump up and back. */}
@@ -149,6 +148,6 @@ export default function Changelog() {
 					<Entry key={release.version} release={release} single={Boolean(one)} beta={stable !== null && isNewer(release.version, stable)} />
 				))}
 			</div>
-		</main>
+		</div>
 	)
 }

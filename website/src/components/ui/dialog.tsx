@@ -35,10 +35,14 @@ function DialogOverlay({ className, ...props }: React.ComponentProps<typeof Dial
 	)
 }
 
+/** What had the focus before the first window opened. One window may lead to another, so they share it. */
+let opener: HTMLElement | null = null
+
 function DialogContent({
 	className,
 	children,
 	showCloseButton = true,
+	onOpenAutoFocus,
 	...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
 	showCloseButton?: boolean
@@ -48,6 +52,15 @@ function DialogContent({
 			<DialogOverlay />
 			<DialogPrimitive.Content
 				data-slot="dialog-content"
+				onOpenAutoFocus={(event) => {
+					const active = document.activeElement
+					if (active instanceof HTMLElement && active !== document.body && !active.closest('[role=dialog]')) opener = active
+					onOpenAutoFocus?.(event)
+				}}
+				onCloseAutoFocus={(event) => {
+					event.preventDefault()
+					if (!document.querySelector('[data-slot=dialog-content][data-state=open]')) opener?.focus()
+				}}
 				className={cn(
 					'bg-card text-card-foreground border-border data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 shadow-xl fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl border p-6 duration-200 outline-none sm:max-w-lg',
 					className,

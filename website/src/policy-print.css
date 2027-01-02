@@ -1,0 +1,87 @@
+/* The privacy policy on paper: used when it is printed from the site, and for its PDF (scripts/privacy_pdf.py). */
+@page {
+	size: A4;
+	margin: 21mm 22mm;
+}
+
+body {
+	margin: 0;
+	color: #1b1b1f;
+	font: 10.5pt/1.62 Inter, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+
+header {
+	margin-bottom: 21pt;
+	padding-bottom: 13pt;
+	border-bottom: 0.75pt solid #d9d9de;
+}
+
+.sender {
+	display: flex;
+	align-items: center;
+	gap: 6pt;
+	margin-bottom: 21pt;
+	font-weight: 600;
+}
+
+.sender img {
+	width: 20pt;
+	height: 20pt;
+}
+
+h1 {
+	margin: 0;
+	font-size: 23pt;
+	font-weight: 600;
+	letter-spacing: -0.03em;
+	line-height: 1.15;
+}
+
+header p {
+	margin: 5pt 0 0;
+	color: #6a6a72;
+	font-size: 9.5pt;
+}
+
+h3 {
+	margin: 18pt 0 4pt;
+	font-size: 12pt;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+	break-after: avoid;
+}
+
+p,
+ul {
+	margin: 0 0 7pt;
+	orphans: 3;
+	widows: 3;
+}
+
+ul {
+	padding-left: 14pt;
+}
+
+li {
+	margin-bottom: 2.5pt;
+	break-inside: avoid;
+}
+
+li::marker {
+	color: #9a9aa2;
+}
+
+strong {
+	font-weight: 600;
+}
+
+code {
+	font: inherit;
+	font-weight: 600;
+}
+
+a {
+	color: inherit;
+	text-decoration-color: #b4b4bc;
+	text-underline-offset: 2pt;
+}
