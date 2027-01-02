@@ -20,7 +20,8 @@ export default function Supporters({ onOpenKofi }: { onOpenKofi: () => void }) {
 	const pressed = useRef<number | null>(null)
 	const [index, setIndex] = useState(0)
 	const [visible, setVisible] = useState(false)
-	const [held, setHeld] = useState(false)
+	const [hovered, setHovered] = useState(false)
+	const [focused, setFocused] = useState(false)
 	// Once someone turns the messages by hand, they stop turning by themselves.
 	const [taken, setTaken] = useState(false)
 	const message = messages[index]
@@ -33,10 +34,10 @@ export default function Supporters({ onOpenKofi }: { onOpenKofi: () => void }) {
 	}, [])
 
 	useEffect(() => {
-		if (!visible || held || taken || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+		if (!visible || hovered || focused || taken || matchMedia('(prefers-reduced-motion: reduce)').matches) return
 		const timer = setTimeout(() => setIndex((index + 1) % messages.length), readingTime(message.text))
 		return () => clearTimeout(timer)
-	}, [index, message.text, visible, held, taken])
+	}, [index, message.text, visible, hovered, focused, taken])
 
 	function turn(step: 1 | -1) {
 		setTaken(true)
@@ -56,7 +57,7 @@ export default function Supporters({ onOpenKofi }: { onOpenKofi: () => void }) {
 	return (
 		<section className="section text-center">
 			<div className="site-container">
-			<Heart className="heart-beat mx-auto size-10 text-love" fill="currentColor" strokeWidth={0} aria-hidden />
+			<Heart className="heart-beat mx-auto size-8 text-love" fill="currentColor" strokeWidth={0} aria-hidden />
 			<h2 className="section-title mt-4">{m.supportersTitle()}</h2>
 			<p className="mx-auto mt-3 max-w-[48ch] text-balance text-lg text-muted-foreground">
 				{m.supportersText({ count: new Intl.NumberFormat(getLocale()).format(supporters.count) })}
@@ -67,14 +68,14 @@ export default function Supporters({ onOpenKofi }: { onOpenKofi: () => void }) {
 				role="group"
 				aria-label={m.supportersTitle()}
 				className="mx-auto mt-8 max-w-2xl rounded-[2rem] bg-muted px-3 pb-3 pt-6 sm:px-5 sm:pb-4"
-				onPointerEnter={(event) => event.pointerType === 'mouse' && setHeld(true)}
-				onPointerLeave={() => setHeld(false)}
-				onFocus={() => setHeld(true)}
-				onBlur={() => setHeld(false)}>
+				onPointerEnter={(event) => event.pointerType === 'mouse' && setHovered(true)}
+				onPointerLeave={() => setHovered(false)}
+				onFocus={() => setFocused(true)}
+				onBlur={() => setFocused(false)}>
 				{/* The height and the lettering never change, so the arrows stay under the pointer from note to note. */}
 				<figure aria-live={taken ? 'polite' : 'off'}>
 					<div
-						className="flex h-52 cursor-pointer touch-pan-y items-center justify-center px-3 sm:h-36 sm:px-10"
+						className="flex h-52 max-[22.5rem]:h-72 cursor-pointer touch-pan-y items-center justify-center px-3 sm:h-36 sm:px-10"
 						onPointerDown={(event) => (pressed.current = event.button === 0 ? event.clientX : null)}
 						onPointerUp={(event) => release(event.clientX)}
 						onPointerCancel={() => (pressed.current = null)}>

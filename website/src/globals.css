@@ -1,4 +1,4 @@
-@import '@fontsource-variable/onest';
+@import '@fontsource-variable/inter';
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
@@ -25,9 +25,10 @@
 	--color-input: var(--border);
 	--color-ring: color-mix(in srgb, var(--brand) 45%, transparent);
 	--color-love: var(--love);
+	--color-success: var(--success);
 	--color-brand: var(--brand);
 	--color-brand-text: var(--brand-text);
-	--font-sans: 'Onest Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--font-sans: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
 	--font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
@@ -35,26 +36,34 @@
 :root {
 	color-scheme: light;
 	--background: #ffffff;
-	--foreground: #0c0e14;
+	--foreground: #1a1c1f;
 	--card: #ffffff;
-	--muted: #f4f5f8;
-	--muted-foreground: #5a6070;
-	--border: #e3e5eb;
+	--muted: #f4f4f4;
+	--muted-foreground: #6a6a6a;
+	--border: #e6e6e6;
 	--brand: #4f5de0;
 	--brand-text: #4451cf;
 	--love: #e5344f;
+	--success: #3f7d5f;
+
+	/* The four soft colours around the app's window, in its pictures and on the download button. */
+	--aurora-1: #5b8def;
+	--aurora-2: #b98de3;
+	--aurora-3: #e8a87c;
+	--aurora-4: #7cc5a0;
 }
 
 .dark {
 	color-scheme: dark;
-	--background: #0b0c10;
-	--foreground: #f1f2f6;
-	--card: #15171d;
-	--muted: #14161c;
-	--muted-foreground: #9aa0b0;
-	--border: #262932;
+	--background: #181818;
+	--foreground: #ececec;
+	--card: #212121;
+	--muted: #242424;
+	--muted-foreground: #a0a0a0;
+	--border: #333333;
 	--brand-text: #9aa5ff;
 	--love: #ff5f78;
+	--success: #6aab8b;
 }
 
 @layer base {
@@ -112,12 +121,12 @@
 
 @layer components {
 	.site-container {
-		@apply mx-auto w-full max-w-[1200px] px-5 md:px-10;
+		@apply mx-auto w-full max-w-[1120px] px-5 md:px-8;
 	}
 
 	/* Enough air that each section is a moment of its own. */
 	.section {
-		@apply pt-32 lg:pt-44;
+		@apply pt-24 lg:pt-32;
 	}
 
 	.page-title {
@@ -150,23 +159,65 @@
 	}
 }
 
-/* The first screen, all of it in view under the navigation. */
-.hero {
-	min-height: clamp(34rem, 100svh - 4rem, 54rem);
-	padding-block: 1rem 2.5rem;
+/* Soft light in four colours behind the app's window, the one colourful thing on the page. */
+.aurora {
+	background:
+		radial-gradient(60% 75% at 10% 12%, color-mix(in srgb, var(--aurora-1) 62%, transparent), transparent 72%),
+		radial-gradient(56% 72% at 90% 8%, color-mix(in srgb, var(--aurora-2) 58%, transparent), transparent 72%),
+		radial-gradient(60% 70% at 88% 94%, color-mix(in srgb, var(--aurora-3) 58%, transparent), transparent 72%),
+		radial-gradient(62% 72% at 12% 94%, color-mix(in srgb, var(--aurora-4) 56%, transparent), transparent 72%), var(--muted);
 }
 
-/* As tall as the screen has room for. */
-.microphone {
-	height: clamp(8rem, 100svh - 39rem, 12rem);
-	margin-bottom: clamp(1.25rem, 3svh, 2.25rem);
-	filter: drop-shadow(0 1.25rem 1.75rem rgb(79 93 224 / 0.28));
+/* The same colours, faintly, on the one button that matters most. */
+.download-button {
+	position: relative;
+	border: 1px solid rgb(26 28 31 / 0.08);
+	background: linear-gradient(
+		115deg,
+		color-mix(in srgb, var(--aurora-1) 30%, #fff),
+		color-mix(in srgb, var(--aurora-2) 26%, #fff),
+		color-mix(in srgb, var(--aurora-3) 26%, #fff),
+		color-mix(in srgb, var(--aurora-4) 28%, #fff)
+	);
+	color: #1a1c1f;
+	box-shadow: 0 8px 28px -8px color-mix(in srgb, var(--aurora-2) 60%, transparent);
 }
 
-@media (min-width: 40rem) {
-	.microphone {
-		height: clamp(9rem, 100svh - 31rem, 19rem);
-	}
+.download-button:hover {
+	background: linear-gradient(
+		115deg,
+		color-mix(in srgb, var(--aurora-1) 40%, #fff),
+		color-mix(in srgb, var(--aurora-2) 36%, #fff),
+		color-mix(in srgb, var(--aurora-3) 36%, #fff),
+		color-mix(in srgb, var(--aurora-4) 38%, #fff)
+	);
+}
+
+/* App-mock palette follows the site theme (light window in light, dark window in dark). */
+:root {
+	--mock-surface: #ffffff;
+	--mock-sidebar: #f9f9f9;
+	--mock-muted: #f4f4f4;
+	--mock-line: #e6e6e6;
+	--mock-ink: #1a1c1f;
+	--mock-ink-muted: #6e6e6e;
+	--mock-faint: #dcdcdc;
+	--mock-active: #ececec;
+	--mock-accent: #2f6df6;
+	--mock-accent-ink: #ffffff;
+}
+.dark {
+	/* ChatGPT's arrangement: the rail is the darkest surface, the content sits a step above it. */
+	--mock-surface: #212121;
+	--mock-sidebar: #0f0f0f;
+	--mock-muted: #2b2b2b;
+	--mock-line: #343434;
+	--mock-ink: #ececec;
+	--mock-ink-muted: #9b9b9b;
+	--mock-faint: #3d3d3d;
+	--mock-active: #303030;
+	--mock-accent: #4c8bff;
+	--mock-accent-ink: #0d1117;
 }
 
 /* A supporter's note. Gveret Levin is a Hebrew hand; scripts without one here use the reader's own font. */
@@ -213,19 +264,8 @@
 		animation: beat 2.4s ease-in-out infinite;
 	}
 
-	.microphone img {
-		animation: float 7s ease-in-out infinite;
-	}
-
 	.message-in {
 		animation: message-in 0.5s ease-out;
-	}
-}
-
-@keyframes float {
-	50% {
-		translate: 0 -0.5rem;
-		rotate: 2deg;
 	}
 }
 

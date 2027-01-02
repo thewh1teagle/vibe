@@ -25,9 +25,9 @@ interface Page {
 const home: Page = {
 	path: '',
 	title: 'Vibe: free, private transcription on your own computer',
-	description: text.homeLead,
+	description: text.description,
 	image: 'home.png',
-	imageAlt: `Vibe. ${text.homeTitle}`,
+	imageAlt: `Vibe. ${text.title}`,
 }
 
 function releases(): Page[] {

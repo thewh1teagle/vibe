@@ -64,12 +64,12 @@ export default function Cta({ onOpenKofi }: { onOpenKofi: () => void }) {
 	return (
 		<div id="download" className="flex shrink-0 scroll-mt-24 flex-col items-center">
 			{/* Both as wide as the longer one, and wide enough that switching system does not move them. */}
-			<div className="grid gap-3 sm:auto-cols-[minmax(16.75rem,1fr)] sm:grid-flow-col">
-				<Button size="xl" onClick={() => download(own)}>
+			<div className="grid gap-3 sm:auto-cols-[minmax(15rem,1fr)] sm:grid-flow-col">
+				<Button size="xl" className="download-button" onClick={() => download(own)}>
 					{!phone && <Icon className="size-5" />}
 					{phone ? m.download() : `${m['download-for']()}${platforms[own].name}`}
 				</Button>
-				<Button size="xl" variant="outline" className="border-foreground/15 bg-background/60 backdrop-blur-md hover:bg-background" asChild>
+				<Button size="xl" variant="outline" asChild>
 					<a href="https://github.com/thewh1teagle/vibe" target="_blank" rel="noreferrer">
 						<Github width="20" height="20" />
 						{m['star-on-github']()}
@@ -77,7 +77,7 @@ export default function Cta({ onOpenKofi }: { onOpenKofi: () => void }) {
 				</Button>
 			</div>
 			<div className="mt-4 flex flex-col items-center gap-1.5">
-				<div className="flex gap-1 rounded-full border border-foreground/15 bg-background/60 p-1 backdrop-blur-md">
+				<div className="flex gap-1 rounded-full border border-border p-1">
 					{(Object.keys(platforms) as Platform[]).map((platform) => {
 						const { name, icon: PlatformIcon } = platforms[platform]
 						return (
@@ -89,7 +89,7 @@ export default function Cta({ onOpenKofi }: { onOpenKofi: () => void }) {
 								aria-pressed={platform === own}
 								onClick={() => setOwn(platform)}
 								className={`flex size-9 cursor-pointer items-center justify-center rounded-full transition-colors ${
-									platform === own ? 'bg-foreground/10 text-foreground' : 'text-muted-foreground hover:text-foreground'
+									platform === own ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
 								}`}>
 								<PlatformIcon className="size-[18px]" />
 							</button>

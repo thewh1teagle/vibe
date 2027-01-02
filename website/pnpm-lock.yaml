@@ -11,9 +11,9 @@ importers:
       '@fontsource-variable/caveat':
         specifier: ^6.0.3
         version: 6.0.3
-      '@fontsource-variable/onest':
-        specifier: ^6.0.2
-        version: 6.0.2
+      '@fontsource-variable/inter':
+        specifier: ^5.3.0
+        version: 5.3.2
       '@fontsource/gveret-levin':
         specifier: ^6.0.0
         version: 6.0.0
@@ -415,8 +415,8 @@ packages:
   '@fontsource-variable/caveat@6.0.3':
     resolution: {integrity: sha512-BOGBYhPQLzM3jwzJt8AmJE24yNznFmDgFWIqBeyCWpb55iAFlnqdxUlgMtI6TRBQR7nj1AlAlx0bciTacUHV5A==}
 
-  '@fontsource-variable/onest@6.0.2':
-    resolution: {integrity: sha512-Nd8rXBzMcf6UeK+E5qDEqp+bFKdRtOkG7LTANnBTfZk+v+9/E22Wa40QWSOp8EwEyX3s12qZRwJ4DsBopnEQSA==}
+  '@fontsource-variable/inter@5.3.2':
+    resolution: {integrity: sha512-uCZvVMkXSHx/ZIfx4ahVFFH1iyI+Lm2utPI5X12NXXfoAjWBm50tC6N9clm5vBrAl0Fm0sa5Vrnr1qYGcEs67A==}
 
   '@fontsource/gveret-levin@6.0.0':
     resolution: {integrity: sha512-IhkaxvGDlZ2Qgs6GwTc6W4KXQwcEDO84An9a8oUaTgx3lli//zQXcNYIc1WsBlc2Wt4N4cgWysZJJo+hrHRrYw==}
@@ -2627,7 +2627,7 @@ snapshots:
 
   '@fontsource-variable/caveat@6.0.3': {}
 
-  '@fontsource-variable/onest@6.0.2': {}
+  '@fontsource-variable/inter@5.3.2': {}
 
   '@fontsource/gveret-levin@6.0.0': {}
 

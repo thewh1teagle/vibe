@@ -14,7 +14,7 @@ const links = [
 export default function Nav() {
 	const navigate = useNavigate()
 	const location = useLocation()
-	// Clear at the top, so the hero runs behind it; on its own ground once the page moves under it.
+	// The line under it shows only once the page moves under it.
 	const [moved, setMoved] = useState(false)
 
 	useEffect(() => {
@@ -30,7 +30,7 @@ export default function Nav() {
 	}
 
 	return (
-		<header className={`sticky top-0 z-40 transition-colors duration-300 ${moved ? 'bg-background/85 backdrop-blur-xl' : ''}`}>
+		<header className={`sticky top-0 z-40 transition-colors duration-300 border-b bg-background/85 backdrop-blur-xl ${moved ? 'border-border' : 'border-transparent'}`}>
 			<div className="site-container flex h-16 items-center gap-5 sm:gap-8">
 				<Link to="/" className="flex items-center gap-2.5">
 					<Logo className="size-7" />
@@ -48,7 +48,7 @@ export default function Nav() {
 						</NavLink>
 					))}
 				</nav>
-				<Button size="sm" variant="outline" className="ms-auto shrink-0 border-foreground/15 bg-background/60 hover:bg-background" onClick={download}>
+				<Button size="sm" className="ms-auto shrink-0" onClick={download}>
 					{m.download()}
 				</Button>
 			</div>
