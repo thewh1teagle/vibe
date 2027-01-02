@@ -7,7 +7,7 @@
 	"scripts": {
 		"dev": "vite",
 		"test": "vitest run",
-		"i18n:generate": "paraglide-js compile --project ./project.inlang --outdir ./src/paraglide --emit-ts-declarations --strategy localStorage preferredLanguage baseLocale",
+		"i18n:generate": "node compile-i18n.mjs",
 		"build": "pnpm i18n:generate && tsc && vite build",
 		"preview": "vite preview"
 	},

@@ -39,6 +39,8 @@ export default defineConfig({
 			project: './project.inlang',
 			outdir: './src/paraglide',
 			emitTsDeclarations: true,
+			// Otherwise the dev server and the build each write their own layout and delete the other's, and an open page goes blank.
+			outputStructure: 'message-modules',
 			strategy: ['localStorage', 'preferredLanguage', 'baseLocale'],
 		}),
 		react(),
