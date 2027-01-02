@@ -1,7 +1,7 @@
 {
-	"title": "自分で文字起こし。",
+	"title": "手元で文字起こし。",
 	"description": "Vibeは、音声や動画をお使いのパソコン上でテキストに変換します。無料、プライベート、オープンソース。",
-	"highlight-private-title": "デフォルトでプライベート",
+	"highlight-private-title": "プライバシー保護が標準",
 	"highlight-private-description": "文字起こしはお使いのパソコン上で行われます。オンラインでもオフラインでも、録音が外に出ることはありません。",
 	"highlight-languages-title": "ほぼすべての言語に対応",
 	"highlight-languages-description": "約100言語に対応。速さ重視の小さなモデルから、精度重視の大きなモデルまで選べます。",

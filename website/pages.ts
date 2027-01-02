@@ -115,6 +115,14 @@ export function pageHeads(): Plugin {
 		},
 		// The build keeps the slot, so every page below starts from the finished HTML.
 		transformIndexHtml: (html) => (building ? html : html.replace(SLOT, head(home, version()))),
+		// For the developer tools, which show how a link to each page will look.
+		configureServer(server) {
+			server.middlewares.use((request, response, next) => {
+				if (!request.url?.endsWith('/__pages.json')) return next()
+				response.setHeader('Content-Type', 'application/json')
+				response.end(JSON.stringify(pages().map((page) => ({ ...page, url: addressOf(page) }))))
+			})
+		},
 		closeBundle() {
 			if (!building) return
 			const shell = readFileSync(path.join(out, 'index.html'), 'utf8')

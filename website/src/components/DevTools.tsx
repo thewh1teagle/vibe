@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { GripVertical, Monitor, Moon, Sun } from 'lucide-react'
+import { Eye, GripVertical, Monitor, Moon, Sun } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import DevPreview from '~/components/DevPreview'
 import { locales, type Locale } from '~/paraglide/runtime.js'
 
 const THEME = 'dev-theme'
@@ -22,6 +23,7 @@ export default function DevTools({ locale, onLocaleChange }: { locale: Locale; o
 	const grip = useRef<{ x: number; y: number } | null>(null)
 	const { pathname } = useLocation()
 	const navigate = useNavigate()
+	const [preview, setPreview] = useState(false)
 	const [theme, setTheme] = useState(() => localStorage.getItem(THEME) ?? 'system')
 	// Distance from the bottom right corner, so it stays in reach when the window changes size.
 	const [place, setPlace] = useState<{ right: number; bottom: number }>(() => JSON.parse(localStorage.getItem(PLACE) ?? '{"right":16,"bottom":16}'))
@@ -46,6 +48,9 @@ export default function DevTools({ locale, onLocaleChange }: { locale: Locale; o
 		addEventListener('resize', keep)
 		return () => removeEventListener('resize', keep)
 	}, [])
+
+	// The phone in the preview shows this same site, which needs no tools of its own.
+	if (window !== window.top) return null
 
 	return (
 		<div
@@ -105,6 +110,11 @@ export default function DevTools({ locale, onLocaleChange }: { locale: Locale; o
 					</button>
 				))}
 			</div>
+			<button type="button" onClick={() => setPreview(true)} className="flex h-7 items-center gap-1.5 rounded-md bg-white/10 px-2 hover:bg-white/20">
+				<Eye className="size-3.5" />
+				Preview
+			</button>
+			<DevPreview open={preview} onOpenChange={setPreview} />
 		</div>
 	)
 }
