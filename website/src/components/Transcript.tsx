@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { Pause } from 'lucide-react'
 import { m } from '~/paraglide/messages.js'
 
-// Each language talks about something surprising in itself, so these are written, not translated.
+// A moment from a meeting or a class that everyone there knows, so each language has its own: written, not translated.
 const lines = [
 	{ time: '0:00', name: m.sampleHost, text: m.sampleLine1, color: 'var(--aurora-1)' },
 	{ time: '0:04', name: m.sampleGuest, text: m.sampleLine2, color: 'var(--aurora-3)', playing: true },
