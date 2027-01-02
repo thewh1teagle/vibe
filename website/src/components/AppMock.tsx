@@ -45,7 +45,7 @@ export default function AppMock() {
 		<div
 			dir="ltr"
 			aria-hidden="true"
-			className="pointer-events-none relative z-10 flex w-full min-w-0 select-none overflow-hidden rounded-2xl border shadow-xl sm:aspect-[16/10]"
+			className="pointer-events-none relative z-10 flex w-full min-w-0 select-none overflow-hidden rounded-2xl border shadow-xl sm:aspect-[16/9]"
 			style={{ background: app.surface, borderColor: app.line, color: app.ink }}>
 			{/* Recents sidebar */}
 			<div className="hidden w-[11rem] shrink-0 flex-col border-e sm:flex" style={{ background: app.sidebar, borderColor: app.line }}>
