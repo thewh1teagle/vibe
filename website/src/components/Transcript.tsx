@@ -12,7 +12,7 @@ const lines = [
 export default function Transcript() {
 	return (
 		<div aria-hidden className="transcript site-container pointer-events-none relative isolate mt-[34px] select-none">
-			<div className="transcript-sheet mx-auto max-w-[780px] overflow-hidden rounded-[34px] p-[21px] text-start sm:p-[34px]">
+			<div className="transcript-sheet mx-auto max-w-[780px] overflow-hidden rounded-[34px] p-[21px] pb-[55px] text-start sm:p-[34px] sm:pb-[55px] min-[52rem]:pb-0">
 				<div dir="ltr" className="flex items-center gap-4 text-sm tabular-nums text-muted-foreground">
 					<span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-foreground text-background">
 						<Pause className="size-4" fill="currentColor" strokeWidth={0} />

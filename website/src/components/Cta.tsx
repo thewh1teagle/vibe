@@ -76,7 +76,7 @@ export default function Cta({ onOpenKofi }: { onOpenKofi: () => void }) {
 					</a>
 				</Button>
 			</div>
-			<div className="mt-4 flex flex-col items-center gap-1.5">
+			<div className="mt-[21px] flex flex-col items-center gap-2">
 				<div className="flex gap-1 rounded-full border border-border p-1">
 					{(Object.keys(platforms) as Platform[]).map((platform) => {
 						const { name, icon: PlatformIcon } = platforms[platform]

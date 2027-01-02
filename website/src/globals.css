@@ -166,24 +166,66 @@
 
 /* A written conversation in soft light. Its lower end dissolves, so the page simply goes on. */
 .transcript-sheet {
-	aspect-ratio: 1.618;
 	background: var(--card);
 	box-shadow:
-		0 0 0 1px rgb(26 28 31 / 0.05),
+		0 0 0 1px rgb(26 28 31 / 0.07),
 		0 34px 89px -34px rgb(40 40 80 / 0.35);
 	mask-image: linear-gradient(#000 61.8%, transparent 98%);
+}
+
+@media (min-width: 52rem) {
+	.transcript-sheet {
+		aspect-ratio: 1.618;
+	}
+}
+
+/*
+ * The sheet lies back at first, its top in view at the foot of the first screen, and rises to face the
+ * reader as the page scrolls. Where scrolling cannot drive it, or motion is unwelcome, it stands still.
+ */
+@media (prefers-reduced-motion: no-preference) {
+	@supports (animation-timeline: scroll()) {
+		.transcript-sheet {
+			--lean: 34deg;
+			transform-origin: 50% 0;
+			will-change: transform;
+			animation: rise linear both;
+			animation-timeline: scroll(root);
+			animation-range: 0 377px;
+		}
+
+		@media (max-width: 40rem) {
+			.transcript-sheet {
+				--lean: 21deg;
+			}
+		}
+	}
+}
+
+@keyframes rise {
+	from {
+		transform: perspective(1100px) rotateX(var(--lean)) scale(0.95);
+	}
+	to {
+		transform: perspective(1100px) rotateX(0deg) scale(1);
+	}
 }
 
 .transcript::before {
 	content: '';
 	position: absolute;
 	z-index: -1;
-	inset: -144px calc(50% - 50vw) -89px;
+	inset: -89px calc(50% - 50vw);
 	background:
 		radial-gradient(28% 38% at 29% 42%, color-mix(in srgb, var(--aurora-1) 52%, transparent), transparent),
 		radial-gradient(28% 38% at 71% 40%, color-mix(in srgb, var(--aurora-2) 50%, transparent), transparent),
 		radial-gradient(27% 34% at 72% 64%, color-mix(in srgb, var(--aurora-3) 46%, transparent), transparent),
 		radial-gradient(27% 34% at 28% 65%, color-mix(in srgb, var(--aurora-4) 44%, transparent), transparent);
+}
+
+/* Light carries further on a dark page. */
+.dark .transcript::before {
+	opacity: 0.68;
 }
 
 /* In the dark the sheet is a pane of glass lit from behind, with a bright upper edge. */
@@ -203,10 +245,6 @@
 }
 
 @media (max-width: 40rem) {
-	.transcript-sheet {
-		aspect-ratio: 0.72;
-	}
-
 	.transcript::before {
 		background:
 			radial-gradient(75% 34% at 15% 38%, color-mix(in srgb, var(--aurora-1) 50%, transparent), transparent),
@@ -228,7 +266,7 @@
 		color-mix(in srgb, var(--aurora-4) 28%, #fff)
 	);
 	color: #1a1c1f;
-	box-shadow: 0 8px 28px -8px color-mix(in srgb, var(--aurora-2) 60%, transparent);
+	box-shadow: 0 6px 18px -8px color-mix(in srgb, var(--aurora-2) 60%, transparent);
 }
 
 .download-button:hover {

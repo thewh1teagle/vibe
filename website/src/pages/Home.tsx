@@ -35,7 +35,9 @@ export default function Home() {
 				<ul className="grid gap-[34px] sm:grid-cols-3 lg:gap-[55px]">
 					{highlights.map(({ icon: Icon, title, description }) => (
 						<li key={title()}>
-							<Icon className="size-6" strokeWidth={1.6} aria-hidden />
+							<span className="flex size-11 items-center justify-center rounded-full bg-muted">
+								<Icon className="size-5" strokeWidth={1.75} aria-hidden />
+							</span>
 							<h2 className="mt-[13px] text-lg font-semibold tracking-[-0.015em]">{title()}</h2>
 							<p className="mt-[8px] text-muted-foreground">{description()}</p>
 						</li>

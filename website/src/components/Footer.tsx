@@ -1,3 +1,4 @@
+import { ChevronDown } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { Locale } from '../paraglide/runtime.js'
 import { m } from '../paraglide/messages.js'
@@ -47,17 +48,20 @@ export default function Footer({ locale, locales, onLocaleChange, onOpenKofi, on
 							{m['privacy-policy']()}
 						</button>
 					</nav>
-					<select
-						aria-label={m.footerLanguage()}
-						value={locale}
-						onChange={(event) => onLocaleChange(event.target.value as Locale)}
-						className="h-10 w-fit cursor-pointer rounded-full border border-border bg-background px-4 text-foreground">
-						{locales.map((code) => (
-							<option key={code} value={code}>
-								{ownName(code)}
-							</option>
-						))}
-					</select>
+					<div className="relative w-fit">
+						<select
+							aria-label={m.footerLanguage()}
+							value={locale}
+							onChange={(event) => onLocaleChange(event.target.value as Locale)}
+							className="h-10 cursor-pointer appearance-none rounded-full border border-border bg-background pe-10 ps-4 text-foreground">
+							{locales.map((code) => (
+								<option key={code} value={code}>
+									{ownName(code)}
+								</option>
+							))}
+						</select>
+						<ChevronDown className="pointer-events-none absolute end-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+					</div>
 				</div>
 			</div>
 		</footer>
