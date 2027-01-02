@@ -150,15 +150,23 @@
 	}
 }
 
-/* The whole first screen, running up behind the navigation. */
+/* The first screen, all of it in view under the navigation. */
 .hero {
-	min-height: max(34rem, 100svh);
-	margin-top: -4rem;
-	padding-block: 5.5rem 3rem;
+	min-height: clamp(34rem, 100svh - 4rem, 54rem);
+	padding-block: 1rem 2.5rem;
 }
 
-.hero-background {
-	mask-image: linear-gradient(#000 72%, transparent);
+/* As tall as the screen has room for. */
+.microphone {
+	height: clamp(8rem, 100svh - 39rem, 12rem);
+	margin-bottom: clamp(1.25rem, 3svh, 2.25rem);
+	filter: drop-shadow(0 1.25rem 1.75rem rgb(79 93 224 / 0.28));
+}
+
+@media (min-width: 40rem) {
+	.microphone {
+		height: clamp(9rem, 100svh - 31rem, 19rem);
+	}
 }
 
 /* A supporter's note. Gveret Levin is a Hebrew hand; scripts without one here use the reader's own font. */
@@ -205,8 +213,19 @@
 		animation: beat 2.4s ease-in-out infinite;
 	}
 
+	.microphone img {
+		animation: float 7s ease-in-out infinite;
+	}
+
 	.message-in {
 		animation: message-in 0.5s ease-out;
+	}
+}
+
+@keyframes float {
+	50% {
+		translate: 0 -0.5rem;
+		rotate: 2deg;
 	}
 }
 
